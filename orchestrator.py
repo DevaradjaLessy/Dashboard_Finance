@@ -20,6 +20,7 @@ from typing import Callable
 import pandas as pd
 
 import database
+import fundamentals as fundamentals_module
 from agents import cio_agent, news_agent, quant_agent, risk_agent
 from agents.cio_agent import CIODecision, Recommendation
 from agents.news_agent import NewsReport
@@ -44,6 +45,7 @@ class AnalysisResult:
     reco: Recommendation | None = None
     report_md: str = ""
     prediction_id: int | None = None
+    fundamentals: fundamentals_module.Fundamentals | None = None  # None : sans objet ou indisponibles
     saved: bool = False
     skipped: bool = False  # recommandation déjà enregistrée pour cette séance
     models: dict[str, str] = field(default_factory=dict)
@@ -75,7 +77,11 @@ def _record(result: AnalysisResult) -> dict:
         "news_json": result.news.model_dump_json(),
         "risk_json": result.risk.model_dump_json(),
         "decision_json": json.dumps(
-            {"decision": result.decision.model_dump(), "recommendation": reco.model_dump()},
+            {
+                "decision": result.decision.model_dump(),
+                "recommendation": reco.model_dump(),
+                "fundamentals": result.fundamentals.model_dump() if result.fundamentals else None,
+            },
             ensure_ascii=False,
         ),
         "report_md": result.report_md,
@@ -114,19 +120,23 @@ def run_analysis(
             result.prediction_id, result.skipped = existing, True
             return result
 
+    step("Analyse fondamentale")
+    result.fundamentals = load_fundamentals(ticker)
+
     step("Lecture des actualités")
     result.news = news_agent.run(ticker, settings)
 
     step("Avocat du diable")
-    result.risk = risk_agent.run(quant, result.news, settings)
+    result.risk = risk_agent.run(quant, result.news, settings, result.fundamentals)
 
     step("Arbitrage du CIO")
-    result.decision = cio_agent.decide(quant, result.news, result.risk, settings)
+    result.decision = cio_agent.decide(quant, result.news, result.risk, settings, result.fundamentals)
     result.reco = cio_agent.finalize(result.decision, quant)
     result.models = {role: settings.model_for(role) for role in ROLES}
 
     result.report_md = render_markdown(
-        quant, result.news, result.risk, result.decision, result.reco, settings.display_mode
+        quant, result.news, result.risk, result.decision, result.reco, settings.display_mode,
+        result.fundamentals,
     )
 
     if save:
@@ -142,9 +152,21 @@ def run_analysis(
     return result
 
 
+def load_fundamentals(ticker: str) -> fundamentals_module.Fundamentals | None:
+    """Fondamentaux de l'actif, ou None quand ils sont sans objet (fonds, crypto…) ou en panne."""
+    try:
+        return fundamentals_module.fetch(ticker)
+    except fundamentals_module.FundamentalsError as exc:
+        log.info("%s : %s", ticker, exc)
+    except Exception as exc:  # la source des comptes ne doit jamais bloquer l'analyse
+        log.warning("%s : fondamentaux en panne (%s)", ticker, type(exc).__name__)
+    return None
+
+
 def load_stored(row: dict) -> AnalysisResult:
     """Reconstruit une analyse à partir d'une ligne de la table `predictions`."""
     stored = json.loads(row["decision_json"])
+    stored_fundamentals = stored.get("fundamentals")
     return AnalysisResult(
         ticker=row["ticker"],
         quant=QuantReport.model_validate_json(row["quant_json"]),
@@ -152,6 +174,9 @@ def load_stored(row: dict) -> AnalysisResult:
         risk=RiskAnalysis.model_validate_json(row["risk_json"]),
         decision=CIODecision.model_validate(stored["decision"]),
         reco=Recommendation.model_validate(stored["recommendation"]),
+        fundamentals=fundamentals_module.Fundamentals.model_validate(stored_fundamentals)
+        if stored_fundamentals
+        else None,
         report_md=row["report_md"],
         prediction_id=row["id"],
         saved=True,

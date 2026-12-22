@@ -55,6 +55,10 @@ historique ;
 - l'asymétrie défavorable : rapport gain moyen / perte moyenne, pire cas observé, risque de queue \
 (`var5_30d_pct`, `cvar5_30d_pct`, `max_drawdown_pct`, `worst_analog_drawdown_pct`) ;
 - les corrélations qui se resserrent en période de stress (`corr_stress` face à `corr_60d`) ;
+- les fondamentaux, quand le bloc `<fondamentaux>` en contient : valorisation tendue face à son propre \
+historique (`per` contre `per_median_history`), croissance qui ralentit, marges en baisse, dette \
+(`net_debt_to_ebitda`, `interest_coverage`), dividende mal couvert. Ne mélange pas les registres : une \
+objection technique et une objection fondamentale se présentent séparément ;
 - les catalyseurs et risques relevés dans les actualités, et ce que ces actualités ne couvrent pas ;
 - les coûts qui grignotent un avantage mince : frais, écart achat/vente, glissement, financement \
 d'une position à effet de levier ;
@@ -68,8 +72,22 @@ dis qu'elle manque. Sois concret et direct ; des objections vagues ne servent à
 Réponds en français."""
 
 
+def fundamentals_block(fundamentals) -> str:
+    """Bloc « fondamentaux » transmis aux agents LLM (vide pour un fonds, un indice ou une crypto)."""
+    if fundamentals is None:
+        return (
+            "\n\n<fondamentaux>\nSans objet ou indisponibles pour cet actif (fonds, indice, crypto, "
+            "matière première ou société non couverte) : ne formule aucun jugement fondamental.\n</fondamentaux>"
+        )
+    return (
+        "\n\n<fondamentaux>\n"
+        + json.dumps(fundamentals.model_dump(exclude={"signals"}), ensure_ascii=False, indent=1)
+        + "\n</fondamentaux>"
+    )
+
+
 def run(
-    quant: QuantReport, news: NewsReport, settings: Settings | None = None
+    quant: QuantReport, news: NewsReport, settings: Settings | None = None, fundamentals=None
 ) -> RiskAnalysis:
     """Lance l'avocat du diable sur les sorties des agents quant et actualités."""
     settings = settings or get_settings()
@@ -85,5 +103,6 @@ def run(
         + "\n</rapport_quantitatif>\n\n<analyse_actualites>\n"
         + json.dumps(news_payload, ensure_ascii=False, indent=1)
         + "\n</analyse_actualites>"
+        + fundamentals_block(fundamentals)
     )
     return call_structured("risk", SYSTEM_PROMPT, user, RiskAnalysis, settings)

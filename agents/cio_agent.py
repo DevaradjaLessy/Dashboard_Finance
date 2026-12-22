@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from agents.llm_client import call_structured
 from agents.news_agent import NewsReport
 from agents.quant_agent import QuantReport
-from agents.risk_agent import RiskAnalysis
+from agents.risk_agent import RiskAnalysis, fundamentals_block
 from config import Settings, get_settings
 
 Verdict = Literal["INVESTIR", "VENDRE", "ATTENDRE"]
@@ -114,6 +114,11 @@ l'emporte nettement ; ATTENDRE si l'avantage n'est pas démontré ou si les sign
 toi-même.
 - `facteur_taille` réduit la taille calculée par la règle du risque fixe : « pleine » seulement si la \
 confiance est élevée et le risque faible ; « nulle » pour ATTENDRE.
+- Le bloc `<fondamentaux>` contient, pour une société, des ratios calculés à partir de ses comptes \
+publiés. Sers-t'en pour la thèse (croissance, rentabilité, dette, valorisation face à son historique), \
+en distinguant toujours ce qui relève de l'analyse technique (cours, probabilités) de ce qui relève des \
+fondamentaux (comptes). Les comptes datent de `last_fiscal_year` : ils ne disent rien du trimestre en \
+cours. Si le bloc est vide, ne porte aucun jugement fondamental et dis que cette dimension manque.
 - Les trois scénarios (haussier, neutre, baissier) décrivent ce qui se passerait et ce qui les \
 déclencherait. Leurs probabilités sont calculées à part : ne les chiffre pas.
 - `lecture_marche` couvre le contexte macro et les corrélations inter-marchés (tableau `context`) ; \
@@ -128,6 +133,7 @@ def decide(
     news: NewsReport,
     risk: RiskAnalysis,
     settings: Settings | None = None,
+    fundamentals=None,
 ) -> CIODecision:
     """Demande son arbitrage au CIO."""
     settings = settings or get_settings()
@@ -145,6 +151,7 @@ def decide(
         + "\n</analyse_actualites>\n\n<avocat_du_diable>\n"
         + json.dumps(risk.model_dump(), ensure_ascii=False, indent=1)
         + "\n</avocat_du_diable>"
+        + fundamentals_block(fundamentals)
     )
     return call_structured("cio", SYSTEM_PROMPT, user, CIODecision, settings)
 

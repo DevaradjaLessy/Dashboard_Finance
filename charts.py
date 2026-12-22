@@ -318,3 +318,26 @@ def fan_figure(result, currency: str = "", theme: str = "light") -> go.Figure:
         f"{result.n_paths} trajectoires tirées de {result.n_months_history} mois d'historique — un éventail, pas une prévision",
         420, currency,
     )
+
+
+def accounts_figure(fundamentals, theme: str = "light") -> go.Figure:
+    """Chiffre d'affaires, résultat net et flux de trésorerie disponible par exercice (même unité, même axe)."""
+    p = PALETTES[theme]
+    years = list(reversed(fundamentals.years))
+    labels = [y.year_end[:4] for y in years]
+    fig = go.Figure()
+    for position, (name, attribute) in enumerate(
+        (("Chiffre d'affaires", "revenue"), ("Résultat net", "net_income"), ("Flux de trésorerie disponible", "free_cash_flow"))
+    ):
+        values = [getattr(y, attribute) for y in years]
+        fig.add_bar(
+            x=labels, y=[None if v is None else v / 1e9 for v in values], name=name,
+            marker={"color": p["series"][position], "line": {"width": 0}},
+            hovertemplate=name + " %{x} : %{y:.2f} Md<extra></extra>",
+        )
+    fig.update_layout(barmode="group", bargap=0.25, bargroupgap=0.06)
+    fig.update_xaxes(type="category", title_text="Exercice")
+    return _layout(
+        fig, theme, f"{fundamentals.ticker} — comptes annuels", 380,
+        f"Milliards ({fundamentals.currency or 'devise de cotation'})",
+    )

@@ -64,7 +64,9 @@ _NUMBER = re.compile(
 )
 
 
-def _known_numbers(quant: QuantReport, extra: list[float]) -> tuple[set[float], set[float]]:
+def _known_numbers(
+    quant: QuantReport, extra: list[float], context: dict | None = None
+) -> tuple[set[float], set[float]]:
     """Nombres issus du calcul, séparés en pourcentages (champs `*_pct`) et autres valeurs."""
     percentages: set[float] = set(COMMON_PERCENTAGES) | {abs(float(v)) for v in extra}
     others: set[float] = set()
@@ -74,6 +76,9 @@ def _known_numbers(quant: QuantReport, extra: list[float]) -> tuple[set[float], 
             return
         if isinstance(value, (int, float)):
             (percentages if is_pct else others).add(abs(float(value)))
+            # Un montant des comptes se cite en millions ou en milliards.
+            if not is_pct and abs(value) >= 1e6:
+                others.update({abs(value) / 1e6, abs(value) / 1e9})
         elif isinstance(value, list):
             for item in value:
                 collect(item, is_pct)
@@ -82,6 +87,7 @@ def _known_numbers(quant: QuantReport, extra: list[float]) -> tuple[set[float], 
                 collect(item, is_pct or key.endswith("_pct") or key in ("change_20d", "skill_pct"))
 
     collect(quant.llm_view(), False)
+    collect(context or {}, False)
     return percentages, others
 
 
@@ -91,7 +97,11 @@ def _matches(token_value: float, decimals: int, known: set[float]) -> bool:
 
 
 def unverified_numbers(
-    texts: list[str], quant: QuantReport, extra: list[float], sources: list[str] | None = None
+    texts: list[str],
+    quant: QuantReport,
+    extra: list[float],
+    sources: list[str] | None = None,
+    context: dict | None = None,
 ) -> list[str]:
     """Chiffres cités par les LLM qu'on ne retrouve ni dans le calcul ni dans les sources.
 
@@ -104,7 +114,7 @@ def unverified_numbers(
         extra: pourcentages légitimes hors rapport quant (confiance, taille…).
         sources: textes d'origine (titres de presse) où un chiffre cité peut figurer.
     """
-    percentages, others = _known_numbers(quant, extra)
+    percentages, others = _known_numbers(quant, extra, context)
     source_text = " ".join(sources or [])
     suspects: list[str] = []
     for text in texts:
@@ -208,6 +218,55 @@ def _backtest_block(quant: QuantReport) -> str:
     return "\n".join(rows)
 
 
+def _amount(value: float | None) -> str:
+    """Montant des comptes en milliards ou en millions."""
+    if value is None:
+        return "—"
+    if abs(value) >= 1e9:
+        return f"{value / 1e9:,.1f} Md".replace(",", " ").replace(".", ",")
+    return f"{value / 1e6:,.0f} M".replace(",", " ")
+
+
+def _num(value: float | None, digits: int = 1, suffix: str = "") -> str:
+    return "—" if value is None else f"{value:.{digits}f}".replace(".", ",") + suffix
+
+
+def _fundamentals_block(f) -> str:
+    """Tableaux des fondamentaux, écrits par Python à partir des comptes publiés."""
+    if f is None:
+        return (
+            "_Sans objet ou indisponibles pour cet actif (fonds, indice, crypto, matière première ou "
+            "société non couverte par la source) : l'analyse ci-dessous est uniquement technique._"
+        )
+    history = ["| Exercice clos le | Chiffre d'affaires | Résultat net | Flux de trésorerie disponible | Bénéfice par action | PER à la clôture |",
+               "|---|---|---|---|---|---|"]
+    for y in f.years:
+        history.append(
+            f"| {y.year_end} | {_amount(y.revenue)} | {_amount(y.net_income)} | {_amount(y.free_cash_flow)} | "
+            f"{_num(y.eps, 2)} | {_num(y.per_at_close)} |"
+        )
+    ratios = [
+        "| Croissance | Rentabilité | Bilan | Valorisation |",
+        "|---|---|---|---|",
+        f"| Chiffre d'affaires : {fmt_pct(f.revenue_growth_pct)} | Marge opérationnelle : {fmt_pct(f.operating_margin_pct, False)} | "
+        f"Dette nette / EBITDA : {_num(f.net_debt_to_ebitda, 2)} | PER : {_num(f.per)} ({f.per_basis}) |",
+        f"| Sur 3 ans, par an : {fmt_pct(f.revenue_cagr_3y_pct)} | Marge nette : {fmt_pct(f.net_margin_pct, False)} | "
+        f"Dette / capitaux propres : {_num(f.debt_to_equity, 2)} | PER médian historique : {_num(f.per_median_history)} |",
+        f"| Résultat net : {fmt_pct(f.net_income_growth_pct)} | Rentabilité des capitaux propres : {fmt_pct(f.roe_pct, False)} | "
+        f"Couverture des intérêts : {_num(f.interest_coverage, 1, ' fois')} | Cours / actif net : {_num(f.price_to_book, 2)} |",
+        f"| Bénéfice par action : {fmt_pct(f.eps_growth_pct)} | Rentabilité du capital investi : {fmt_pct(f.roic_pct, False)} | "
+        f"Liquidité générale : {_num(f.current_ratio, 2)} | Rendement du dividende : {fmt_pct(f.dividend_yield_pct, False, 2)} |",
+    ]
+    signals = "\n".join(f"- {s.text} ({s.tone})" for s in f.signals) or "- (aucun constat)"
+    notes = "\n".join(f"- {note}" for note in f.notes)
+    missing = f"\n- Ratios non calculables faute de données : {', '.join(f.missing)}." if f.missing else ""
+    return (
+        f"Comptes de l'exercice clos le {f.last_fiscal_year}, en {f.currency or 'devise de cotation'} ; "
+        f"capitalisation {_amount(f.market_cap)}.\n\n" + "\n".join(ratios) + "\n\n" + "\n".join(history)
+        + f"\n\n**Lecture des comptes**\n\n{signals}\n\n**Réserves**\n\n{notes}{missing}"
+    )
+
+
 def _stats_table(quant: QuantReport) -> str:
     rows = [
         "| Horizon | Hausse retenue | Hausse (configurations similaires) | Intervalle à 95 % | Taux de base | Rendement moyen | Gain moyen | Perte moyenne | Gain/perte | Pire cas |",
@@ -302,6 +361,7 @@ def render_markdown(
     decision: CIODecision,
     reco: Recommendation,
     display_mode: str = "verdict",
+    fundamentals=None,
 ) -> str:
     """Construit le rapport complet en français."""
     # Tout texte venant d'un LLM est neutralisé avant insertion (voir `clean`).
@@ -313,6 +373,7 @@ def render_markdown(
         [reco.confidence, reco.confidence_llm, reco.confidence_cap, reco.position_size_pct,
          reco.invalidation_distance_pct or 0.0],
         titles,
+        fundamentals.model_dump() if fundamentals is not None else None,
     )
     warnings = (
         ["Chiffres cités dans le texte d'analyse qu'on ne retrouve ni dans le calcul ni dans les "
@@ -387,13 +448,17 @@ histogramme MACD {fmt_price(ind.macd_hist)} · écart à la moyenne 50 jours {fm
 écart à la moyenne 200 jours {fmt_pct(ind.dist_sma200_pct, digits=2)} · ATR {fmt_pct(ind.atr_pct, False, 2)} du cours · \
 volatilité annualisée {fmt_pct(ind.vol_annual_pct, False)}.
 
-## 2. Lecture de marché et contexte macro
+## 2. Fondamentaux
+
+{_fundamentals_block(fundamentals)}
+
+## 3. Lecture de marché et contexte macro
 
 {decision.lecture_marche}
 
 {_context_table(quant)}
 
-## 3. Mécanique de marché
+## 4. Mécanique de marché
 
 {decision.mecanique_marche}
 
@@ -401,7 +466,7 @@ volatilité annualisée {fmt_pct(ind.vol_annual_pct, False)}.
 - Volume de la dernière séance : {volume}.
 - Saisonnalité de {rk.season_month} : {season}.
 
-## 4. Thèse haussière contre thèse baissière
+## 5. Thèse haussière contre thèse baissière
 
 **Pour**
 
@@ -411,18 +476,18 @@ volatilité annualisée {fmt_pct(ind.vol_annual_pct, False)}.
 
 {_bullets(decision.these_baissiere)}
 
-## 5. Trois scénarios
+## 6. Trois scénarios
 
 {_scenario_table(quant, decision)}
 
-## 6. Risque et asymétrie
+## 7. Risque et asymétrie
 
 - Pire baisse sommet-creux de l'historique : {fmt_pct(rk.max_drawdown_pct)} ; baisse actuelle depuis le plus haut : {fmt_pct(rk.current_drawdown_pct)}.
 - Risque de queue à 30 jours : une fois sur vingt, la perte a dépassé {fmt_pct(rk.var5_30d_pct, digits=2)} ; ces pires cas ont perdu {fmt_pct(rk.cvar5_30d_pct, digits=2)} en moyenne.
 - Pire creux en cours de route parmi les configurations similaires : {fmt_pct(rk.worst_analog_drawdown_pct, digits=2)}.
 - Coûts et exécution : {risk.couts_et_execution}
 
-## 7. Avocat du diable (niveau de risque : {risk.niveau_risque})
+## 8. Avocat du diable (niveau de risque : {risk.niveau_risque})
 
 **Objection principale** — {risk.argument_le_plus_fort}
 
@@ -446,17 +511,17 @@ volatilité annualisée {fmt_pct(ind.vol_annual_pct, False)}.
 
 {_bullets(risk.biais_cognitifs)}
 
-## 8. Actualités et catalyseurs
+## 9. Actualités et catalyseurs
 
 {news_block}
 
-## 9. Taille de position et révision
+## 10. Taille de position et révision
 
 {decision.justification_taille}
 
 **Ce qui ferait changer d'avis** — {decision.conditions_de_revision}
 
-## 10. Limites de l'analyse
+## 11. Limites de l'analyse
 
 {_bullets(warnings + decision.limites + quant.limits)}
 

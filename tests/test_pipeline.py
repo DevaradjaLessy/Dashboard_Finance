@@ -32,6 +32,7 @@ def pipeline(monkeypatch, tmp_path):
         return {"news": fake_news_analysis(), "risk": fake_risk_analysis(), "cio": state["decision"]}[role]
 
     monkeypatch.setattr(quant_agent, "run", fake_quant_run)
+    monkeypatch.setattr(orchestrator, "load_fundamentals", lambda ticker: state.get("fundamentals"))
     monkeypatch.setattr(news_agent, "describe_asset", lambda ticker: ("Actif de test", "actions"))
     monkeypatch.setattr(news_agent, "fetch_news", lambda *a, **k: (fake_news_items(), []))
     for module in ("agents.news_agent", "agents.risk_agent", "agents.cio_agent"):
@@ -160,3 +161,31 @@ def test_telegram_non_configure(monkeypatch):
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
     assert telegram_notifier.send_report("bonjour", get_settings()) is False
+
+
+def test_fondamentaux_dans_le_rapport_et_la_base(pipeline):
+    import pandas as pd
+    import fundamentals as F
+    from tests.test_fundamentals import TODAY, prices, statements
+
+    _, state = pipeline
+    income, balance, cashflow = statements()
+    state["fundamentals"] = F.build("TEST", income, balance, cashflow, prices=prices(), currency="EUR", today=TODAY)
+    state["decision"] = fake_decision(
+        these_haussiere=["Croissance de 25,0 % du chiffre d'affaires, PER de 25,0 et 987,6 % inventés."]
+    )
+    result = orchestrator.run_analysis("TEST", get_settings())
+    report = result.report_md
+    assert "## 2. Fondamentaux" in report and "Dette nette / EBITDA : 1,00" in report
+    assert "| 2025-12-31 |" in report and "Lecture des comptes" in report
+    # Les ratios des comptes sont reconnus ; le chiffre inventé est signalé.
+    limits = report.split("## 11. Limites")[1]
+    assert "987,6 %" in limits and "25,0" not in limits.split("(non vérifiés)")[1].split(".")[0]
+    reloaded = orchestrator.load_stored(database.get_prediction(result.prediction_id, get_settings().db_path))
+    assert reloaded.fundamentals is not None and reloaded.fundamentals.per == 25.0
+
+
+def test_sans_fondamentaux_le_rapport_le_dit(pipeline):
+    result = orchestrator.run_analysis("TEST", get_settings(), save=False)
+    assert result.fundamentals is None
+    assert "uniquement technique" in result.report_md
