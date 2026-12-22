@@ -11,6 +11,7 @@ import streamlit as st
 
 import charts
 import database
+import ui
 import telegram_notifier
 from agents import quant_agent
 from agents.llm_client import LLMError
@@ -20,6 +21,7 @@ from data_provider import DataError, fetch_ohlcv
 from orchestrator import AnalysisResult, load_stored, run_analysis
 from report import fmt_pct, fmt_price, fmt_signed, sanitize, verdict_label
 from simulation import simulate
+from ui import page_header
 
 settings = get_settings()
 
@@ -92,8 +94,12 @@ result: AnalysisResult | None = st.session_state.get("result")
 if st.session_state.get("notice"):  # reste visible tant que cette analyse est affichée
     st.warning(st.session_state["notice"])
 
-st.title("Analyses de marché")
-st.caption("Outil personnel d'aide à la décision. Aucun ordre n'est exécuté.")
+page_header(
+    "Analyse détaillée d'un actif",
+    "Statistiques, test de la méthode, simulation, puis rapport des quatre agents avec thèse, contradiction "
+    "et verdict. Aucun ordre n'est exécuté.",
+    "Décider",
+)
 
 tab_report, tab_stats, tab_sim, tab_news, tab_history = st.tabs(
     ["Rapport", "Statistiques", "Simulation", "Actualités et risques", "Historique"]
@@ -109,11 +115,17 @@ with tab_report:
         st.info("Statistiques calculées. Lancez une « Analyse complète » pour obtenir le rapport.")
     else:
         reco = result.reco
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Verdict", verdict_label(reco.verdict, settings.display_mode))
-        c2.metric("Confiance", f"{reco.confidence}/100", help=f"Plafond statistique : {reco.confidence_cap}")
-        c3.metric("Invalidation", fmt_price(reco.invalidation_price))
-        c4.metric("Taille", fmt_pct(reco.position_size_pct, False), help=reco.size_meaning)
+        label = verdict_label(reco.verdict, settings.display_mode)
+        ui.badge(label)
+        ui.kpi_row([
+            {"label": "Confiance", "value": f"{reco.confidence}/100",
+             "hint": f"plafond statistique : {reco.confidence_cap}"},
+            {"label": "Seuil d'invalidation", "value": fmt_price(reco.invalidation_price),
+             "hint": reco.invalidation_label or "sans objet pour ce verdict"},
+            {"label": "Taille de position", "value": fmt_pct(reco.position_size_pct, False), "hint": reco.size_meaning},
+            {"label": "Dernier cours", "value": fmt_price(result.quant.last_close),
+             "hint": f"clôture du {result.quant.as_of}"},
+        ])
         st.markdown(result.report_md)
         st.download_button(
             "Télécharger le rapport (Markdown)",

@@ -89,17 +89,19 @@ def print_stats() -> None:
 def run_alerts(send: bool) -> None:
     import alerts
 
-    messages, errors = alerts.check_all()
+    def deliver(found: list[str]) -> bool:
+        return telegram_notifier.send_report("Alertes\n\n" + "\n".join(f"- {m}" for m in found))
+
+    # Avec --telegram, une alerte n'est marquée comme émise que si l'envoi a réussi.
+    messages, errors = alerts.check_all(deliver=deliver if send else None)
     for ticker, error in errors.items():
-        log.warning("alertes : %s indisponible (%s)", ticker, error)
+        log.warning("alertes : %s (%s)", ticker, error)
     if not messages:
         print("Aucune nouvelle alerte.")
         return
     print("\n=== Alertes ===")
     for message in messages:
         print(f"  - {message}")
-    if send:
-        telegram_notifier.send_report("Alertes\n\n" + "\n".join(f"- {m}" for m in messages))
 
 
 def run_scan(tickers: list[str]) -> None:

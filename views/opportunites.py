@@ -11,12 +11,19 @@ import portfolio as pf
 import telegram_notifier
 from config import get_settings
 from report import fmt_price
-from ui import money
+import charts
+import ui
+from ui import money, page_header, show, theme
 
 settings = get_settings()
 BASE = settings.base_currency
 
-st.title("Opportunités et alertes")
+page_header(
+    "Opportunités et alertes",
+    "Regardez un actif et sachez en une minute si les conditions méritent d'être étudiées, où le cours "
+    "peut aller et ce que vous risquez.",
+    "Décider",
+)
 tab_card, tab_scan, tab_alerts = st.tabs(["Fiche d'un actif", "Scanner une liste", "Alertes"])
 
 held = {t.ticker for t in pf.list_transactions()}
@@ -28,15 +35,34 @@ def pct(value: float, signed: bool = True) -> str:
 
 def show_card(card: op.AssetCard) -> None:
     """Fiche lisible d'un coup d'œil ; le détail est replié."""
-    st.subheader(f"{card.ticker} — {card.name}")
-    st.markdown(f"### {card.category}")
-    st.caption(f"Parce que {card.category_reason}. Une piste à étudier, jamais une garantie.")
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Cours", f"{fmt_price(card.price)} {card.currency}", help=f"Clôture du {card.as_of}")
-    c2.metric("Grille de lecture", f"{card.score}/100", help="Part des critères de prudence remplis. Ne prédit pas une hausse.")
-    c3.metric("Risque", card.risk_level, help=f"Volatilité prévue : {card.volatility_pct} % par an")
+    ui.asset_hero(
+        card.name, card.ticker, fmt_price(card.price), card.currency, card.as_of, card.category, card.category_reason,
+        ["détenu"] if card.ticker in held else None,
+    )
+    month = card.ranges[1]
+    ui.kpi_row([
+        {"label": "Grille de lecture", "value": f"{card.score}/100",
+         "hint": "critères de prudence remplis ; ne prédit pas une hausse"},
+        {"label": "Risque", "value": card.risk_level, "tone": ui.RISK_TONES.get(card.risk_level),
+         "hint": f"volatilité prévue : {card.volatility_pct:.1f} % par an".replace(".", ",")},
+        {"label": "Fourchette à 1 mois", "value": f"{pct(month.low_pct)} à {pct(month.high_pct)}",
+         "hint": f"de {fmt_price(month.low)} à {fmt_price(month.high)}"},
+        {"label": "Seuil d'invalidation", "value": fmt_price(card.invalidation) if card.invalidation else "—",
+         "hint": "2 ATR sous le cours"},
+    ])
 
-    st.markdown("**Où le cours peut aller (fourchettes à 80 %)**")
+    left, right = st.columns([3, 2])
+    with left:
+        show(charts.range_figure(card.ranges, card.price, card.currency, theme()))
+        st.caption(
+            "Testées de 2010 à 2026, ces fourchettes ont contenu le cours environ 4 fois sur 5. Elles disent jusqu'où "
+            "il peut aller, pas dans quel sens : à moins de trois mois, aucun modèle testé ne prévoit le sens mieux que le taux de base."
+        )
+    with right:
+        ui.section("Critères remplis par thème")
+        ui.score_bars(card.component_scores, card.component_max)
+
+    ui.section("Horizon par horizon")
     st.dataframe(
         pd.DataFrame(
             [
@@ -52,53 +78,44 @@ def show_card(card: op.AssetCard) -> None:
         hide_index=True, width="stretch",
     )
     st.caption(
-        "Fourchettes tirées de la volatilité récente ; sur vingt ans, elles ont contenu le cours environ 4 fois "
-        "sur 5. « Hausse dans le passé » : fréquence historique de hausse de cet actif sur la durée indiquée, "
-        "pas une prévision — aucun modèle testé ne fait mieux que ce taux de base."
+        "« Hausse dans le passé » : fréquence historique de hausse de cet actif sur la durée indiquée ; "
+        "ce n'est pas une prévision."
     )
 
-    left, right = st.columns(2)
-    with left:
-        st.markdown("**Points remplis par thème**")
-        for component, maximum in card.component_max.items():
-            points = card.component_scores[component]
-            st.progress(points / maximum, text=f"{component.capitalize()} : {points:g} sur {maximum:g}")
-    with right:
-        if card.invalidation:
-            st.markdown(f"**Seuil d'invalidation** : {fmt_price(card.invalidation)} {card.currency} (2 ATR sous le cours).")
-        st.markdown("**Scénarios d'entrée**")
-        if card.scenarios:
-            st.dataframe(
-                pd.DataFrame(
-                    [
-                        {
-                            "Scénario": s.label, "Entrée": fmt_price(s.entry), "Stop": fmt_price(s.stop),
-                            "Niveau haut plausible": fmt_price(s.target), "Gain / risque": s.reward_risk,
-                            "Chance d'y arriver avant le stop": pct(s.neutral_hit_prob_pct, False),
-                            "Quantité": s.quantity, f"Montant ({BASE})": s.amount,
-                            f"Perte au stop ({BASE})": s.loss_at_stop, f"Gain au niveau haut ({BASE})": s.gain_at_target,
-                        }
-                        for s in card.scenarios
-                    ]
-                ),
-                hide_index=True, width="stretch",
-            )
-            st.caption(
-                "« Niveau haut plausible » : borne haute de la fourchette à 3 mois, pas un objectif de cours. "
-                "« Chance d'y arriver avant le stop » : estimation sans tendance supposée ; un ratio gain/risque "
-                "élevé se paie toujours par une chance faible, et l'espérance est nulle avant frais. "
-                "Montants calculés pour le capital indiqué, frais et écart achat/vente inclus, hors change."
-            )
-    with st.expander("Détail des critères"):
+    ui.section("Scénarios d'entrée")
+    if card.scenarios:
         st.dataframe(
             pd.DataFrame(
-                [{"Thème": c.component, "Critère": c.label,
-                  "Rempli": {1.0: "oui", 0.5: "à moitié", 0.0: "non"}[c.passed], "Valeur": c.detail} for c in card.checks]
+                [
+                    {
+                        "Scénario": s.label, "Entrée": fmt_price(s.entry), "Stop": fmt_price(s.stop),
+                        "Niveau haut plausible": fmt_price(s.target), "Gain / risque": s.reward_risk,
+                        "Chance d'y arriver avant le stop": pct(s.neutral_hit_prob_pct, False),
+                        "Quantité": s.quantity, f"Montant ({BASE})": s.amount,
+                        f"Perte au stop ({BASE})": s.loss_at_stop, f"Gain au niveau haut ({BASE})": s.gain_at_target,
+                    }
+                    for s in card.scenarios
+                ]
             ),
             hide_index=True, width="stretch",
         )
-    for note in card.notes:
-        st.caption(note)
+        st.caption(
+            "« Niveau haut plausible » : borne haute de la fourchette à 3 mois, pas un objectif de cours. "
+            "« Chance d'y arriver avant le stop » : estimation sans tendance supposée ; un ratio gain/risque "
+            "élevé se paie toujours par une chance faible, et l'espérance est nulle avant frais. "
+            "Montants calculés pour le capital indiqué, frais et écart achat/vente inclus, hors change."
+        )
+    with st.expander("Détail des critères de la grille"):
+        st.dataframe(
+            pd.DataFrame(
+                [{"Thème": c.component, "Critère": c.label,
+                  "Rempli": {1.0: "✓ oui", 0.5: "◔ à moitié", 0.0: "✗ non"}[c.passed], "Valeur": c.detail} for c in card.checks]
+            ),
+            hide_index=True, width="stretch",
+        )
+    with st.expander("Comment lire cette fiche"):
+        for note in card.notes:
+            st.markdown(f"- {note}")
     st.page_link("views/analyse.py", label="Ouvrir l'analyse détaillée (statistiques, test glissant, rapport des agents)", icon="📈")
 
 
@@ -160,8 +177,9 @@ with tab_scan:
 # --------------------------------------------------------------------------- #
 with tab_alerts:
     st.caption(
-        "Les alertes sont vérifiées chaque soir par le workflow et envoyées sur Telegram. Une règle ne parle "
-        "qu'une fois par séance, puis se tait pendant sa période de silence."
+        "Une règle ne parle qu'une fois par séance, puis se tait pendant sa période de silence. Le workflow du soir "
+        "vérifie les règles de la base du dépôt : pour qu'il voie une règle ajoutée ici, envoyez predictions_log.db "
+        "sur GitHub (git add, commit, push), ou vérifiez les alertes depuis cette page."
     )
     with st.form("new_rule", clear_on_submit=True):
         c1, c2, c3, c4 = st.columns([1, 2, 1, 1])

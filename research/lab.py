@@ -288,32 +288,49 @@ def score_volatility(vol: pd.DataFrame) -> tuple[list[dict], dict]:
 
 
 def interval_coverage(prices: dict[str, pd.Series]) -> list[dict]:
-    """Les fourchettes de cours tiennent-elles à tous les horizons ?
+    """Les fourchettes de l'application tiennent-elles, hors échantillon et actif par actif ?
 
-    Fourchette à 80 % = cours actuel × (1 ± 1,2816 × volatilité EWMA × racine du temps),
-    éventuellement décalée de la dérive passée de l'actif. On compte, hors échantillon,
-    la part des cas où le cours est réellement resté dedans.
+    On rejoue exactement la méthode de `opportunity.price_ranges` : horizons en jours
+    calendaires convertis en séances de l'actif, volatilité EWMA, bornes prises dans les
+    quantiles 10 % et 90 % du passé de l'actif. À chaque date de test (depuis 2010), ces
+    quantiles ne sont estimés que sur les observations antérieures. La variante « loi
+    normale » (±1,2816 écart-type) sert de point de comparaison.
     """
+    from opportunity import MIN_SAMPLES, RANGE_HORIZONS, Z80, horizon_bars, standardized_outcomes
+
     rows = []
-    for label, h in HORIZONS.items():
-        inside_zero = inside_drift = below = total = 0
-        for close in prices.values():
-            r = close.pct_change()
-            sigma = np.sqrt(r.pow(2).ewm(alpha=0.06, adjust=False).mean()) * math.sqrt(h)
-            fwd = close.shift(-h) / close - 1
-            drift = r.expanding(min_periods=756).mean() * h  # dérive moyenne connue à la date
-            frame = pd.DataFrame({"sigma": sigma, "fwd": fwd, "drift": drift}).dropna()
-            frame = frame[frame.index.year >= FIRST_TEST_YEAR].iloc[:: max(h, 5)]  # fenêtres sans recouvrement
-            half = 1.2816 * frame["sigma"]
-            inside_zero += int((frame["fwd"].abs() <= half).sum())
-            inside_drift += int(((frame["fwd"] - frame["drift"]).abs() <= half).sum())
-            below += int((frame["fwd"] < frame["drift"] - half).sum())
-            total += len(frame)
+    for label, calendar_days in RANGE_HORIZONS.items():
+        per_asset = []
+        for ticker, close in prices.items():
+            h = horizon_bars(close, calendar_days)
+            sigma = np.sqrt(close.pct_change().pow(2).ewm(alpha=0.06, adjust=False).mean()) * math.sqrt(h)
+            frame = pd.DataFrame({"sigma": sigma, "fwd": close.shift(-h) / close - 1}).dropna()
+            frame = frame[frame["sigma"] > 0].iloc[::h]
+            z = (frame["fwd"] / frame["sigma"]).to_numpy()
+            tested = [i for i in range(len(z)) if frame.index[i].year >= FIRST_TEST_YEAR and i >= MIN_SAMPLES]
+            if len(tested) < 5:
+                continue
+            inside = below = 0
+            for i in tested:
+                low, high = np.quantile(z[:i], [0.10, 0.90])
+                inside += low <= z[i] <= high
+                below += z[i] < low
+            per_asset.append({
+                "ticker": ticker, "n": len(tested), "calibrated": inside / len(tested), "below": below / len(tested),
+                "normal": float((np.abs(z[tested]) <= Z80).mean()), "normal_below": float((z[tested] < -Z80).mean()),
+            })
+        n = sum(a["n"] for a in per_asset)
+        mean = lambda key: sum(a[key] * a["n"] for a in per_asset) / n  # noqa: E731
+        worst = min(per_asset, key=lambda a: a["calibrated"])
+        worst_normal = min(per_asset, key=lambda a: a["normal"])
         rows.append({
-            "horizon": label, "n": total,
-            "couverture_centrée_sur_zéro_pct": round(inside_zero / total * 100, 1),
-            "couverture_avec_dérive_pct": round(inside_drift / total * 100, 1),
-            "sous_la_borne_basse_pct": round(below / total * 100, 1),
+            "horizon": label, "n": n, "actifs": len(per_asset),
+            "couverture_pct": round(mean("calibrated") * 100, 1),
+            "sous_la_borne_basse_pct": round(mean("below") * 100, 1),
+            "pire_actif": f"{worst['ticker']} ({worst['calibrated'] * 100:.1f} %)",
+            "couverture_loi_normale_pct": round(mean("normal") * 100, 1),
+            "sous_la_borne_basse_loi_normale_pct": round(mean("normal_below") * 100, 1),
+            "pire_actif_loi_normale": f"{worst_normal['ticker']} ({worst_normal['normal'] * 100:.1f} %)",
         })
     return rows
 
@@ -336,8 +353,9 @@ def write_report(result: dict, path: Path) -> None:
         "- **Étalon** : le taux de base de l'actif (sens) ; la volatilité du mois écoulé (volatilité).",
         "- **Signification** : test sur les gains moyens par mois civil, réduit pour les horizons longs dont les "
         "fenêtres se recouvrent ; seuil t > 2.",
-        "- **Hors champ** : frais, glissement et liquidité (on mesure ici la qualité d'une prévision, pas une stratégie) ; "
-        "biais de survivance (les actifs retenus existent encore aujourd'hui, ce qui flatte les taux de base).",
+        "- **Hors champ** : frais, glissement et liquidité (on mesure ici la qualité d'une prévision, pas une stratégie).",
+        "- **Biais connus** : les actifs retenus existent encore aujourd'hui, ce qui flatte les taux de base ; "
+        "la période de test est globalement haussière.",
         "",
         "## 1. Prévoir le sens du cours",
         "",
@@ -365,15 +383,16 @@ def write_report(result: dict, path: Path) -> None:
               f"**Fourchette calibrée** ({c['modèle']}, quantiles estimés sur le passé de chaque actif) : "
               f"couverture réelle de {c['couverture_fourchette_80_pct']} % pour 80 % visés, sur {c['n']} prévisions ; "
               f"le cours est passé sous la borne basse dans {c['sous_la_borne_basse_pct']} % des cas (10 % visés).",
-              "", "### Les fourchettes tiennent-elles à tous les horizons ?", "",
-              "Fourchette annoncée à 80 %, construite avec la volatilité EWMA et la racine du temps. "
-              "Fenêtres sans recouvrement ; 10 % des cas sont attendus sous la borne basse.", "",
-              "| Horizon | Prévisions | Couverture, centrée sur le cours actuel | Couverture, avec la dérive passée | Sous la borne basse |",
-              "|---|---|---|---|---|"]
+              "", "### Les fourchettes affichées par l'application tiennent-elles ?", "",
+              "Fourchette annoncée à 80 %, construite comme dans `opportunity.price_ranges`. Fenêtres sans "
+              "recouvrement ; 10 % des cas sont attendus sous la borne basse.", "",
+              "| Horizon | Prévisions | Couverture réelle | Sous la borne basse | Actif le moins bien couvert | Avec une loi normale : couverture | sous la borne basse | actif le moins bien couvert |",
+              "|---|---|---|---|---|---|---|---|"]
     for r in result["interval_coverage"]:
         lines.append(
-            f"| {r['horizon']} | {r['n']} | {r['couverture_centrée_sur_zéro_pct']} % | "
-            f"{r['couverture_avec_dérive_pct']} % | {r['sous_la_borne_basse_pct']} % |"
+            f"| {r['horizon']} | {r['n']} ({r['actifs']} actifs) | {r['couverture_pct']} % | {r['sous_la_borne_basse_pct']} % | "
+            f"{r['pire_actif']} | {r['couverture_loi_normale_pct']} % | {r['sous_la_borne_basse_loi_normale_pct']} % | "
+            f"{r['pire_actif_loi_normale']} |"
         )
     lines += ["", "## 3. Conclusions", ""]
     lines += [f"- {text}" for text in result["conclusions"]]
@@ -382,50 +401,57 @@ def write_report(result: dict, path: Path) -> None:
 
 
 def conclusions(result: dict) -> list[str]:
+    """Conclusions rédigées à partir des chiffres, sans aller au-delà de ce qu'ils permettent."""
     out = []
-    winners = []
-    for label, block in result["direction"].items():
-        best = max((r for r in block if "étalon" not in r["modèle"]), key=lambda r: r["gain_vs_étalon_pct"])
-        if best["significatif"]:
-            winners.append(f"{label} ({best['modèle']}, {best['gain_vs_étalon_pct']:+.2f} %)")
-    if winners:
-        out.append("Sens du cours : un gain significatif face au taux de base apparaît à : " + " ; ".join(winners) + ".")
+    short = ["1 semaine", "1 mois", "3 mois"]
+    significant = [
+        f"{label} ({r['modèle']}, {r['gain_vs_étalon_pct']:+.2f} %)"
+        for label, block in result["direction"].items()
+        for r in block if r["significatif"] and "étalon" not in r["modèle"]
+    ]
+    if significant:
+        out.append("Sens du cours : gain significatif face au taux de base pour " + " ; ".join(significant) + ".")
     else:
         out.append(
-            "Sens du cours : aucun modèle, du plus simple au plus élaboré, ne bat de façon significative le simple "
-            "taux de base hors échantillon, à aucun horizon. Ajouter de la complexité (réseaux de neurones, "
-            "transformers) à ce stade augmenterait le risque de surapprentissage sans base mesurée."
+            "Sens du cours, de 1 semaine à 3 mois : aucun des modèles testés ne bat le taux de base hors "
+            "échantillon. À ces horizons, le nombre d'observations est suffisant pour qu'un signal modeste "
+            "ait été détecté s'il existait dans ces variables."
+        )
+        long_best = max((r for label in ("6 mois", "12 mois") for r in result["direction"][label]),
+                        key=lambda r: r["gain_vs_étalon_pct"])
+        out.append(
+            "Sens du cours, à 6 et 12 mois : résultat NON CONCLUANT, et non « absence de signal ». Les fenêtres "
+            f"se recouvrent trop pour trancher ; le meilleur écart mesuré ({long_best['modèle']}, "
+            f"{long_best['gain_vs_étalon_pct']:+.2f} %, t = {long_best['t']}) n'est pas significatif mais mérite "
+            "un test sur un univers plus large."
         )
     worst = min((r for block in result["direction"].values() for r in block), key=lambda r: r["gain_vs_étalon_pct"])
     out.append(
         f"Le modèle le plus souple n'est pas le meilleur : pire résultat mesuré, {worst['modèle']} "
         f"({worst['gain_vs_étalon_pct']:+.2f} % face à l'étalon)."
     )
-    vol = {r["modèle"]: r for r in result["volatility"]}
     best_vol = max(result["volatility"][1:], key=lambda r: r["gain_vs_étalon_pct"])
     out.append(
         f"Volatilité : elle se prévoit. {best_vol['modèle']} réduit l'erreur de {best_vol['gain_vs_étalon_pct']:.1f} % "
         "face à la simple reconduction du mois écoulé."
     )
-    closest = min(result["volatility"], key=lambda r: abs(r["couverture_fourchette_80_pct"] - 80))
-    c = result["calibrated_interval"]
-    out.append(
-        f"Fourchettes de cours à un mois : annoncée à 80 %, la fourchette construite avec « {closest['modèle']} » "
-        f"contient réellement le cours {closest['couverture_fourchette_80_pct']} % du temps. La recalibrer par "
-        f"quantiles historiques n'apporte rien ({c['couverture_fourchette_80_pct']} %)."
-    )
-    usable = [r["horizon"] for r in result["interval_coverage"] if abs(r["couverture_avec_dérive_pct"] - 80) <= 4]
-    off = [f"{r['horizon']} ({r['couverture_avec_dérive_pct']} %)" for r in result["interval_coverage"]
-           if abs(r["couverture_avec_dérive_pct"] - 80) > 4]
-    out.append(
-        "Fourchettes selon l'horizon : couverture réelle à moins de 4 points des 80 % annoncés pour "
-        + (", ".join(usable) or "aucun horizon")
-        + ("." if not off else " ; écart plus grand pour " + ", ".join(off) + ".")
-        + " Une fourchette dit jusqu'où le cours peut aller, pas dans quel sens."
+    cover = ", ".join(
+        f"{r['horizon']} : {r['couverture_pct']} % (sous la borne basse {r['sous_la_borne_basse_pct']} %, "
+        f"pire actif {r['pire_actif']})" for r in result["interval_coverage"]
     )
     out.append(
-        "Conséquence pour le produit : l'effort d'ingénierie doit porter sur le risque (volatilité, fourchettes, "
-        "pertes extrêmes, taille de position), où la prévision a une valeur mesurée, et non sur un pronostic de sens."
+        "Fourchettes de cours annoncées à 80 %, calibrées sur le passé de chaque actif : couverture réelle — "
+        + cover + ". Elles disent jusqu'où le cours peut aller, pas dans quel sens ; la couverture varie d'un "
+        "actif à l'autre, et un actif à l'historique court est moins bien servi."
+    )
+    out.append(
+        "Portée de ces résultats : seize actifs qui existent encore aujourd'hui (biais de survivance), une "
+        f"période de test {FIRST_TEST_YEAR}-2026 globalement haussière, des variables tirées des seuls cours, "
+        "aucun réglage d'hyperparamètres. Les critères fondamentaux et de valorisation n'ont pas été testés."
+    )
+    out.append(
+        "Conséquence pour le produit : l'effort porte sur le risque (volatilité, fourchettes, pertes extrêmes, "
+        "taille de position), où la prévision a une valeur mesurée ; aucun pronostic de sens n'est affiché."
     )
     return out
 

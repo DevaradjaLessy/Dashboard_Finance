@@ -20,12 +20,12 @@ PALETTES = {
     "light": {
         "s1": "#257de0", "s2": "#f47230", "s3": "#00b894",
         "series": ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"],
-        "text": "#191919", "muted": "#666666", "grid": "#e6e6e6", "band": "37,125,224",
+        "text": "#14171f", "muted": "#5b6472", "grid": "#e3e6eb", "band": "37,125,224", "surface": "#ffffff",
     },
     "dark": {
         "s1": "#338ced", "s2": "#e76624", "s3": "#00a888",
         "series": ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"],
-        "text": "#efefef", "muted": "#9c9c9c", "grid": "#333333", "band": "51,140,237",
+        "text": "#eef0f4", "muted": "#9aa3b2", "grid": "#2b303b", "band": "51,140,237", "surface": "#191c23",
     },
 }
 
@@ -38,7 +38,8 @@ def _layout(fig: go.Figure, theme: str, title: str, height: int, y_title: str = 
         margin={"l": 10, "r": 10, "t": 70, "b": 10},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font={"color": p["muted"], "size": 12},
+        font={"color": p["muted"], "size": 12, "family": "Source Sans Pro, Source Sans, system-ui, sans-serif"},
+        hoverlabel={"bgcolor": p["surface"], "bordercolor": p["grid"], "font": {"color": p["text"], "size": 12}},
         hovermode="x unified",
         legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0, "font": {"color": p["text"]}},
         bargap=0.08,
@@ -341,3 +342,35 @@ def accounts_figure(fundamentals, theme: str = "light") -> go.Figure:
         fig, theme, f"{fundamentals.ticker} — comptes annuels", 380,
         f"Milliards ({fundamentals.currency or 'devise de cotation'})",
     )
+
+
+def range_figure(ranges: list, price: float, currency: str = "", theme: str = "light") -> go.Figure:
+    """Fourchettes de cours à 80 % par horizon : une barre de la borne basse à la borne haute,
+    le cours actuel en repère. Plus l'horizon est long, plus la barre est large."""
+    p = PALETTES[theme]
+    labels = [r.horizon for r in ranges][::-1]
+    lows = [r.low for r in ranges][::-1]
+    highs = [r.high for r in ranges][::-1]
+    fig = go.Figure()
+    fig.add_bar(
+        y=labels, x=[h - l for h, l in zip(highs, lows)], base=lows, orientation="h",
+        marker={"color": f"rgba({p['band']},0.30)", "line": {"color": p["s1"], "width": 1.5}, "cornerradius": 6},
+        customdata=[[l, h] for l, h in zip(lows, highs)],
+        hovertemplate="%{y} : de %{customdata[0]:,.2f} à %{customdata[1]:,.2f} " + currency + "<extra></extra>",
+        width=0.46,
+    )
+    fig.add_vline(x=price, line={"color": p["text"], "width": 2})
+    span = max(highs) - min(lows)
+    for label, low, high in zip(labels, lows, highs):
+        fig.add_annotation(x=low, y=label, text=f"{low:,.2f}".replace(",", " ").replace(".", ","), showarrow=False,
+                           xanchor="right", xshift=-8, font={"color": p["text"], "size": 12})
+        fig.add_annotation(x=high, y=label, text=f"{high:,.2f}".replace(",", " ").replace(".", ","), showarrow=False,
+                           xanchor="left", xshift=8, font={"color": p["text"], "size": 12})
+    fig.add_annotation(x=price, y=1.0, yref="paper", yshift=10, text="cours actuel", showarrow=False,
+                       font={"color": p["muted"], "size": 11})
+    fig.update_layout(showlegend=False, hovermode="closest")
+    fig.update_xaxes(range=[min(lows) - span * 0.26, max(highs) + span * 0.26], showticklabels=False)
+    fig = _layout(fig, theme, "Où le cours peut aller — fourchettes à 80 %", 300)
+    fig.update_layout(margin={"l": 10, "r": 10, "t": 78, "b": 18})
+    fig.update_yaxes(gridcolor="rgba(0,0,0,0)", tickfont={"color": p["text"], "size": 13})
+    return fig

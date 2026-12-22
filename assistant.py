@@ -40,8 +40,8 @@ au lieu de combler avec ta mémoire.
 - Cite, pour chaque chiffre important, sa date et sa source telles que l'outil les donne.
 - Sépare nettement les faits (ce que disent les données) des hypothèses et des interprétations (ce que tu en \
 déduis). Quand plusieurs issues sont plausibles, présente-les en scénarios.
-- L'outil a mesuré, sur vingt ans de cours, qu'aucun de ses modèles ne prévoit le sens d'un cours mieux que la \
-fréquence historique de hausse de l'actif. Ne présente donc jamais une hausse ou une baisse comme probable sur \
+- L'outil a mesuré, sur des cours testés de 2010 à 2026, qu'aucun de ses modèles ne prévoit le sens d'un cours \
+à moins de trois mois mieux que la fréquence historique de hausse de l'actif ; au-delà, la question reste ouverte. Ne présente donc jamais une hausse ou une baisse comme probable sur \
 la foi d'un indicateur technique. Ce qui se prévoit, ce sont les fourchettes de cours et le risque : appuie-toi \
 dessus.
 - Ne promets aucun rendement et ne dis pas à la personne quoi acheter ou vendre : donne-lui les éléments, les \
@@ -180,40 +180,28 @@ def simuler_choc_de_marche(baisse_pct: float) -> str:
         baisse_pct: ampleur de la baisse de l'indice, en pourcentage positif (20 pour une baisse de 20 %).
     """
     try:
-        import pandas as pd
-
         import portfolio as pf
+        import portfolio_risk as pr
 
         settings = get_settings()
         transactions, market, assets = pf.load(settings)
         if market is None:
             return _dump({"portefeuille": "vide : aucune opération enregistrée dans l'outil"})
         summary = pf.summarize(transactions, market, assets)
-        bench = market.adjusted.get(settings.benchmark)
-        if bench is None:
-            return _dump({"erreur": f"indice de référence {settings.benchmark} indisponible"})
-        bench_currency = market.meta.get(settings.benchmark, {}).get("currency") or settings.base_currency
-        bench_returns = pf.to_base(bench, bench_currency, market).pct_change()
-        lines, total_loss = [], 0.0
-        for p in summary.positions:
-            if p.quantity <= 0 or p.ticker not in market.adjusted:
-                continue
-            returns = pf.to_base(market.adjusted[p.ticker], p.currency, market).pct_change()
-            joined = pd.concat([returns, bench_returns], axis=1, join="inner").dropna()
-            if len(joined) < 60 or joined.iloc[:, 1].var() == 0:
-                lines.append({"actif": p.ticker, "estimation": "historique insuffisant"})
-                continue
-            beta = float(joined.iloc[:, 0].cov(joined.iloc[:, 1]) / joined.iloc[:, 1].var())
-            loss = p.value_base * beta * -abs(baisse_pct) / 100
-            total_loss += loss
-            lines.append({"actif": p.ticker, "valeur": p.value_base, "beta": round(beta, 2), "perte_estimee": round(loss, 2)})
+        # Même mesure que la page « Risque » : une seule définition de la sensibilité au marché.
+        report = pr.assess(summary, market, settings)
+        if not report.available or report.beta is None:
+            return _dump({"erreur": f"sensibilité au marché non mesurable : {report.reason or 'indice de référence indisponible'}"})
+        loss_pct = report.beta * -abs(baisse_pct)
         return _dump({
-            "source": f"sensibilités mesurées sur trois ans face à {settings.benchmark}, cours Yahoo Finance",
+            "source": f"sensibilité du portefeuille à {settings.benchmark} mesurée sur {report.n_sessions} séances, cours Yahoo Finance",
             "scenario": f"l'indice de référence perd {abs(baisse_pct):g} %",
             "valeur_du_portefeuille": summary.value_base,
-            "perte_estimee": round(total_loss, 2),
-            "perte_estimee_pct": round(total_loss / summary.value_base * 100, 1) if summary.value_base else None,
-            "positions": lines,
+            "beta_du_portefeuille": report.beta,
+            "perte_estimee_pct": round(loss_pct, 1),
+            "perte_estimee": round(summary.value_base * loss_pct / 100, 2),
+            "positions_exclues_de_la_mesure": report.excluded,
+            "autres_scenarios": [line.model_dump() for line in report.stress],
             "limite": "estimation linéaire : en krach réel les actifs chutent souvent plus ensemble que ne le dit "
                       "leur sensibilité passée, et une crypto ou une petite valeur peut perdre bien davantage",
         })

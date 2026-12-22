@@ -9,9 +9,10 @@ résultats cités viennent de `research/RAPPORT_VALIDATION.md` (validation gliss
 
 | Objet de la prévision | Résultat hors échantillon | Décision |
 |---|---|---|
-| Sens du cours, 1 semaine à 12 mois | Aucun des modèles testés ne bat le taux de base de façon significative. Le gradient boosting et la règle de tendance font moins bien que lui. Meilleur indice : régression logistique à 12 mois, +3,35 % d'erreur en moins, non significatif (t = 1,25). | Pas de pronostic de sens dans le produit. La seule probabilité de hausse affichée est le taux de base. |
+| Sens du cours, 1 semaine à 3 mois | Aucun des modèles testés ne bat le taux de base. Le gradient boosting et la règle de tendance font moins bien que lui. | Pas de pronostic de sens dans le produit. La seule probabilité de hausse affichée est le taux de base. |
+| Sens du cours, 6 et 12 mois | Non concluant : les fenêtres se recouvrent trop pour trancher. Meilleur indice : régression logistique à 12 mois, +3,35 % d'erreur en moins, non significatif (t = 1,25). | Question ouverte, à reprendre sur un univers élargi (phase D). |
 | Volatilité à 1 mois | Elle se prévoit : EWMA et GARCH réduisent l'erreur de 5 à 8 % face à la reconduction du mois écoulé ; leur moyenne est la meilleure. | Le moteur prédictif est d'abord un moteur de volatilité. |
-| Fourchette de cours à 80 % | Couverture réelle de 81 % (1 semaine), 80 % (1 mois), 79 % (3 mois) ; elle se dégrade ensuite : 75 % (6 mois), 71 % (12 mois). | Fourchettes affichées jusqu'à 3 mois. Au-delà, méthode à refaire avant affichage. |
+| Fourchette de cours à 80 %, calibrée sur le passé de chaque actif | Couverture réelle de 79 % (1 semaine), 79 % (1 mois), 78 % (3 mois) ; borne basse franchie 10 % du temps, comme annoncé. Selon l'actif, la couverture va de 72 à 85 %. Avec une simple loi normale, le bitcoin tombait à 71 %. | Fourchettes affichées jusqu'à 3 mois. Au-delà, méthode à construire avant affichage. |
 
 Conséquence : « prévoir » veut dire ici annoncer une fourchette et un risque
 calibrés, et vérifier ensuite qu'ils l'étaient. Un moteur qui annoncerait des hausses

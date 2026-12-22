@@ -7,14 +7,19 @@ import streamlit as st
 import assistant
 from agents.llm_client import LLMError
 from config import get_settings
+from ui import page_header
 
 settings = get_settings()
 
-st.title("Assistant")
+page_header(
+    "Assistant",
+    "Posez une question : l'assistant va chercher les chiffres dans l'outil (cours, comptes, portefeuille, "
+    "actualités) avant de répondre.",
+    "Décider",
+)
 st.caption(
-    f"Modèle : `{settings.model_for('assistant')}`. L'assistant va chercher les chiffres dans l'outil "
-    "(cours, comptes, portefeuille, actualités) avant de répondre ; chaque question coûte un ou plusieurs appels "
-    "au modèle. Si votre question porte sur votre portefeuille, son contenu est transmis au modèle."
+    f"Modèle : `{settings.model_for('assistant')}`. Chaque question coûte un ou plusieurs appels au modèle. "
+    "Si elle porte sur votre portefeuille, son contenu est transmis au modèle."
 )
 
 LABELS = {

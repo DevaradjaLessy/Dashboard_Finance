@@ -121,11 +121,30 @@ class RollingResult(BaseModel):
     beat_lump_sum_pct: float | None  # part des périodes où la stratégie a fait mieux qu'un versement unique
 
 
+def _anchors(dates: pd.DatetimeIndex, step) -> pd.DatetimeIndex:
+    """Dates de versement : la première séance, puis une séance tous les `step` (un mois, une semaine).
+
+    Les échéances se comptent à partir du début de la période, et non au changement de
+    mois civil : une période de douze mois donne exactement douze versements mensuels,
+    quel que soit le jour où elle commence.
+    """
+    found, k = [], 0
+    while True:
+        # Échéance comptée depuis l'origine (et non de proche en proche) : sinon un mois
+        # court comme février décalerait toutes les suivantes et en ajouterait une.
+        when = dates[0] + step * k
+        if when > dates[-1]:
+            break
+        found.append(dates[int(dates.searchsorted(when))])
+        k += 1
+    return pd.DatetimeIndex(sorted(set(found)))
+
+
 def _schedule(key: str, dates: pd.DatetimeIndex, total: float) -> pd.Series:
     """Montant à investir à chaque séance, selon la stratégie (hors « correction »)."""
     plan = pd.Series(0.0, index=dates)
-    month_starts = dates[np.r_[True, dates.month[1:] != dates.month[:-1]]]
-    week_starts = dates[np.r_[True, dates.isocalendar().week.to_numpy()[1:] != dates.isocalendar().week.to_numpy()[:-1]]]
+    month_starts = _anchors(dates, pd.DateOffset(months=1))
+    week_starts = _anchors(dates, pd.Timedelta(days=7))
     if key == "unique":
         plan.iloc[0] = total
     elif key == "mensuel":
@@ -198,7 +217,9 @@ def compare_strategies(
         raise ValueError("la période doit couvrir au moins trois mois")
     high = prices.rolling(252, min_periods=1).max()
     end = prices.index[-1]
-    last_window = prices.loc[end - pd.DateOffset(months=months):]
+    # Fenêtres [début, fin[ : la borne de fin est exclue, sinon le premier jour du mois
+    # suivant ajouterait un versement de trop.
+    last_window = prices.loc[prices.index > end - pd.DateOffset(months=months)]
     if len(last_window) < months * 15:
         raise ValueError("historique trop court pour cette durée")
     latest = [run_strategy(key, last_window, total, fee_per_order, high) for key in STRATEGIES]
@@ -209,7 +230,7 @@ def compare_strategies(
         stop = start + pd.DateOffset(months=months)
         if stop > end:
             break
-        window = prices.loc[start:stop]
+        window = prices.loc[(prices.index >= start) & (prices.index < stop)]
         for key in STRATEGIES:
             gains[key].append(run_strategy(key, window, total, fee_per_order, high).gain_pct)
 
@@ -279,8 +300,12 @@ def monte_carlo(
     n_months = years * 12
     block = min(block_months, len(values))
     n_blocks = -(-n_months // block)
-    starts = rng.integers(0, len(values) - block + 1, size=(n_paths, n_blocks))
-    sampled = np.concatenate([values[starts + offset][..., None] for offset in range(block)], axis=2)
+    # Blocs circulaires : un bloc peut commencer n'importe quel mois et reboucler sur le
+    # début, pour que chaque mois de l'historique ait le même poids dans les tirages.
+    starts = rng.integers(0, len(values), size=(n_paths, n_blocks))
+    sampled = np.concatenate(
+        [values[(starts + offset) % len(values)][..., None] for offset in range(block)], axis=2
+    )
     sampled = sampled.reshape(n_paths, n_blocks * block)[:, :n_months] - annual_fee_pct / 100 / 12
 
     capital = np.full(n_paths, float(initial))

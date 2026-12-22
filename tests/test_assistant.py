@@ -111,10 +111,12 @@ def test_outils_sur_donnees_locales(monkeypatch, tmp_path):
     assert summary["risque"]["available"] and "source" in summary
 
     shock = json.loads(assistant.simuler_choc_de_marche.call({"baisse_pct": 20}))
-    by_ticker = {line["actif"]: line for line in shock["positions"]}
-    assert by_ticker["AAA"]["beta"] == pytest.approx(1.0, abs=0.01)  # AAA est l'indice lui-même
-    assert by_ticker["AAA"]["perte_estimee"] == pytest.approx(-0.20 * by_ticker["AAA"]["valeur"], rel=0.02)
-    assert abs(by_ticker["DDD"]["beta"]) < 0.3 and shock["perte_estimee"] < 0 and "limite" in shock
+    # Une seule définition de la sensibilité au marché : celle de la page « Risque ».
+    report = __import__("portfolio_risk").assess(pf.summarize(journal, m, {}), m, get_settings())
+    assert shock["beta_du_portefeuille"] == report.beta
+    assert shock["perte_estimee_pct"] == pytest.approx(report.beta * -20, abs=0.06)
+    assert shock["perte_estimee"] == pytest.approx(shock["valeur_du_portefeuille"] * shock["perte_estimee_pct"] / 100, abs=0.5)
+    assert shock["perte_estimee"] < 0 and "limite" in shock and shock["autres_scenarios"]
 
 
 def test_outil_en_panne_renvoie_une_erreur_lisible(monkeypatch):

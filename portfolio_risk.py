@@ -100,6 +100,7 @@ def assess(
             f"Diversification faible : plus de la moitié du portefeuille est en titres individuels, et "
             f"l'ensemble se comporte comme {effective:.1f} position(s) de taille égale."
         )
+    warnings.extend(summary.notes)
     for item in summary.late:
         warnings.append(
             f"Cours en retard pour {item} : la source n'a pas publié ses dernières séances, "
@@ -124,9 +125,14 @@ def assess(
         if adjusted is None or len(adjusted) < MIN_HISTORY:
             continue
         try:
-            series[p.ticker] = to_base(adjusted, p.currency, market)
+            series[p.ticker] = to_base(adjusted, market.quote_currency(p.ticker, p.currency), market)
         except KeyError:
             continue
+    # Une position cotée depuis peu réduirait toutes les mesures à sa courte période :
+    # on l'écarte du calcul (et on le dit) dès qu'elle couvre moins de 60 % de la plus longue.
+    if series:
+        longest = max(len(v) for v in series.values())
+        series = {t: v for t, v in series.items() if len(v) >= 0.6 * longest}
     excluded = [p.ticker for p in held if p.ticker not in series]
     if not series:
         base.reason = "historique de cours insuffisant"
@@ -168,9 +174,11 @@ def assess(
     # --- Sensibilité à l'indice de référence et scénarios ---
     beta = None
     stress: list[StressLine] = []
+    years = max((returns.index[-1] - returns.index[0]).days / 365.25, 0.1)
+    period = f"sur la période mesurée ({years:.1f} ans)".replace(".", ",")
     bench = market.adjusted.get(settings.benchmark)
     if bench is not None and len(bench) >= MIN_HISTORY:
-        bench_currency = market.meta.get(settings.benchmark, {}).get("currency") or summary.base_currency
+        bench_currency = market.quote_currency(settings.benchmark, summary.base_currency)
         try:
             bench_returns = to_base(bench, bench_currency, market).pct_change()
             joined = pd.concat(
@@ -194,7 +202,7 @@ def assess(
         worst = float(rolling.min()) * 100
         stress.append(
             StressLine(
-                scenario="Répétition du pire mois des trois dernières années",
+                scenario=f"Répétition du pire mois {period}",
                 loss_base=round(total * worst / 100, 2),
                 loss_pct=round(worst, 1),
                 method="pire variation sur 30 jours de la répartition actuelle, appliquée aux cours passés",
@@ -202,7 +210,7 @@ def assess(
         )
     stress.append(
         StressLine(
-            scenario="Pire baisse sommet-creux des trois dernières années",
+            scenario=f"Pire baisse sommet-creux {period}",
             loss_base=round(total * float(drawdown.min()), 2),
             loss_pct=round(float(drawdown.min()) * 100, 1),
             method="répartition actuelle appliquée aux cours passés",

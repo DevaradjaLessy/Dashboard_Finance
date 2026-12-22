@@ -8,9 +8,12 @@ Un fonds, un indice ou une crypto n'a pas d'états financiers.
 Tous les ratios sont CALCULÉS ici à partir des comptes ; aucun n'est repris tel quel
 d'une source tierce, et un chiffre absent des comptes donne un ratio absent, jamais
 une estimation. Limites à connaître :
-- les comptes peuvent être publiés dans une autre devise que celle de la cotation
-  (certificats de dépôt, sociétés à double cotation) : la source ne permet pas de le
-  vérifier de façon fiable, les ratios mêlant cours et comptes sont alors faux ;
+- Londres cote en pence : le cours est converti en livres avant tout ratio ;
+- quand les comptes sont publiés dans une autre devise que celle de la cotation
+  (certificat de dépôt américain, double cotation), ou quand la valorisation obtenue
+  est invraisemblable, les ratios mêlant cours et comptes ne sont PAS affichés : un
+  certificat peut représenter plusieurs actions, et une simple conversion de devise
+  donnerait un chiffre faux ;
 - le nombre d'actions est celui de la dernière clôture annuelle ;
 - la « qualité du management » ou les « avantages concurrentiels » ne se lisent pas
   dans les comptes : ils relèvent du jugement, pas de ce module.
@@ -99,6 +102,8 @@ class Fundamentals(BaseModel):
     signals: list[Signal]
     missing: list[str]
     notes: list[str]
+    statements_currency: str | None = None  # devise des comptes, si la source la donne
+    valuation_reliable: bool = True  # False : ratios de valorisation masqués
 
 
 # --------------------------------------------------------------------------- #
@@ -157,16 +162,19 @@ def build(
     name: str = "",
     currency: str = "",
     today: datetime | None = None,
+    statements_currency: str | None = None,
 ) -> Fundamentals:
     """Calcule tous les ratios à partir des états financiers (colonnes : exercices, du plus récent au plus ancien)."""
     if income is None or income.empty or balance is None or balance.empty:
         raise FundamentalsError(f"pas d'états financiers pour {ticker} (fonds, indice, crypto ou société non couverte)")
     today = today or datetime.now(timezone.utc).replace(tzinfo=None)
     missing: list[str] = []
-    notes: list[str] = [
-        "Devise des comptes non vérifiable par la source : si la société publie dans une autre devise "
-        "que celle de sa cotation, les ratios de valorisation sont faux."
-    ]
+    notes: list[str] = []
+    # Londres cote en pence ; les comptes et le bénéfice par action sont en livres.
+    scale = 0.01 if currency == "GBp" else 1.0
+    quote_currency = "GBP" if currency == "GBp" else currency
+    if prices is not None and len(prices):
+        prices = prices * scale
     price = float(prices.iloc[-1]) if prices is not None and len(prices) else None
     price_date = prices.index[-1].strftime("%Y-%m-%d") if prices is not None and len(prices) else None
 
@@ -253,6 +261,7 @@ def build(
                 per_share = float(paid.iloc[-per_year:].sum())
             else:
                 per_share = float(paid[paid.index > pd.Timestamp(today) - pd.Timedelta(days=365)].sum())
+            per_share *= scale  # dividendes publiés dans l'unité de cotation (pence à Londres)
             dividend_yield = round(per_share / price * 100, 2)
             payout = _ratio(per_share, eps, 100, 0) if eps and eps > 0 else None
 
@@ -304,6 +313,35 @@ def build(
         "fcf_margin_pct": "flux de trésorerie disponible", "revenue_growth_pct": "croissance du chiffre d'affaires",
         "price_to_book": "cours / actif net", "ev_to_ebitda": "valeur d'entreprise / EBITDA",
     }
+    # --- La valorisation est-elle digne de confiance ? ---
+    mismatch = statements_currency is not None and statements_currency != quote_currency
+    implausible = statements_currency is None and (
+        (result.per is not None and result.per < 3)
+        or (result.price_to_sales is not None and result.price_to_sales < 0.05)
+        or (result.dividend_yield_pct is not None and result.dividend_yield_pct > 25)
+    )
+    result.statements_currency = statements_currency
+    if mismatch or implausible:
+        for field in ("per", "per_median_history", "peg", "price_to_book", "price_to_sales", "ev_to_ebitda",
+                      "fcf_yield_pct", "dividend_yield_pct", "payout_ratio_pct", "market_cap"):
+            setattr(result, field, None)
+        for year in result.years:
+            year.per_at_close = None
+        result.valuation_reliable = False
+        result.notes.append(
+            f"Valorisation non affichée : les comptes sont publiés en {statements_currency} et l'action cote en "
+            f"{quote_currency} (certificat de dépôt ou double cotation)."
+            if mismatch else
+            "Valorisation non affichée : les ratios obtenus sont invraisemblables, signe probable de comptes "
+            "publiés dans une autre devise que la cotation, ou d'un certificat représentant plusieurs actions."
+        )
+    elif statements_currency is None:
+        result.notes.append(
+            "Devise des comptes non confirmée par la source : si la société publie dans une autre devise que "
+            "celle de sa cotation, les ratios de valorisation sont faux."
+        )
+    if currency == "GBp":
+        result.notes.append("Cours de Londres converti de pence en livres pour les ratios.")
     result.missing = [label for field, label in labels.items() if getattr(result, field) is None]
     if result.stale:
         result.notes.append(f"Derniers comptes au {last.year_end} : ils datent de plus de {STALE_MONTHS} mois.")
@@ -386,9 +424,13 @@ def fetch(ticker: str) -> Fundamentals:
         dividends = stock.dividends
     except Exception:
         dividends = None
+    try:  # la devise des comptes vient d'une requête que la source refuse parfois
+        statements_currency = (stock.info or {}).get("financialCurrency") or None
+    except Exception:
+        statements_currency = None
     result = build(
         ticker, income, balance, cashflow, quarterly, prices_frame["Close"], dividends,
-        meta.get("name", ""), meta.get("currency", ""),
+        meta.get("name", ""), meta.get("currency", ""), statements_currency=statements_currency,
     )
     _CACHE[ticker] = (time.time(), result)
     return result

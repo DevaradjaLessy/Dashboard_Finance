@@ -10,13 +10,15 @@ Conventions :
   l'opération, si bien que l'effet de change fait partie de la performance ;
 - les positions sont valorisées aux cours réellement cotés (non ajustés des
   dividendes) : les dividendes sont comptés à part, à partir du journal ;
-- une division d'actions n'est pas détectée automatiquement : saisissez-la en
-  corrigeant la quantité et le prix des lignes concernées.
+- les cours fournis par la source sont recalculés après chaque division d'actions :
+  les opérations antérieures à une division sont donc converties automatiquement
+  (quantité multipliée, cours divisé), sans toucher au journal que vous avez saisi.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -134,6 +136,7 @@ class PortfolioSummary(BaseModel):
     by_sector: list[Slice]
     by_zone: list[Slice]
     missing: list[str]  # actifs dont le cours n'a pas pu être obtenu
+    notes: list[str] = []  # divisions d'actions appliquées, devises incohérentes
     late: list[str] = []  # actifs dont le dernier cours est en retard sur les autres
 
 
@@ -147,6 +150,10 @@ class MarketData:
     fx: dict[str, pd.Series] = field(default_factory=dict)  # valeur d'une unité de devise, en devise de base
     meta: dict[str, dict] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
+
+    def quote_currency(self, ticker: str, fallback: str) -> str:
+        """Devise dans laquelle la source cote l'actif (à défaut, celle saisie dans le journal)."""
+        return self.meta.get(ticker, {}).get("currency") or fallback
 
     def rate(self, currency: str, when: pd.Timestamp | None = None) -> float:
         """Taux de conversion vers la devise du portefeuille, à une date (ou le dernier connu)."""
@@ -218,6 +225,11 @@ def add_transaction(tx: Transaction, db_path: Path | str | None = None) -> int:
         raise PortfolioError("la date de l'opération est dans le futur")
     if tx.price <= 0 or tx.fees < 0:
         raise PortfolioError("le prix doit être positif et les frais ne peuvent pas être négatifs")
+    if not re.fullmatch(r"[A-Z]{3}|GBp", tx.currency):
+        raise PortfolioError(
+            f"devise « {tx.currency} » non reconnue : utilisez un code à trois lettres (EUR, USD, GBP…), "
+            "ou GBp pour un cours en pence"
+        )
     if tx.kind == "DIVIDENDE":
         tx = tx.model_copy(update={"quantity": 0.0})
     elif tx.quantity <= 0:
@@ -298,6 +310,32 @@ def load_market_data(
 # --------------------------------------------------------------------------- #
 # Positions et synthèse
 # --------------------------------------------------------------------------- #
+def adjust_for_splits(transactions: list[Transaction], market: MarketData) -> tuple[list[Transaction], list[str]]:
+    """Met les opérations à l'échelle des cours actuels.
+
+    Après une division 10 pour 1, la source divise par 10 tous ses cours passés. Une
+    opération saisie avant la division (10 titres à 1 150) doit donc devenir 100 titres
+    à 115 pour rester comparable. Les dividendes, saisis en montant total, ne changent pas.
+
+    Returns:
+        (opérations converties, messages décrivant les conversions appliquées).
+    """
+    adjusted, notes = [], []
+    for tx in transactions:
+        factor = 1.0
+        for when, ratio in market.meta.get(tx.ticker, {}).get("splits", []):
+            if tx.trade_date < when and tx.kind != "DIVIDENDE":
+                factor *= ratio
+        if factor != 1.0:
+            notes.append(
+                f"{tx.ticker} : opération du {tx.trade_date} convertie après division d'actions "
+                f"({tx.quantity:g} titres à {tx.price:g} deviennent {tx.quantity * factor:g} à {tx.price / factor:g})."
+            )
+            tx = tx.model_copy(update={"quantity": tx.quantity * factor, "price": tx.price / factor})
+        adjusted.append(tx)
+    return adjusted, notes
+
+
 def _slices(positions: list[Position], key: str, total: float) -> list[Slice]:
     groups: dict[str, float] = {}
     for p in positions:
@@ -318,6 +356,7 @@ def summarize(
     """Calcule positions, plus-values et répartitions à partir du journal."""
     assets = assets or {}
     today = today or datetime.now(timezone.utc).date()
+    transactions, notes = adjust_for_splits(transactions, market)
     state: dict[str, dict] = {}
     fees_total = 0.0
 
@@ -351,16 +390,27 @@ def summarize(
         last_price = price_date = None
         value = 0.0
         stale = True
+        # La valeur se calcule dans la devise de COTATION (celle du cours téléchargé), le
+        # coût dans la devise saisie au journal : une action de Londres saisie en livres
+        # alors qu'elle cote en pence reste ainsi correctement valorisée.
+        quote = market.quote_currency(ticker, s["currency"])
+        if quote != s["currency"] and {quote, s["currency"]} != {"GBP", "GBp"}:
+            notes.append(
+                f"{ticker} : opérations saisies en {s['currency']} alors que l'actif cote en {quote}. "
+                "Vérifiez la devise de ces lignes : le prix de revient affiché peut être faux."
+            )
+        value_local = 0.0
         if prices is not None and len(prices):
             last_price = float(prices.iloc[-1])
             price_date = prices.index[-1].strftime("%Y-%m-%d")
             stale = (today - prices.index[-1].date()).days > STALE_DAYS
-            value = s["qty"] * last_price * market.rate(s["currency"])
+            # Taux de change à la date du cours, pour rester cohérent avec l'historique.
+            value = s["qty"] * last_price * market.rate(quote, prices.index[-1])
+            value_local = value / market.rate(s["currency"], prices.index[-1])
         elif held:
             missing.append(ticker)
         if not held and abs(s["realized"]) < 1e-9 and abs(s["dividends"]) < 1e-9:
             continue
-        value_local = s["qty"] * (last_price or 0.0)
         positions.append(
             Position(
                 ticker=ticker,
@@ -421,6 +471,7 @@ def summarize(
         by_zone=_slices(open_positions, "zone", total),
         missing=missing,
         late=late,
+        notes=list(dict.fromkeys(notes)),
     )
 
 
@@ -436,6 +487,7 @@ def value_history(transactions: list[Transaction], market: MarketData) -> pd.Dat
     La performance est « pondérée par le temps » : elle neutralise l'effet des
     versements et des retraits, ce qui la rend comparable à un indice.
     """
+    transactions, _ = adjust_for_splits(transactions, market)
     priced = [t for t in transactions if t.ticker in market.prices]
     if not priced:
         return pd.DataFrame(columns=["value", "flow", "dividends", "index"])
@@ -447,6 +499,7 @@ def value_history(transactions: list[Transaction], market: MarketData) -> pd.Dat
 
     quantity = pd.DataFrame(0.0, index=dates, columns=sorted({t.ticker for t in priced}))
     flow = pd.Series(0.0, index=dates)
+    inflow = pd.Series(0.0, index=dates)  # achats du jour, frais inclus
     dividends = pd.Series(0.0, index=dates)
     for tx in priced:
         # Opération un jour sans cotation : rattachée à la séance suivante.
@@ -456,6 +509,7 @@ def value_history(transactions: list[Transaction], market: MarketData) -> pd.Dat
         if tx.kind == "ACHAT":
             quantity.loc[day:, tx.ticker] += tx.quantity
             flow.loc[day] += (tx.quantity * tx.price + tx.fees) * rate
+            inflow.loc[day] += (tx.quantity * tx.price + tx.fees) * rate
         elif tx.kind == "VENTE":
             quantity.loc[day:, tx.ticker] -= tx.quantity
             flow.loc[day] -= (tx.quantity * tx.price - tx.fees) * rate
@@ -463,7 +517,7 @@ def value_history(transactions: list[Transaction], market: MarketData) -> pd.Dat
             dividends.loc[day] += (tx.price - tx.fees) * rate
 
     value = pd.Series(0.0, index=dates)
-    currency = {t.ticker: t.currency for t in priced}
+    currency = {t.ticker: market.quote_currency(t.ticker, t.currency) for t in priced}
     for ticker in quantity.columns:
         price = market.prices[ticker].reindex(dates).ffill().bfill()
         if currency[ticker] == market.base:
@@ -472,14 +526,14 @@ def value_history(transactions: list[Transaction], market: MarketData) -> pd.Dat
             rate = market.fx[currency[ticker]].reindex(dates).ffill().bfill()
         value += quantity[ticker] * price * rate
 
-    # Rendement du jour hors apports : (valeur - apports + dividendes) / valeur de la veille.
-    # Le premier jour (ou après une sortie complète), la base est l'argent apporté ce jour-là.
+    # Rendement du jour hors apports. L'argent investi dans la journée travaille dès son
+    # achat : il entre donc dans la base de calcul, avec la valeur de la veille.
+    #   rendement = (valeur du soir - valeur de la veille - apports nets + dividendes)
+    #               / (valeur de la veille + achats du jour)
     previous = value.shift(1).fillna(0.0)
-    daily = pd.Series(0.0, index=dates)
-    ongoing = previous > 0
-    daily[ongoing] = (value - flow + dividends)[ongoing] / previous[ongoing] - 1
-    starting = ~ongoing & (flow > 0)
-    daily[starting] = (value + dividends)[starting] / flow[starting] - 1
+    base = previous + inflow
+    gain = value - previous - flow + dividends
+    daily = (gain / base.where(base > 0)).fillna(0.0)
     index = 100 * (1 + daily).cumprod()
     return pd.DataFrame({"value": value, "flow": flow, "dividends": dividends, "index": index})
 
@@ -493,8 +547,13 @@ def benchmark_equivalent(history: pd.DataFrame, benchmark_base: pd.Series) -> pd
     if history.empty:
         return pd.Series(dtype=float)
     price = benchmark_base.reindex(history.index).ffill().bfill()
-    units = (history["flow"] / price).cumsum()
-    return units * price
+    units = 0.0
+    values = []
+    for flow, quote in zip(history["flow"], price):
+        # On ne peut pas revendre plus de parts de l'indice qu'on n'en détient.
+        units = max(units + flow / quote, 0.0)
+        values.append(units * quote)
+    return pd.Series(values, index=history.index)
 
 
 def _as_of(series: pd.Series, when: pd.Timestamp) -> float | None:

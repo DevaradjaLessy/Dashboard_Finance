@@ -12,16 +12,17 @@ import portfolio as pf
 import portfolio_risk as pr
 from config import get_settings
 from data_provider import fetch_closed_ohlcv, get_metadata
-from ui import money, show, signed_money, theme
+from ui import money, page_header, show, signed_money, theme
 
 settings = get_settings()
 BASE = settings.base_currency
 THEME = theme()
 
-st.title("Portefeuille")
-st.caption(
-    "Vos positions restent sur cette machine : le fichier `portfolio.db` n'est jamais envoyé sur GitHub. "
-    "Aucun ordre n'est transmis à un courtier."
+page_header(
+    "Portefeuille",
+    "Vos positions, leur performance face à un indice et leur risque. Ces données restent sur cette "
+    "machine : le fichier portfolio.db n'est jamais envoyé sur GitHub.",
+    "Piloter",
 )
 
 try:
@@ -34,17 +35,29 @@ tab_overview, tab_journal, tab_risk, tab_size, tab_cards = st.tabs(
     ["Vue d'ensemble", "Transactions", "Risque", "Taille de position", "Fiches des actifs"]
 )
 
-summary = pf.summarize(transactions, market, assets) if market is not None else None
+summary = None
+if market is not None:
+    try:
+        summary = pf.summarize(transactions, market, assets)
+    except pf.PortfolioError as exc:
+        st.error(
+            f"Portefeuille non calculable : {exc}. Corrigez ou supprimez la ligne en cause dans l'onglet "
+            "« Transactions »."
+        )
 
 # --------------------------------------------------------------------------- #
 # Vue d'ensemble
 # --------------------------------------------------------------------------- #
 with tab_overview:
-    if summary is None:
+    if summary is None and not transactions:
         st.info("Aucune opération enregistrée. Ajoutez votre premier achat dans l'onglet « Transactions ».")
+    elif summary is None:
+        st.info("Corrigez le journal pour afficher la vue d'ensemble.")
     else:
         for ticker, error in market.errors.items():
             st.warning(f"Données indisponibles pour {ticker} : {error}")
+        for note in summary.notes:
+            st.warning(note)
         if summary.late:
             st.info(
                 "Cours en retard (la source n'a pas publié les dernières séances) : "
@@ -76,7 +89,11 @@ with tab_overview:
             hide_index=True, width="stretch",
         )
 
-        history = pf.value_history(transactions, market)
+        try:
+            history = pf.value_history(transactions, market)
+        except (pf.PortfolioError, KeyError) as exc:
+            st.warning(f"Historique de performance indisponible : {exc}")
+            history = pd.DataFrame()
         benchmark = market.adjusted.get(settings.benchmark)
         benchmark_base = None
         if benchmark is not None:
@@ -136,9 +153,15 @@ with tab_journal:
         if st.form_submit_button("Enregistrer", type="primary"):
             try:
                 detected = currency.strip()
-                if ticker and not detected:
+                if ticker:
                     fetch_closed_ohlcv(ticker, years=1)
-                    detected = get_metadata(ticker).get("currency") or BASE
+                    quoted = get_metadata(ticker).get("currency") or BASE
+                    if detected and detected != quoted and {detected, quoted} != {"GBP", "GBp"}:
+                        raise pf.PortfolioError(
+                            f"{ticker} cote en {quoted}, pas en {detected}. Laissez la devise vide pour la "
+                            "détecter automatiquement."
+                        )
+                    detected = detected or quoted
                 pf.add_transaction(
                     pf.Transaction(trade_date=when.isoformat(), ticker=ticker, kind=kind, quantity=quantity,
                                    price=price, fees=fees, currency=detected, note=note),

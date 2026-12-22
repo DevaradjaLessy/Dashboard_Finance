@@ -7,7 +7,9 @@ Telegram. Pour rester utiles, les alertes sont rares par construction :
 - après un déclenchement, elle se tait pendant sa période de silence (7 jours par défaut).
 
 Les règles sont enregistrées dans la base des recommandations (table `alert_rules`).
-Elles ne contiennent que des symboles et des seuils, jamais vos positions.
+Elles ne contiennent que des symboles et des seuils, jamais vos positions. Le workflow
+lit la base présente dans le dépôt : une règle ajoutée sur votre machine n'est vue par
+lui qu'une fois `predictions_log.db` envoyé sur GitHub (git add, commit, push).
 
 Non couvert, faute de source gratuite fiable : dates de publication de résultats,
 dégradation des comptes en cours d'exercice, actualités « importantes ».
@@ -168,9 +170,16 @@ def evaluate(rule: Rule, data: pd.DataFrame) -> str | None:
 
 
 def check_all(
-    db_path: Path | str | None = None, fetch=None, today: date | None = None
+    db_path: Path | str | None = None, fetch=None, today: date | None = None, deliver=None
 ) -> tuple[list[str], dict[str, str]]:
     """Vérifie toutes les règles actives.
+
+    Args:
+        deliver: fonction qui remet les messages (envoi Telegram) et renvoie True si
+            l'envoi a réussi. Si elle échoue, rien n'est enregistré : les alertes seront
+            représentées à la prochaine vérification au lieu d'être perdues puis tues
+            pendant leur période de silence. Sans `deliver`, les alertes sont enregistrées
+            (cas du tableau de bord, où elles s'affichent à l'écran).
 
     Returns:
         (nouveaux messages d'alerte, erreurs par actif).
@@ -178,6 +187,7 @@ def check_all(
     fetch = fetch or (lambda ticker: fetch_closed_ohlcv(ticker, years=2)[0])
     today = today or datetime.now(timezone.utc).date()
     rules = [r for r in list_rules(db_path) if r.active]
+    pending: list[tuple[int, str, str]] = []  # (règle, séance, message)
     messages, errors, cache = [], {}, {}
     for rule in rules:
         if rule.ticker not in cache:
@@ -199,14 +209,21 @@ def check_all(
             recent = conn.execute(
                 "SELECT 1 FROM alert_events WHERE rule_id = ? AND bar_date > ?", (rule.id, since)
             ).fetchone()
-            if recent:
-                continue
-            conn.execute(
-                "INSERT OR IGNORE INTO alert_events (rule_id, bar_date, message, created_at) VALUES (?, ?, ?, ?)",
-                (rule.id, bar_date, message, datetime.now(timezone.utc).isoformat(timespec="seconds")),
-            )
+        if recent:
+            continue
+        pending.append((rule.id, bar_date, message))
         note = f" — {rule.note}" if rule.note else ""
         messages.append(f"{message} (séance du {bar_date}){note}")
+
+    if messages and deliver is not None and not deliver(messages):
+        errors["envoi"] = "les alertes n'ont pas pu être envoyées ; elles seront représentées à la prochaine vérification"
+        return messages, errors
+    with _connect(db_path) as conn:
+        for rule_id, bar_date, message in pending:
+            conn.execute(
+                "INSERT OR IGNORE INTO alert_events (rule_id, bar_date, message, created_at) VALUES (?, ?, ?, ?)",
+                (rule_id, bar_date, message, datetime.now(timezone.utc).isoformat(timespec="seconds")),
+            )
     return messages, errors
 
 

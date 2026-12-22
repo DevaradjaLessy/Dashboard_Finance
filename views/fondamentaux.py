@@ -7,15 +7,16 @@ import streamlit as st
 
 import charts
 import fundamentals as F
-from ui import show, theme
+from ui import page_header, show, theme
 
 THEME = theme()
 
-st.title("Fondamentaux")
-st.caption(
-    "Ratios calculés à partir des comptes annuels publiés (source : Yahoo Finance). Ils décrivent la "
-    "société telle qu'elle était à la clôture du dernier exercice, pas son trimestre en cours. "
-    "Un fonds, un indice ou une crypto n'a pas de comptes."
+page_header(
+    "Fondamentaux",
+    "Les comptes d'une société et ses ratios, calculés à partir de ses états financiers annuels. Ils "
+    "décrivent la clôture du dernier exercice, pas le trimestre en cours. Un fonds, un indice ou une "
+    "crypto n'a pas de comptes.",
+    "Décider",
 )
 
 raw = st.text_input(

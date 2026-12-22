@@ -12,13 +12,18 @@ import etf
 import portfolio as pf
 import simulator as sim
 from config import get_settings
-from ui import money, show, theme
+from ui import money, page_header, show, theme
 
 settings = get_settings()
 BASE = settings.base_currency
 THEME = theme()
 
-st.title("ETF et simulateur")
+page_header(
+    "ETF et simulateur",
+    "Comparer des fonds, projeter une épargne, tester des façons d'entrer sur le marché. "
+    "Des outils de mesure et d'hypothèse, pas des prévisions.",
+    "Piloter",
+)
 tab_etf, tab_projection, tab_strategies, tab_mc = st.tabs(
     ["Comparer des ETF", "Projection d'épargne", "Stratégies d'entrée", "Monte-Carlo"]
 )

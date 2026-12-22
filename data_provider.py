@@ -38,6 +38,15 @@ def get_metadata(ticker: str) -> dict:
     return _METADATA.get(ticker.strip().upper(), {})
 
 
+def _splits(ticker_object) -> list[tuple[str, float]]:
+    """Divisions d'actions connues : (date, nombre d'actions nouvelles pour une ancienne)."""
+    try:
+        splits = ticker_object.splits
+        return [(pd.Timestamp(d).tz_localize(None).strftime("%Y-%m-%d"), float(r)) for d, r in splits.items() if r > 0]
+    except Exception:
+        return []
+
+
 def _remember_metadata(ticker: str, ticker_object) -> None:
     try:
         meta = ticker_object.get_history_metadata() or {}
@@ -48,6 +57,7 @@ def _remember_metadata(ticker: str, ticker_object) -> None:
             "instrument_type": meta.get("instrumentType") or "",
             "currency": meta.get("currency") or "",
             "session_end": pd.Timestamp(session_end) if session_end is not None else None,
+            "splits": _splits(ticker_object),
         }
     except Exception as exc:  # information de confort : son absence n'empêche rien
         log.info("fiche indisponible pour %s : %s", ticker, exc)

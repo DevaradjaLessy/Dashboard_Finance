@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import streamlit as st
 
+import ui
+
 st.set_page_config(page_title="Copilote d'investissement", page_icon="📈", layout="wide")
+ui.apply_design()
 
 PAGES = {
     "Décider": [
@@ -24,4 +27,15 @@ PAGES = {
         st.Page("views/etf_simulateur.py", title="ETF et simulateur", icon="🧮"),
     ],
 }
-st.navigation(PAGES).run()
+# Menu construit à la main (marque en haut, rubriques, page active mise en avant).
+current = st.navigation(PAGES, position="hidden")
+ui.sidebar_brand()
+for section_name, pages in PAGES.items():
+    st.sidebar.html(f'<div class="ci-nav-section">{section_name}</div>')
+    for page in pages:
+        if page.url_path == current.url_path:
+            ui.sidebar_active_page(page.title, page.icon)
+        else:
+            st.sidebar.page_link(page, label=page.title, icon=page.icon)
+st.sidebar.divider()
+current.run()

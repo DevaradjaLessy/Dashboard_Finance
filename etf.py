@@ -88,10 +88,14 @@ def compare(tickers: list[str], market: MarketData, assets: dict[str, dict] | No
     lines: list[EtfLine] = []
     for ticker, prices in series.items():
         meta = market.meta.get(ticker, {})
-        returns = prices.pct_change().dropna()
         years = (prices.index[-1] - prices.index[0]).days / 365.25
-        per_year = len(returns) / max(years, 1e-9)
-        drawdown = prices / prices.cummax() - 1
+        # Volatilité et pire baisse mesurées sur la période COMMUNE : sinon un fonds
+        # plus ancien paraîtrait plus risqué simplement parce qu'il a connu plus de crises.
+        shared = common[ticker] if len(common) > 20 else prices
+        returns = shared.pct_change().dropna()
+        shared_years = max((shared.index[-1] - shared.index[0]).days / 365.25, 1e-9)
+        per_year = len(returns) / shared_years
+        drawdown = shared / shared.cummax() - 1
         ter = assets.get(ticker, {}).get("ter_pct")
 
         difference = error = None

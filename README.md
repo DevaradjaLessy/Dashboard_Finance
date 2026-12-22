@@ -10,13 +10,13 @@ Il n'exécute aucun ordre et ne se connecte à aucun courtier.
 ## Ce que l'outil sait faire, et ce qu'il ne sait pas faire
 
 Un laboratoire intégré (`research/`) a comparé plusieurs familles de modèles sur
-vingt ans de cours réels. Ses résultats (`research/RAPPORT_VALIDATION.md`) fixent
+des cours réels depuis 2000, avec des tests hors échantillon de 2010 à 2026. Ses résultats (`research/RAPPORT_VALIDATION.md`) fixent
 ce que l'outil affiche :
 
 | Question | Ce que la mesure dit | Conséquence dans l'outil |
 |---|---|---|
-| Le cours va-t-il monter ? | Aucun modèle testé (tendance, régression, gradient boosting, configurations similaires) ne bat le simple taux de base de l'actif, de 1 semaine à 12 mois. | Aucune « probabilité de hausse » maison : seul le taux de base historique est affiché, et la confiance est plafonnée. |
-| Jusqu'où peut-il aller ? | La volatilité se prévoit. Une fourchette annoncée à 80 % contient le cours environ 80 % du temps à 1 semaine, 1 mois et 3 mois. | Fourchettes de cours, risque de perte, taille de position : c'est le cœur de l'outil. |
+| Le cours va-t-il monter ? | De 1 semaine à 3 mois, aucun modèle testé (tendance, régression, gradient boosting, configurations similaires) ne bat le simple taux de base de l'actif. À 6 et 12 mois, le test n'est pas concluant. | Aucune « probabilité de hausse » maison : seul le taux de base historique est affiché, et la confiance est plafonnée. |
+| Jusqu'où peut-il aller ? | La volatilité se prévoit. Une fourchette annoncée à 80 %, calibrée sur le passé de l'actif, contient le cours 79 % du temps à 1 semaine et 1 mois, 78 % à 3 mois ; le cours passe sous la borne basse environ 1 fois sur 10, comme annoncé. La couverture varie selon l'actif (de 72 à 85 %). | Fourchettes de cours, risque de perte, taille de position : c'est le cœur de l'outil. |
 
 L'outil est donc d'abord un instrument de discipline (risque, diversification,
 frais, contradiction, journal vérifiable), pas un générateur de signaux.
@@ -146,7 +146,7 @@ Symboles acceptés : ceux de Yahoo Finance (`SPY`, `AIR.PA`, `BTC-USD`, `GC=F`,
 ## Données personnelles
 
 - **`portfolio.db`** (positions et transactions) reste sur votre machine : il est exclu de Git et le workflow ne le voit jamais.
-- **`predictions_log.db`** (conseils et alertes : symboles et seuils, pas de positions) est enregistré dans le dépôt par le workflow, comme la page `docs/index.html`. Si le dépôt est public, ils le sont aussi.
+- **`predictions_log.db`** (conseils et alertes : symboles et seuils, pas de positions) est enregistré dans le dépôt par le workflow, comme la page `docs/index.html`. Si le dépôt est public, ils le sont aussi. Le workflow ne voit une alerte créée sur votre machine qu'une fois ce fichier envoyé sur GitHub.
 - **Une page GitHub Pages est publique**, même depuis un dépôt privé (hors offre Enterprise).
 - L'assistant envoie au modèle le résultat des outils qu'il appelle, y compris votre portefeuille si la question porte dessus.
 
@@ -205,7 +205,9 @@ pour le couper).
 - **Comptes annuels.** Les trimestres manquent souvent hors États-Unis ; la devise des comptes n'est pas vérifiable ; secteur, zone et frais d'un ETF se saisissent à la main.
 - **Actualités lues par leurs titres**, sans le texte des articles.
 - **Pas de calendrier de résultats, pas de flux institutionnels, pas de carnet d'ordres** : aucune source gratuite fiable.
-- **Division d'actions** dans le portefeuille : à saisir à la main.
+- **Division d'actions** : les opérations antérieures sont converties automatiquement d'après les divisions connues de la source ; vérifiez la note affichée.
+- **Certificats de dépôt et doubles cotations** (comptes dans une autre devise que la cotation) : la valorisation n'est pas calculée.
+- **La grille de lecture n'est pas validée** : ses critères de tendance n'ont pas battu le taux de base, et ceux de comptes, de valorisation et de contexte n'ont pas été testés.
 - **Fiscalité** : un taux unique paramétrable dans les simulations, pas un calcul selon votre pays ou votre enveloppe.
 - **Exécution.** Un cours de clôture n'est pas un cours obtenu ; une ouverture en gap sous l'invalidation coûte plus que le risque prévu.
 - **Biais de survivance.** Le laboratoire porte sur des actifs qui existent encore, ce qui flatte les taux de base.

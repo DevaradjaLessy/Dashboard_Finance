@@ -1,0 +1,46 @@
+# Thème du tableau de bord. Deux variantes, claire et sombre : Streamlit suit le
+# réglage du système (ou le choix fait dans son menu « Settings »).
+# Les couleurs reprennent celles des graphiques (charts.py) et des composants (ui.py).
+
+[theme]
+font = "sans-serif"
+baseFontSize = 16
+headingFontWeights = 650
+headingFontSizes = ["2rem", "1.35rem", "1.1rem"]
+metricValueFontSize = "1.65rem"
+metricValueFontWeight = 650
+baseRadius = "0.75rem"
+buttonRadius = "0.6rem"
+showWidgetBorder = true
+showSidebarBorder = true
+
+[theme.light]
+primaryColor = "#257de0"
+backgroundColor = "#f6f7f9"
+secondaryBackgroundColor = "#eceff3"
+textColor = "#14171f"
+linkColor = "#1d63b8"
+borderColor = "#dfe3e9"
+dataframeHeaderBackgroundColor = "#eef1f5"
+chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+
+[theme.light.sidebar]
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f1f3f6"
+
+[theme.dark]
+primaryColor = "#338ced"
+backgroundColor = "#111318"
+secondaryBackgroundColor = "#1d2129"
+textColor = "#eef0f4"
+linkColor = "#6fb0f5"
+borderColor = "#2b303b"
+dataframeHeaderBackgroundColor = "#1d2129"
+chartCategoricalColors = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
+
+[theme.dark.sidebar]
+backgroundColor = "#161920"
+secondaryBackgroundColor = "#1d2129"
+
+[browser]
+gatherUsageStats = false
