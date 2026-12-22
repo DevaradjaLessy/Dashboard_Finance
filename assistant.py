@@ -269,6 +269,29 @@ TOOLS = [analyser_actif, comparer_actifs, consulter_portefeuille, simuler_choc_d
 # --------------------------------------------------------------------------- #
 # Conversation
 # --------------------------------------------------------------------------- #
+def _ask_openrouter(model: str, system: str, content: str, settings: Settings) -> dict:
+    """Même service que `ask`, par l'intermédiaire d'OpenRouter."""
+    from agents import openrouter_client
+
+    try:
+        result = openrouter_client.tool_loop(
+            model, settings.effort_for("assistant"), settings.openrouter_key_for("assistant"), system, content,
+            TOOLS, MAX_ITERATIONS,
+        )
+    except openrouter_client.OpenRouterError as exc:
+        raise LLMError(str(exc)) from exc
+    answer = result["answer"]
+    if result["stop"] == "max_iterations":
+        answer += "\n\n_(Recherche interrompue : nombre maximal de consultations atteint. La réponse peut être incomplète.)_"
+    elif result["stop"] == "length":
+        answer += "\n\n_(Réponse coupée : limite de longueur atteinte.)_"
+    elif result["stop"] == "content_filter":
+        raise LLMError("assistant : le modèle a décliné cette question.")
+    if not answer.strip():
+        raise LLMError(f"assistant : réponse vide (arrêt « {result['stop']} »).")
+    return {"answer": answer.strip(), "tools": result["tools"]}
+
+
 def ask(question: str, history: list[tuple[str, str]] | None = None, settings: Settings | None = None) -> dict:
     """Pose une question à l'assistant.
 
@@ -292,10 +315,13 @@ def ask(question: str, history: list[tuple[str, str]] | None = None, settings: S
             "Les chiffres de ce rappel peuvent avoir changé : rappelle les outils si tu en as besoin.\n\n"
             f"Nouvelle question : {content}"
         )
+    system = SYSTEM_PROMPT + f"\n\nDate du jour : {datetime.now(timezone.utc):%Y-%m-%d}."
+    if settings.provider_for("assistant") == "openrouter":
+        return _ask_openrouter(model, system, content, settings)
     request = {
         "model": model,
         "max_tokens": MAX_TOKENS,
-        "system": SYSTEM_PROMPT + f"\n\nDate du jour : {datetime.now(timezone.utc):%Y-%m-%d}.",
+        "system": system,
         "tools": TOOLS,
         "messages": [{"role": "user", "content": content}],
         "output_config": {"effort": settings.effort_for("assistant")},
@@ -325,8 +351,8 @@ def ask(question: str, history: list[tuple[str, str]] | None = None, settings: S
         if "authentication" not in str(exc).lower():
             raise
         raise LLMError(
-            "assistant : aucun identifiant Anthropic. Renseignez ANTHROPIC_API_KEY dans le fichier .env, "
-            "ou connectez-vous avec « ant auth login »."
+            "assistant : aucune clé de modèle. Renseignez ANTHROPIC_API_KEY ou OPENROUTER_API_KEY "
+            "(fichier .env en local, secret du dépôt sur GitHub)."
         ) from exc
 
     if final is None:

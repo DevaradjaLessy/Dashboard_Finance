@@ -1,0 +1,237 @@
+"""Moteur de prévision : volatilité, régimes, fourchettes, journal et surveillance, page web."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import forecast_journal as fj
+import forecasting as fc
+
+
+def series(n: int = 3000, vol: float = 0.01, seed: int = 1, freq: str = "B") -> pd.Series:
+    rng = np.random.default_rng(seed)
+    index = pd.bdate_range("2012-01-02", periods=n) if freq == "B" else pd.date_range("2018-01-01", periods=n)
+    return pd.Series(100 * np.exp(np.cumsum(rng.normal(0.0002, vol, n))), index=index)
+
+
+# --- Volatilité ---------------------------------------------------------------------------
+def test_retour_vers_la_volatilite_habituelle():
+    calm = series(2500, 0.008, seed=2)
+    shock = calm.copy()
+    shock.iloc[-15:] = shock.iloc[-16] * np.exp(np.cumsum(np.random.default_rng(3).normal(0, 0.05, 15)))  # choc récent
+    flat_5, back_5 = fc.horizon_sigma(shock, 5, "ewma").iloc[-1], fc.horizon_sigma(shock, 5, "retour").iloc[-1]
+    flat_252, back_252 = fc.horizon_sigma(shock, 252, "ewma").iloc[-1], fc.horizon_sigma(shock, 252, "retour").iloc[-1]
+    assert back_5 == pytest.approx(flat_5, rel=0.06)  # à une semaine, presque rien ne change
+    assert back_252 < 0.7 * flat_252  # à un an, on ne prolonge pas la panique
+    usual = float(np.sqrt(fc.long_run_variance(shock).iloc[-1] * 252))
+    assert usual < back_252 < flat_252  # entre le niveau habituel et le niveau du moment
+    # Sans choc, les deux prévisions restent proches.
+    assert fc.horizon_sigma(calm, 252, "retour").iloc[-1] == pytest.approx(fc.horizon_sigma(calm, 252, "ewma").iloc[-1], rel=0.35)
+
+
+def test_tout_est_causal():
+    """Une valeur datée de J ne change pas quand on ajoute des cours postérieurs à J."""
+    close = series(1500, seed=5)
+    cut = close.iloc[:1200]
+    for vol in ("ewma", "retour"):
+        full = fc.horizon_sigma(close, 21, vol)
+        assert fc.horizon_sigma(cut, 21, vol).iloc[-1] == pytest.approx(full.iloc[1199])
+    assert fc.regime_series(cut).iloc[-1] == fc.regime_series(close).iloc[1199]
+    past = fc.outcome_samples(cut, 21)
+    assert past["position"].max() + 21 <= len(cut) - 1  # seules les fenêtres terminées comptent
+    assert past["z"].to_numpy() == pytest.approx(fc.outcome_samples(close, 21).loc[past.index, "z"].to_numpy())
+
+
+def test_regimes():
+    rng = np.random.default_rng(7)
+    steps = np.r_[rng.normal(0, 0.006, 1500), rng.normal(0, 0.05, 40)]
+    close = pd.Series(100 * np.exp(np.cumsum(steps)), index=pd.bdate_range("2015-01-01", periods=1540))
+    regimes = fc.regime_series(close)
+    assert (regimes.iloc[:251] == "inconnu").all()  # pas de régime sans un an d'historique
+    assert regimes.iloc[-1] == "crise" and fc.current_regime(close) == "crise"
+    assert set(regimes.iloc[300:1400]) <= {"calme", "tendu", "crise"} and (regimes.iloc[300:1400] == "calme").mean() > 0.3
+
+
+# --- Bornes -------------------------------------------------------------------------------
+def test_bornes_rapprochees_de_la_reference():
+    reference = (-1.0, 1.5)
+    assert fc.shrunk_quantiles(np.array([0.1, 0.2]), 21, reference) == (-1.0, 1.5, 0.0)  # trop peu : référence seule
+    assert fc.shrunk_quantiles(np.array([]), 21, None)[:2] == (-fc.Z80, fc.Z80)  # ni passé ni référence : loi normale
+    z = np.random.default_rng(1).normal(0, 2.0, 4000)  # 4 000 observations hebdomadaires à un mois ≈ 952 fenêtres
+    low, high, weight = fc.shrunk_quantiles(z, 21, reference)
+    own_low, own_high = np.quantile(z, [0.1, 0.9])
+    assert weight == pytest.approx(952.4 / 972.4, abs=0.001)
+    assert low == pytest.approx(weight * own_low + (1 - weight) * -1.0) and own_low < low < -1.0
+    assert high == pytest.approx(weight * own_high + (1 - weight) * 1.5)
+    assert fc.effective_count(100, 252) == pytest.approx(100 * 5 / 252)  # 100 semaines ≈ 2 années indépendantes
+
+
+def test_prevision_du_champion_et_des_challengers(monkeypatch):
+    close = series(4000, seed=9)
+    champion = fc.forecast(close)
+    assert [f["horizon"] for f in champion] == list(fc.HORIZONS)
+    assert [f["rule"] for f in champion] == ["regime", "regime", "regime", "reference", "reference"]
+    assert all(f["low_pct"] < 0 < f["high_pct"] and f["model"] == "fourchettes-v2" for f in champion)
+    widths = [f["high_pct"] - f["low_pct"] for f in champion]
+    assert widths == sorted(widths)
+    # Les bornes sont exactement celles de la règle documentée.
+    month = champion[1]
+    samples = fc.outcome_samples(close, month["bars"], "retour")
+    z = samples["z"].to_numpy()[samples["regime"].to_numpy() == month["regime"]]
+    ref = tuple(fc.load_reference()["1 mois"]["retour"][month["regime"]])
+    low, high, weight = fc.shrunk_quantiles(z, month["bars"], ref)
+    sigma = float(fc.horizon_sigma(close, month["bars"], "retour").iloc[-1])
+    assert month["low_pct"] == pytest.approx(low * sigma * 100, abs=0.006) and month["own_weight"] == round(weight, 2)
+    assert month["high_pct"] == pytest.approx(high * sigma * 100, abs=0.006)
+
+    old = fc.forecast(close, fc.CHALLENGERS[0])
+    assert old[1]["own_weight"] == 1.0 and old[4]["own_weight"] == 0.0  # ancienne méthode : loi normale à 12 mois
+    assert old[4]["high_pct"] == pytest.approx(-old[4]["low_pct"], rel=1e-6)
+
+    # Sans fichier de référence, le moteur fonctionne encore (repli sur la loi normale).
+    monkeypatch.setattr(fc, "REFERENCE_PATH", fc.REFERENCE_PATH.with_name("absent.json"))
+    assert len(fc.forecast(series(400, seed=3))) == 5
+
+
+def test_reference_publiee():
+    reference = fc.load_reference()
+    assert set(reference) == set(fc.HORIZONS)
+    for label in fc.HORIZONS:
+        for vol in ("ewma", "retour"):
+            block = reference[label][vol]
+            assert block["n"] > 10_000 and all(block[k][0] < 0 < block[k][1] for k in ("tous", *fc.REGIMES))
+
+
+def test_couverture_sur_marche_a_volatilite_changeante():
+    """Volatilité qui alterne calme et tempête : la fourchette à 80 % doit rester proche de 80 %."""
+    rng = np.random.default_rng(21)
+    vol = np.where((np.arange(7000) // 350) % 4 == 3, 0.025, 0.008)
+    close = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 1, 7000) * vol)), index=pd.bdate_range("1998-01-01", periods=7000))
+    inside = below = total = 0
+    for end in range(2500, 6900, 21):
+        f = fc.forecast(close.iloc[: end + 1], horizons={"1 mois": 30})[0]
+        realized = (close.iloc[end + f["bars"]] / close.iloc[end] - 1) * 100
+        inside += f["low_pct"] <= realized <= f["high_pct"]
+        below += realized < f["low_pct"]
+        total += 1
+    assert 0.74 <= inside / total <= 0.86 and 0.05 <= below / total <= 0.15
+
+
+# --- Journal et surveillance ----------------------------------------------------------------
+def flat_prices(start: str = "2026-01-01", n: int = 400, value: float = 100.0) -> pd.Series:
+    return pd.Series(value, index=pd.date_range(start, periods=n))
+
+
+def test_journal_enregistre_et_juge(tmp_path):
+    db = tmp_path / "j.db"
+    ranges = [{"horizon": "1 semaine", "calendar_days": 7, "low_pct": -3.0, "high_pct": 3.0},
+              {"horizon": "1 mois", "calendar_days": 30, "low_pct": -6.0, "high_pct": 6.0}]
+    assert fj.record("aaa", "2026-01-05", 100.0, ranges, "m1", db_path=db) == 2
+    assert fj.record("AAA", "2026-01-05", 100.0, ranges, "m1", db_path=db) == 0  # même séance : pas de doublon
+    assert fj.record("AAA", "2026-01-05", 100.0, ranges, "m2", "challenger", db_path=db) == 2
+
+    prices = flat_prices()
+    prices.loc["2026-01-12":] = 104.0  # +4 % : hors de la fourchette à une semaine, dans celle à un mois
+    judged, errors = fj.evaluate_due(lambda t: prices, db, today=date(2026, 1, 20))
+    assert (judged, errors) == (2, {})  # seules les échéances à une semaine sont passées (champion et challenger)
+    line = next(c for c in fj.calibration(db) if c["horizon"] == "1 semaine")
+    assert line["coverage_pct"] == 0.0 and line["above_pct"] == 100.0 and line["verdict"] == "trop tôt"
+    assert next(c for c in fj.calibration(db) if c["horizon"] == "1 mois")["waiting"] == 1
+    assert fj.evaluate_due(lambda t: prices, db, today=date(2026, 3, 1))[0] == 2
+    assert next(c for c in fj.calibration(db) if c["horizon"] == "1 mois")["coverage_pct"] == 100.0
+    assert {c["model"] for c in fj.calibration(db, role="challenger")} == {"m2"}
+
+
+def test_prevision_injugeable_et_source_en_panne(tmp_path):
+    db = tmp_path / "j.db"
+    week = [{"horizon": "1 semaine", "calendar_days": 7, "low_pct": -3.0, "high_pct": 3.0}]
+    fj.record("AAA", "2026-01-05", 100.0, week, "m1", db_path=db)
+    fj.record("BBB", "2026-01-05", 100.0, week, "m1", db_path=db)
+    gap = flat_prices().drop(pd.date_range("2026-01-10", "2026-02-10"))  # cotation suspendue un mois
+
+    def fetch(ticker):
+        if ticker == "BBB":
+            raise RuntimeError("source indisponible")
+        return gap
+
+    judged, errors = fj.evaluate_due(fetch, db, today=date(2026, 3, 1))
+    assert judged == 0 and errors == {"BBB": "source indisponible"}
+    assert fj.calibration(db) == [{"model": "m1", "horizon": "1 semaine", "n": 0, "n_independent": 0, "waiting": 1,
+                                   "coverage_pct": None, "below_pct": None, "above_pct": None,
+                                   "coverage_independent_pct": None, "p_value": None, "verdict": "trop tôt"}]
+
+
+def fill(db, inside_share: float, n: int = 60, seed: int = 0) -> None:
+    """Simule n prévisions hebdomadaires indépendantes dont une part donnée tombe dans la fourchette."""
+    rng = np.random.default_rng(seed)
+    week = [{"horizon": "1 semaine", "calendar_days": 7, "low_pct": -3.0, "high_pct": 3.0}]
+    index = pd.date_range("2024-01-01", periods=n * 7 + 30)
+    values = np.full(len(index), 100.0)
+    level = 100.0
+    for k in range(n):
+        fj.record("AAA", index[k * 7].strftime("%Y-%m-%d"), level, week, "m1", db_path=db)
+        move = 0.01 if rng.random() < inside_share else -0.06  # dedans, ou nettement sous la borne basse
+        level *= 1 + move
+        values[(k + 1) * 7:] = level
+    fj.evaluate_due(lambda t: pd.Series(values, index=index), db, today=index[-1].date())
+
+
+def test_derive_detectee_et_pas_de_fausse_alerte(tmp_path):
+    healthy, broken = tmp_path / "ok.db", tmp_path / "ko.db"
+    fill(healthy, inside_share=0.80)
+    line = fj.calibration(healthy)[0]
+    assert line["n_independent"] == 60 and line["verdict"] == "conforme" and fj.drift_messages(healthy) == []
+    fill(broken, inside_share=0.55)  # dégradation simulée : les fourchettes sont devenues trop étroites
+    line = fj.calibration(broken)[0]
+    assert line["verdict"] == "dérive" and line["p_value"] < 0.01
+    assert "Dérive du modèle m1 à 1 semaine" in fj.drift_messages(broken)[0]
+
+
+def test_previsions_recouvrantes_ne_comptent_qu_une_fois(tmp_path):
+    db = tmp_path / "j.db"
+    month = [{"horizon": "1 mois", "calendar_days": 30, "low_pct": -5.0, "high_pct": 5.0}]
+    for day in pd.date_range("2026-01-01", periods=60):  # une prévision à un mois chaque jour
+        fj.record("AAA", day.strftime("%Y-%m-%d"), 100.0, month, "m1", db_path=db)
+    fj.evaluate_due(lambda t: flat_prices(), db, today=date(2026, 6, 1))
+    line = fj.calibration(db)[0]
+    assert line["n"] == 60 and line["n_independent"] == 2 and line["verdict"] == "trop tôt"
+
+
+def test_test_binomial():
+    assert fj._binomial_two_sided(48, 60, 0.8) == pytest.approx(1.0)
+    assert fj._binomial_two_sided(33, 60, 0.8) < 0.001
+    assert fj._binomial_two_sided(60, 60, 0.8) < 0.001  # trop de succès est aussi un écart : fourchettes trop larges
+
+
+# --- Page web -----------------------------------------------------------------------------
+def test_page_web(monkeypatch, tmp_path):
+    import opportunity
+    import site_builder
+    from config import get_settings
+    from tests.conftest import make_ohlcv
+    from agents import quant_agent
+
+    data = make_ohlcv()
+    quant, data = quant_agent.analyze("AAA", data, "test", get_settings())
+    card = opportunity.build_card(quant, data["Close"], name="Société <b>Test</b>")
+    monkeypatch.setattr(opportunity, "scan", lambda tickers, capital, settings: ([card], {"ZZZ": "symbole inconnu"}))
+    monkeypatch.setattr(site_builder, "live_quote", lambda ticker: {"price": 101.0, "previous_close": 100.0, "change_pct": 1.0,
+                                                                   "time": "2026-12-22T16:00:00Z", "session_open": False})
+    monkeypatch.setattr(site_builder, "_history", lambda ticker, points=252: [1.0, float("nan"), 3.0])
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "p.db"))
+    target = site_builder.write_site(tmp_path / "site")
+    payload = json.loads(target.read_text(encoding="utf-8"))  # JSON strict : pas de NaN
+    asset = payload["assets"][0]
+    assert asset["ticker"] == "AAA" and asset["history"] == [1.0, None, 3.0] and asset["analysis"] is None
+    assert [r["horizon"] for r in asset["ranges"]] == list(fc.HORIZONS) and asset["regime"]
+    assert "scenarios" not in asset and payload["errors"] == {"ZZZ": "symbole inconnu"}
+    assert len(payload["markets"]) == len(site_builder.MARKETS) and payload["refresh_minutes"] == 30
+    assert {c["horizon"] for c in payload["calibration"]} <= set(fc.HORIZONS)
+    html = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert 'fetch("data.json?ts="' in html and "<script src=" not in html  # aucune ressource externe
+    assert "portfolio" not in json.dumps(payload).lower()  # le portefeuille n'est jamais publié

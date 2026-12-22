@@ -57,6 +57,9 @@ def _remember_metadata(ticker: str, ticker_object) -> None:
             "instrument_type": meta.get("instrumentType") or "",
             "currency": meta.get("currency") or "",
             "session_end": pd.Timestamp(session_end) if session_end is not None else None,
+            "session_start": pd.Timestamp(regular["start"]) if regular.get("start") is not None else None,
+            "regular_price": meta.get("regularMarketPrice"),
+            "regular_time": meta.get("regularMarketTime"),
             "splits": _splits(ticker_object),
         }
     except Exception as exc:  # information de confort : son absence n'empêche rien
@@ -209,6 +212,43 @@ def _download(ticker: str, start: datetime, adjusted: bool) -> tuple[pd.DataFram
             except DataError as ccxt_error:
                 raise DataError(f"{yahoo_error} ; secours : {ccxt_error}") from ccxt_error
         raise
+
+
+def live_quote(ticker: str, years: int = 1) -> dict:
+    """Dernier cours connu, séance en cours comprise (différé d'environ 15 minutes par la source).
+
+    Returns:
+        {"price", "previous_close", "change_pct", "time" (UTC, ISO), "session_open"} ;
+        dictionnaire vide si l'actif est indisponible.
+    """
+    try:
+        frame, _ = fetch_ohlcv(ticker, years=years)
+    except DataError:
+        return {}
+    if len(frame) < 2:
+        return {}
+    meta = get_metadata(ticker)
+    now = pd.Timestamp.now(tz="UTC")
+    price = float(meta.get("regular_price") or frame["Close"].iloc[-1])
+    # Veille = dernière séance terminée : si la dernière barre est celle du jour, c'est l'avant-dernière.
+    closed = drop_unfinished_bar(frame, meta.get("session_end"), now)
+    reference = closed["Close"].iloc[-1] if len(closed) < len(frame) else frame["Close"].iloc[-2]
+    start, end = meta.get("session_start"), meta.get("session_end")
+    stamp = meta.get("regular_time")
+    if isinstance(stamp, (int, float)):
+        when = pd.Timestamp(stamp, unit="s", tz="UTC")
+    elif stamp is not None:
+        when = pd.Timestamp(stamp)
+        when = when.tz_localize("UTC") if when.tzinfo is None else when.tz_convert("UTC")
+    else:
+        when = None
+    return {
+        "price": price,
+        "previous_close": float(reference),
+        "change_pct": round((price / float(reference) - 1) * 100, 2),
+        "time": when.strftime("%Y-%m-%dT%H:%M:%SZ") if when is not None else None,
+        "session_open": bool(start is not None and end is not None and start <= now <= end),
+    }
 
 
 def drop_unfinished_bar(

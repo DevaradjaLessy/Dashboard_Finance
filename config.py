@@ -151,6 +151,27 @@ class Settings:
         """Niveau d'effort du rôle : EFFORT_NEWS / EFFORT_RISK / EFFORT_CIO."""
         return _env(f"EFFORT_{role.upper()}", DEFAULT_EFFORTS[role])
 
+    def openrouter_key_for(self, role: str) -> str | None:
+        """Clé OpenRouter du rôle (OPENROUTER_API_KEY_<ROLE>), sinon la clé commune."""
+        return _env(f"OPENROUTER_API_KEY_{role.upper()}", "") or _env("OPENROUTER_API_KEY", "") or None
+
+    def provider_for(self, role: str) -> str:
+        """Service qui sert le modèle du rôle : "anthropic" (API directe) ou "openrouter".
+
+        LLM_PROVIDER force le choix. Sinon : l'API Anthropic si une clé Anthropic est
+        fournie, OpenRouter si seule une clé OpenRouter l'est.
+        """
+        forced = _env("LLM_PROVIDER", "auto").lower()
+        if forced in ("anthropic", "openrouter"):
+            return forced
+        if self.api_key_for(role):
+            return "anthropic"
+        return "openrouter" if self.openrouter_key_for(role) else "anthropic"
+
+    def has_llm_key(self, role: str = "cio") -> bool:
+        """Vrai si une clé (Anthropic ou OpenRouter) est disponible pour ce rôle."""
+        return bool(self.api_key_for(role) or self.openrouter_key_for(role))
+
     def api_key_for(self, role: str) -> str | None:
         """Clé du rôle si elle existe (ANTHROPIC_API_KEY_NEWS, ...), sinon None.
 

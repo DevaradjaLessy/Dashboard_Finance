@@ -1,0 +1,35 @@
+# Tests automatiques : à chaque envoi de code, et sur chaque demande de fusion.
+# Aucun secret n'est utilisé ; les tests n'appellent ni les marchés ni les modèles.
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# Un nouvel envoi sur la même branche remplace le contrôle en cours.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v7
+
+      - name: Installer Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt pytest
+
+      - name: Lancer les tests
+        run: python -m pytest tests -q

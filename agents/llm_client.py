@@ -1,4 +1,8 @@
-"""Appel commun à l'API Anthropic pour les trois agents LLM.
+"""Appel commun aux modèles Claude pour les trois agents LLM.
+
+Deux services possibles, choisis par `Settings.provider_for` : l'API Anthropic
+directe, ou OpenRouter (agents/openrouter_client.py) quand seule une clé OpenRouter
+est fournie.
 
 Un seul point d'entrée, `call_structured` : il envoie une consigne et récupère une
 réponse VALIDÉE contre un schéma Pydantic (sorties structurées). Les agents ne
@@ -79,6 +83,16 @@ def call_structured(
     """
     settings = settings or get_settings()
     model = settings.model_for(role)
+    if settings.provider_for(role) == "openrouter":
+        from agents import openrouter_client
+
+        try:
+            return openrouter_client.structured(
+                model, settings.effort_for(role), settings.openrouter_key_for(role), system, user, schema,
+                who=f"agent {role}",
+            )
+        except openrouter_client.OpenRouterError as exc:
+            raise LLMError(str(exc)) from exc
     request = {
         "model": model,
         "max_tokens": MAX_TOKENS,
@@ -125,8 +139,8 @@ def call_structured(
             if "authentication" not in str(exc).lower():
                 raise
             raise LLMError(
-                f"agent {role} : aucun identifiant Anthropic. Renseignez ANTHROPIC_API_KEY dans "
-                "le fichier .env, ou connectez-vous avec « ant auth login »."
+                f"agent {role} : aucune clé de modèle. Renseignez ANTHROPIC_API_KEY ou "
+                "OPENROUTER_API_KEY (fichier .env en local, secret du dépôt sur GitHub)."
             ) from exc
 
         if response.stop_reason == "end_turn" and response.parsed_output is not None:

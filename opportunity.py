@@ -18,6 +18,7 @@ pas été testés. Un score élevé n'est donc jamais une prévision, encore moi
 from __future__ import annotations
 
 import math
+from datetime import datetime
 from statistics import NormalDist
 
 import numpy as np
@@ -52,7 +53,10 @@ class PriceRange(BaseModel):
     high_pct: float
     base_rate_up_pct: float  # fréquence historique de hausse de l'actif sur cet horizon
     prob_loss_10_pct: float  # probabilité estimée d'une baisse de 10 % ou plus
-    calibrated: bool = True  # False : historique trop court, fourchette sous hypothèse normale
+    calibrated: bool = True  # False : historique court, bornes surtout tirées de la référence multi-actifs
+    calendar_days: int = 0
+    own_weight: float = 1.0  # poids du passé de l'actif face à la référence (0 à 1)
+    regime: str = ""  # régime de volatilité de l'actif au moment de la prévision
 
 
 class Check(BaseModel):
@@ -93,6 +97,8 @@ class AssetCard(BaseModel):
     checks: list[Check]
     ranges: list[PriceRange]
     volatility_pct: float  # volatilité prévue (EWMA), annualisée
+    regime: str = ""  # calme / tendu / crise : volatilité du moment face au passé de l'actif
+    regime_detail: str = ""
     risk_level: str  # faible / modéré / élevé
     invalidation: float | None
     scenarios: list[EntryScenario]
@@ -147,37 +153,25 @@ def range_quantiles(outcomes: np.ndarray) -> tuple[float, float, bool]:
 
 
 def price_ranges(close: pd.Series) -> list[PriceRange]:
-    """Fourchettes à 80 % : cours × (1 + quantile de l'actif × volatilité prévue × racine du temps).
+    """Fourchettes à 80 % du modèle champion du moteur (forecasting.py), de 1 semaine à 12 mois."""
+    import forecasting
 
-    Méthode validée hors échantillon par le laboratoire, avec ces mêmes fonctions.
-    """
-    price = float(close.iloc[-1])
-    daily_vol = ewma_volatility(close)
-    out = []
-    for label, calendar_days in RANGE_HORIZONS.items():
-        h = horizon_bars(close, calendar_days)
-        sigma = daily_vol * math.sqrt(h)
-        outcomes = standardized_outcomes(close, h)
-        q_low, q_high, calibrated = range_quantiles(outcomes)
-        low, high = q_low * sigma, q_high * sigma
-        forward = (close.shift(-h) / close - 1).dropna()
-        if calibrated:
-            prob_loss = float((outcomes * sigma <= -0.10).mean()) * 100
-        else:
-            prob_loss = NormalDist(0.0, sigma).cdf(-0.10) * 100 if sigma > 0 else 0.0
-        out.append(
-            PriceRange(
-                horizon=label,
-                low=round(price * (1 + low), 6),
-                high=round(price * (1 + high), 6),
-                low_pct=round(low * 100, 1),
-                high_pct=round(high * 100, 1),
-                base_rate_up_pct=round(float((forward > 0).mean()) * 100, 1) if len(forward) > 50 else float("nan"),
-                prob_loss_10_pct=round(prob_loss, 1),
-                calibrated=calibrated,
-            )
+    return [
+        PriceRange(
+            horizon=f["horizon"], low=f["low"], high=f["high"], low_pct=round(f["low_pct"], 1),
+            high_pct=round(f["high_pct"], 1), base_rate_up_pct=f["base_rate_up_pct"],
+            prob_loss_10_pct=f["prob_loss_10_pct"],
+            # Moins de dix fenêtres indépendantes : les bornes viennent surtout de la référence.
+            calibrated=f["own_weight"] >= 1 / 3,
+            calendar_days=f["calendar_days"], own_weight=f["own_weight"], regime=f["regime"],
         )
-    return out
+        for f in forecasting.forecast(close)
+    ]
+
+
+def find_range(ranges: list[PriceRange], horizon: str) -> PriceRange:
+    """Fourchette d'un horizon donné (« 1 mois », « 3 mois »…)."""
+    return next(r for r in ranges if r.horizon == horizon)
 
 
 # --------------------------------------------------------------------------- #
@@ -312,6 +306,7 @@ def build_card(
     spread_pct: float = 0.1,
     fx_rate: float = 1.0,
     weights: dict | None = None,
+    long_close: pd.Series | None = None,
 ) -> AssetCard:
     """Assemble la fiche d'un actif à partir du rapport quantitatif et, si elles existent, des comptes."""
     kind = "société" if fundamentals is not None else "autre"
@@ -328,7 +323,16 @@ def build_card(
     total_max = sum(maxima.values())
     score = round(sum(points.values()) / total_max * 100) if total_max else 0
 
-    ranges = price_ranges(close)
+    # Les fourchettes gagnent à voir tout l'historique disponible (le reste de la fiche
+    # travaille sur les dernières années).
+    history = long_close if long_close is not None and len(long_close) >= len(close) else close
+    ranges = price_ranges(history)
+    regime = ranges[0].regime if ranges else ""
+    regime_detail = {
+        "calme": "volatilité sous sa médiane historique",
+        "tendu": "volatilité au-dessus de sa médiane historique",
+        "crise": "volatilité dans le dixième le plus élevé de son histoire",
+    }.get(regime, "historique trop court pour le dire")
     vol = round(ewma_volatility(close) * math.sqrt(bars_per_year(close)) * 100, 1)
     risk_ratio = points.get("risque", 0.0) / maxima["risque"] if maxima.get("risque") else 0.0
     valuation_ratio = points["valorisation"] / maxima["valorisation"] if maxima.get("valorisation") else None
@@ -340,14 +344,14 @@ def build_card(
         "La grille est une liste de contrôle, pas un signal validé : les critères de tendance n'ont pas battu "
         "le taux de base en validation glissante, et ceux de comptes, de valorisation et de contexte n'ont pas "
         "été testés (voir research/RAPPORT_VALIDATION.md).",
-        "Les fourchettes à 80 % sont calibrées sur le passé de l'actif : testées de 2010 à 2026, elles ont "
-        "contenu le cours environ 4 fois sur 5, et il est passé sous la borne basse environ 1 fois sur 10. "
-        "Un krach sans précédent sort de toute fourchette.",
+        "Les fourchettes à 80 % viennent des mouvements passés de l'actif, rapportés à sa volatilité du moment. "
+        "Testées de 2010 à 2026 sur 254 actifs, elles ont contenu le cours 77 à 79 fois sur 100 ; il est passé sous "
+        "la borne basse environ 1 fois sur 10. Un krach sans précédent sort de toute fourchette.",
     ]
     if not all(r.calibrated for r in ranges):
         notes.append(
-            "Historique trop court pour calibrer certaines fourchettes sur cet actif : elles reposent sur une "
-            "loi normale, qui sous-estime les mouvements extrêmes."
+            "Historique court sur certains horizons : les bornes y reposent surtout sur une référence mesurée sur "
+            "un large univers d'actifs, moins précise que le passé propre de l'actif."
         )
     if fundamentals is None:
         notes.append("Pas de comptes pour cet actif : la grille ne porte que sur la tendance, le risque et le contexte.")
@@ -371,10 +375,13 @@ def build_card(
         checks=checks,
         ranges=ranges,
         volatility_pct=vol,
+        regime=regime,
+        regime_detail=regime_detail,
         risk_level="faible" if vol <= 15 else "modéré" if vol <= 30 else "élevé",
         invalidation=level.price if level else None,
         scenarios=entry_scenarios(
-            quant, ranges[-1].high, capital, risk_pct, max_position_pct, fee_per_order, spread_pct, fx_rate, crypto
+            quant, find_range(ranges, "3 mois").high, capital, risk_pct, max_position_pct, fee_per_order,
+            spread_pct, fx_rate, crypto
         ),
         notes=notes,
     )
@@ -414,11 +421,16 @@ def scan(
                 accounts = fundamentals_module.fetch(ticker)
             except Exception:
                 accounts = None  # fonds, crypto, ou comptes indisponibles
-            from data_provider import get_metadata
+            from data_provider import fetch_closed_ohlcv, get_metadata
 
+            try:  # historique long pour les fourchettes (depuis 2000 si l'actif existait)
+                long_close = fetch_closed_ohlcv(ticker, start=datetime(2000, 1, 1))[0]["Close"]
+                long_close = long_close.loc[: data.index[-1]]
+            except Exception:
+                long_close = None
             cards.append(
                 build_card(
-                    quant, data["Close"], accounts, name=get_metadata(ticker).get("name", ""),
+                    quant, data["Close"], accounts, name=get_metadata(ticker).get("name", ""), long_close=long_close,
                     held=ticker in held, capital=capital, fx_rate=_fx_rate(quant.currency, settings.base_currency),
                     risk_pct=settings.risk_per_trade_pct, max_position_pct=settings.max_position_pct,
                     spread_pct=settings.round_trip_cost_pct / 2,

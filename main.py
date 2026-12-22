@@ -104,6 +104,45 @@ def run_alerts(send: bool) -> None:
         print(f"  - {message}")
 
 
+def run_journal(tickers: list[str], send: bool = False) -> None:
+    """Enregistre les fourchettes du jour (champion et challengers) et juge celles arrivées à échéance."""
+    from datetime import datetime
+
+    import forecast_journal
+    import forecasting
+    from data_provider import fetch_closed_ohlcv
+
+    def closes(ticker: str):
+        return fetch_closed_ohlcv(ticker, start=datetime(2000, 1, 1))[0]["Close"]
+
+    added = 0
+    for ticker in dict.fromkeys(t.strip().upper() for t in tickers if t.strip()):
+        try:
+            close = closes(ticker)
+            made_on = close.index[-1].strftime("%Y-%m-%d")
+            for role, specs in (("champion", [forecasting.CHAMPION]), ("challenger", forecasting.CHALLENGERS)):
+                for spec in specs:
+                    ranges = forecasting.forecast(close, spec)
+                    added += forecast_journal.record(
+                        ticker, made_on, float(close.iloc[-1]), ranges, spec["name"], role, ranges[0]["regime"]
+                    )
+        except Exception as exc:
+            log.warning("journal : %s indisponible (%s)", ticker, exc)
+    judged, errors = forecast_journal.evaluate_due(closes)
+    for ticker, error in errors.items():
+        log.warning("journal : %s non jugé (%s)", ticker, error)
+    print(f"\n=== Journal des prévisions : {added} fourchette(s) enregistrée(s), {judged} jugée(s) ===")
+    for line in forecast_journal.calibration():
+        coverage = f"{line['coverage_pct']} %" if line["coverage_pct"] is not None else "—"
+        print(f"  {line['model']:<28} {line['horizon']:<10} couverture {coverage:>7} sur {line['n']} jugée(s) "
+              f"({line['n_independent']} indépendante(s), {line['waiting']} en attente) : {line['verdict']}")
+    drift = forecast_journal.drift_messages()
+    for message in drift:
+        print(f"  ALERTE — {message}")
+    if drift and send:
+        telegram_notifier.send_report("Surveillance du moteur\n\n" + "\n".join(f"- {m}" for m in drift))
+
+
 def run_scan(tickers: list[str]) -> None:
     import opportunity
 
@@ -198,6 +237,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scan", action="store_true", help="classe les actifs selon la grille de lecture (sans LLM)")
     parser.add_argument("--alerts", action="store_true", help="vérifie les alertes et les envoie avec --telegram")
     parser.add_argument("--no-save", action="store_true", help="n'enregistre pas la recommandation")
+    parser.add_argument("--journal", action="store_true",
+                        help="enregistre les fourchettes du jour et juge celles arrivées à échéance (sans LLM)")
     parser.add_argument("--force", action="store_true", help="relance l'analyse même si elle existe déjà")
     parser.add_argument("-v", "--verbose", action="store_true", help="journal détaillé")
     args = parser.parse_args(argv)
@@ -210,7 +251,7 @@ def main(argv: list[str] | None = None) -> int:
     # Majuscules et dédoublonnage : « aaa » et « AAA » ne font qu'une analyse.
     requested = list(args.tickers) + (list(get_settings().watchlist) if args.watchlist else [])
     tickers = list(dict.fromkeys(t.strip().upper() for t in requested if t.strip()))
-    if not (tickers or args.evaluate or args.stats or args.html or args.alerts):
+    if not (tickers or args.evaluate or args.stats or args.html or args.alerts or args.journal):
         parser.print_help()
         return 2
 
@@ -225,6 +266,12 @@ def main(argv: list[str] | None = None) -> int:
             run_alerts(args.telegram)
         except Exception as exc:
             log.exception("vérification des alertes interrompue (%s)", type(exc).__name__)
+
+    if args.journal:
+        try:
+            run_journal(list(get_settings().watchlist), args.telegram)
+        except Exception as exc:
+            log.exception("journal des prévisions interrompu (%s)", type(exc).__name__)
 
     failures = 0
     results: list[AnalysisResult] = []

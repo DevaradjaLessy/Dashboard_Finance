@@ -29,3 +29,6 @@ reports/
 # Portefeuille personnel : positions et transactions ne quittent jamais votre machine
 portfolio.db
 portfolio.db-*
+
+# Cache des cours du laboratoire (téléchargeable à nouveau)
+research/cache/

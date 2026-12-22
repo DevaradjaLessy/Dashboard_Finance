@@ -1,0 +1,1873 @@
+{
+ "univers": {
+  "actifs": 254,
+  "premier_test": 2010,
+  "dernière_séance": "2026-12-22"
+ },
+ "fourchettes": {
+  "global": [
+   {
+    "horizon": "1 semaine",
+    "méthode": "Loi normale, volatilité du moment",
+    "n": 215140,
+    "actifs": 254,
+    "couverture_pct": 80.6,
+    "sous_la_borne_basse_pct": 8.9,
+    "au_dessus_pct": 10.5,
+    "largeur_moyenne_pct": 9.1,
+    "score": 13.17,
+    "gain_score_pct": -0.1,
+    "t_par_année": -0.62,
+    "couverture_par_actif_p10_p50_p90": [
+     78.9,
+     80.6,
+     82.4
+    ]
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "n": 215140,
+    "actifs": 254,
+    "couverture_pct": 79.3,
+    "sous_la_borne_basse_pct": 10.4,
+    "au_dessus_pct": 10.2,
+    "largeur_moyenne_pct": 8.8,
+    "score": 13.15,
+    "gain_score_pct": 0.0,
+    "t_par_année": 0.0,
+    "couverture_par_actif_p10_p50_p90": [
+     77.4,
+     79.4,
+     81.2
+    ]
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "n": 215140,
+    "actifs": 254,
+    "couverture_pct": 79.3,
+    "sous_la_borne_basse_pct": 10.4,
+    "au_dessus_pct": 10.2,
+    "largeur_moyenne_pct": 8.8,
+    "score": 13.15,
+    "gain_score_pct": 0.0,
+    "t_par_année": 3.61,
+    "couverture_par_actif_p10_p50_p90": [
+     77.4,
+     79.4,
+     81.1
+    ]
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "n": 215140,
+    "actifs": 254,
+    "couverture_pct": 79.2,
+    "sous_la_borne_basse_pct": 10.5,
+    "au_dessus_pct": 10.3,
+    "largeur_moyenne_pct": 8.7,
+    "score": 13.12,
+    "gain_score_pct": 0.3,
+    "t_par_année": 8.9,
+    "couverture_par_actif_p10_p50_p90": [
+     77.4,
+     79.4,
+     81.0
+    ]
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "n": 215140,
+    "actifs": 254,
+    "couverture_pct": 78.7,
+    "sous_la_borne_basse_pct": 10.7,
+    "au_dessus_pct": 10.6,
+    "largeur_moyenne_pct": 8.5,
+    "score": 13.08,
+    "gain_score_pct": 0.5,
+    "t_par_année": 3.67,
+    "couverture_par_actif_p10_p50_p90": [
+     76.8,
+     78.8,
+     80.6
+    ]
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "n": 215140,
+    "actifs": 254,
+    "couverture_pct": 83.8,
+    "sous_la_borne_basse_pct": 8.1,
+    "au_dessus_pct": 8.1,
+    "largeur_moyenne_pct": 9.5,
+    "score": 13.77,
+    "gain_score_pct": -4.7,
+    "t_par_année": -5.17,
+    "couverture_par_actif_p10_p50_p90": [
+     78.6,
+     83.7,
+     88.8
+    ]
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "n": 53667,
+    "actifs": 254,
+    "couverture_pct": 78.8,
+    "sous_la_borne_basse_pct": 8.4,
+    "au_dessus_pct": 12.8,
+    "largeur_moyenne_pct": 18.6,
+    "score": 27.48,
+    "gain_score_pct": -0.4,
+    "t_par_année": -1.13,
+    "couverture_par_actif_p10_p50_p90": [
+     75.0,
+     79.1,
+     82.5
+    ]
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "n": 53667,
+    "actifs": 254,
+    "couverture_pct": 77.7,
+    "sous_la_borne_basse_pct": 10.7,
+    "au_dessus_pct": 11.5,
+    "largeur_moyenne_pct": 18.2,
+    "score": 27.37,
+    "gain_score_pct": 0.0,
+    "t_par_année": 0.0,
+    "couverture_par_actif_p10_p50_p90": [
+     74.1,
+     77.9,
+     81.7
+    ]
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "n": 53667,
+    "actifs": 254,
+    "couverture_pct": 77.8,
+    "sous_la_borne_basse_pct": 10.7,
+    "au_dessus_pct": 11.4,
+    "largeur_moyenne_pct": 18.2,
+    "score": 27.31,
+    "gain_score_pct": 0.2,
+    "t_par_année": 4.31,
+    "couverture_par_actif_p10_p50_p90": [
+     74.2,
+     77.9,
+     81.4
+    ]
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "n": 53667,
+    "actifs": 254,
+    "couverture_pct": 77.3,
+    "sous_la_borne_basse_pct": 10.9,
+    "au_dessus_pct": 11.8,
+    "largeur_moyenne_pct": 17.6,
+    "score": 27.03,
+    "gain_score_pct": 1.2,
+    "t_par_année": 5.54,
+    "couverture_par_actif_p10_p50_p90": [
+     73.3,
+     77.4,
+     81.1
+    ]
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "n": 53667,
+    "actifs": 254,
+    "couverture_pct": 76.9,
+    "sous_la_borne_basse_pct": 11.0,
+    "au_dessus_pct": 12.1,
+    "largeur_moyenne_pct": 17.0,
+    "score": 26.9,
+    "gain_score_pct": 1.7,
+    "t_par_année": 3.63,
+    "couverture_par_actif_p10_p50_p90": [
+     72.8,
+     77.0,
+     81.2
+    ]
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "n": 53667,
+    "actifs": 254,
+    "couverture_pct": 82.3,
+    "sous_la_borne_basse_pct": 8.3,
+    "au_dessus_pct": 9.3,
+    "largeur_moyenne_pct": 19.2,
+    "score": 27.68,
+    "gain_score_pct": -1.1,
+    "t_par_année": -1.4,
+    "couverture_par_actif_p10_p50_p90": [
+     76.5,
+     82.1,
+     88.2
+    ]
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "n": 53032,
+    "actifs": 254,
+    "couverture_pct": 78.1,
+    "sous_la_borne_basse_pct": 6.5,
+    "au_dessus_pct": 15.4,
+    "largeur_moyenne_pct": 32.3,
+    "score": 47.99,
+    "gain_score_pct": -1.8,
+    "t_par_année": -2.67,
+    "couverture_par_actif_p10_p50_p90": [
+     73.8,
+     78.1,
+     82.6
+    ]
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "n": 53032,
+    "actifs": 254,
+    "couverture_pct": 77.7,
+    "sous_la_borne_basse_pct": 10.0,
+    "au_dessus_pct": 12.3,
+    "largeur_moyenne_pct": 31.7,
+    "score": 47.13,
+    "gain_score_pct": 0.0,
+    "t_par_année": 0.0,
+    "couverture_par_actif_p10_p50_p90": [
+     73.1,
+     77.7,
+     82.5
+    ]
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "n": 53032,
+    "actifs": 254,
+    "couverture_pct": 78.2,
+    "sous_la_borne_basse_pct": 10.1,
+    "au_dessus_pct": 11.7,
+    "largeur_moyenne_pct": 31.7,
+    "score": 46.6,
+    "gain_score_pct": 1.1,
+    "t_par_année": 3.8,
+    "couverture_par_actif_p10_p50_p90": [
+     73.8,
+     78.1,
+     82.2
+    ]
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "n": 53032,
+    "actifs": 254,
+    "couverture_pct": 77.2,
+    "sous_la_borne_basse_pct": 10.2,
+    "au_dessus_pct": 12.6,
+    "largeur_moyenne_pct": 29.7,
+    "score": 45.57,
+    "gain_score_pct": 3.3,
+    "t_par_année": 4.97,
+    "couverture_par_actif_p10_p50_p90": [
+     72.4,
+     77.1,
+     82.4
+    ]
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "n": 53032,
+    "actifs": 254,
+    "couverture_pct": 77.1,
+    "sous_la_borne_basse_pct": 10.2,
+    "au_dessus_pct": 12.7,
+    "largeur_moyenne_pct": 29.1,
+    "score": 45.55,
+    "gain_score_pct": 3.3,
+    "t_par_année": 4.99,
+    "couverture_par_actif_p10_p50_p90": [
+     71.9,
+     77.1,
+     82.1
+    ]
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "n": 53032,
+    "actifs": 254,
+    "couverture_pct": 82.4,
+    "sous_la_borne_basse_pct": 8.0,
+    "au_dessus_pct": 9.6,
+    "largeur_moyenne_pct": 33.3,
+    "score": 46.78,
+    "gain_score_pct": 0.7,
+    "t_par_année": 0.61,
+    "couverture_par_actif_p10_p50_p90": [
+     74.8,
+     82.4,
+     89.4
+    ]
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "n": 52236,
+    "actifs": 254,
+    "couverture_pct": 76.3,
+    "sous_la_borne_basse_pct": 5.1,
+    "au_dessus_pct": 18.6,
+    "largeur_moyenne_pct": 45.4,
+    "score": 72.12,
+    "gain_score_pct": -1.5,
+    "t_par_année": -1.92,
+    "couverture_par_actif_p10_p50_p90": [
+     70.0,
+     76.3,
+     83.1
+    ]
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "n": 52236,
+    "actifs": 254,
+    "couverture_pct": 76.6,
+    "sous_la_borne_basse_pct": 6.7,
+    "au_dessus_pct": 16.7,
+    "largeur_moyenne_pct": 45.7,
+    "score": 71.07,
+    "gain_score_pct": 0.0,
+    "t_par_année": 0.0,
+    "couverture_par_actif_p10_p50_p90": [
+     70.9,
+     76.8,
+     82.5
+    ]
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "n": 52236,
+    "actifs": 254,
+    "couverture_pct": 78.7,
+    "sous_la_borne_basse_pct": 9.3,
+    "au_dessus_pct": 12.0,
+    "largeur_moyenne_pct": 46.3,
+    "score": 68.41,
+    "gain_score_pct": 3.6,
+    "t_par_année": 2.87,
+    "couverture_par_actif_p10_p50_p90": [
+     73.4,
+     78.6,
+     83.7
+    ]
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "n": 52236,
+    "actifs": 254,
+    "couverture_pct": 77.4,
+    "sous_la_borne_basse_pct": 9.1,
+    "au_dessus_pct": 13.5,
+    "largeur_moyenne_pct": 42.7,
+    "score": 66.8,
+    "gain_score_pct": 5.9,
+    "t_par_année": 5.68,
+    "couverture_par_actif_p10_p50_p90": [
+     71.0,
+     77.8,
+     83.6
+    ]
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "n": 52236,
+    "actifs": 254,
+    "couverture_pct": 77.5,
+    "sous_la_borne_basse_pct": 9.2,
+    "au_dessus_pct": 13.3,
+    "largeur_moyenne_pct": 42.8,
+    "score": 67.17,
+    "gain_score_pct": 5.4,
+    "t_par_année": 5.57,
+    "couverture_par_actif_p10_p50_p90": [
+     71.0,
+     77.8,
+     83.5
+    ]
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "n": 52236,
+    "actifs": 254,
+    "couverture_pct": 81.8,
+    "sous_la_borne_basse_pct": 7.8,
+    "au_dessus_pct": 10.4,
+    "largeur_moyenne_pct": 48.7,
+    "score": 69.8,
+    "gain_score_pct": 1.7,
+    "t_par_année": 1.33,
+    "couverture_par_actif_p10_p50_p90": [
+     72.7,
+     82.1,
+     90.3
+    ]
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "n": 50636,
+    "actifs": 254,
+    "couverture_pct": 71.5,
+    "sous_la_borne_basse_pct": 4.0,
+    "au_dessus_pct": 24.5,
+    "largeur_moyenne_pct": 64.0,
+    "score": 121.67,
+    "gain_score_pct": 0.0,
+    "t_par_année": 0.0,
+    "couverture_par_actif_p10_p50_p90": [
+     60.4,
+     71.6,
+     82.2
+    ]
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "n": 50636,
+    "actifs": 254,
+    "couverture_pct": 71.5,
+    "sous_la_borne_basse_pct": 4.0,
+    "au_dessus_pct": 24.5,
+    "largeur_moyenne_pct": 64.0,
+    "score": 121.67,
+    "gain_score_pct": 0.0,
+    "t_par_année": 0.0,
+    "couverture_par_actif_p10_p50_p90": [
+     60.4,
+     71.6,
+     82.2
+    ]
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "n": 50636,
+    "actifs": 254,
+    "couverture_pct": 79.4,
+    "sous_la_borne_basse_pct": 7.9,
+    "au_dessus_pct": 12.7,
+    "largeur_moyenne_pct": 70.8,
+    "score": 108.73,
+    "gain_score_pct": 10.6,
+    "t_par_année": 3.78,
+    "couverture_par_actif_p10_p50_p90": [
+     71.2,
+     80.2,
+     87.6
+    ]
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "n": 50636,
+    "actifs": 254,
+    "couverture_pct": 77.7,
+    "sous_la_borne_basse_pct": 7.6,
+    "au_dessus_pct": 14.7,
+    "largeur_moyenne_pct": 64.8,
+    "score": 107.39,
+    "gain_score_pct": 11.7,
+    "t_par_année": 5.16,
+    "couverture_par_actif_p10_p50_p90": [
+     68.1,
+     78.2,
+     86.6
+    ]
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "n": 50636,
+    "actifs": 254,
+    "couverture_pct": 78.0,
+    "sous_la_borne_basse_pct": 7.5,
+    "au_dessus_pct": 14.5,
+    "largeur_moyenne_pct": 64.9,
+    "score": 108.06,
+    "gain_score_pct": 11.2,
+    "t_par_année": 5.13,
+    "couverture_par_actif_p10_p50_p90": [
+     68.3,
+     78.4,
+     86.3
+    ]
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "n": 50636,
+    "actifs": 254,
+    "couverture_pct": 80.8,
+    "sous_la_borne_basse_pct": 7.1,
+    "au_dessus_pct": 12.0,
+    "largeur_moyenne_pct": 75.0,
+    "score": 115.6,
+    "gain_score_pct": 5.0,
+    "t_par_année": 2.09,
+    "couverture_par_actif_p10_p50_p90": [
+     67.8,
+     81.8,
+     91.9
+    ]
+   }
+  ],
+  "par_régime": [
+   {
+    "horizon": "1 semaine",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "calme",
+    "n": 128290,
+    "couverture_pct": 77.9,
+    "sous_la_borne_basse_pct": 10.2,
+    "largeur_moyenne_pct": 6.9
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "crise",
+    "n": 9380,
+    "couverture_pct": 89.1,
+    "sous_la_borne_basse_pct": 4.7,
+    "largeur_moyenne_pct": 21.2
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "tendu",
+    "n": 76735,
+    "couverture_pct": 84.2,
+    "sous_la_borne_basse_pct": 7.2,
+    "largeur_moyenne_pct": 11.2
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "calme",
+    "n": 128290,
+    "couverture_pct": 76.4,
+    "sous_la_borne_basse_pct": 11.9,
+    "largeur_moyenne_pct": 6.7
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "crise",
+    "n": 9380,
+    "couverture_pct": 88.7,
+    "sous_la_borne_basse_pct": 5.4,
+    "largeur_moyenne_pct": 20.7
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "tendu",
+    "n": 76735,
+    "couverture_pct": 83.0,
+    "sous_la_borne_basse_pct": 8.6,
+    "largeur_moyenne_pct": 10.8
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "calme",
+    "n": 128290,
+    "couverture_pct": 76.4,
+    "sous_la_borne_basse_pct": 11.9,
+    "largeur_moyenne_pct": 6.7
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "crise",
+    "n": 9380,
+    "couverture_pct": 88.7,
+    "sous_la_borne_basse_pct": 5.4,
+    "largeur_moyenne_pct": 20.7
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "tendu",
+    "n": 76735,
+    "couverture_pct": 83.1,
+    "sous_la_borne_basse_pct": 8.6,
+    "largeur_moyenne_pct": 10.8
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "calme",
+    "n": 128290,
+    "couverture_pct": 76.6,
+    "sous_la_borne_basse_pct": 11.8,
+    "largeur_moyenne_pct": 6.7
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "crise",
+    "n": 9380,
+    "couverture_pct": 88.0,
+    "sous_la_borne_basse_pct": 5.6,
+    "largeur_moyenne_pct": 20.2
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "tendu",
+    "n": 76735,
+    "couverture_pct": 82.4,
+    "sous_la_borne_basse_pct": 8.8,
+    "largeur_moyenne_pct": 10.6
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "calme",
+    "n": 128290,
+    "couverture_pct": 78.1,
+    "sous_la_borne_basse_pct": 11.2,
+    "largeur_moyenne_pct": 7.0
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "crise",
+    "n": 9380,
+    "couverture_pct": 82.1,
+    "sous_la_borne_basse_pct": 8.4,
+    "largeur_moyenne_pct": 17.2
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "tendu",
+    "n": 76735,
+    "couverture_pct": 79.3,
+    "sous_la_borne_basse_pct": 10.1,
+    "largeur_moyenne_pct": 9.8
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "calme",
+    "n": 128290,
+    "couverture_pct": 89.5,
+    "sous_la_borne_basse_pct": 5.7,
+    "largeur_moyenne_pct": 9.7
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "crise",
+    "n": 9380,
+    "couverture_pct": 58.5,
+    "sous_la_borne_basse_pct": 17.9,
+    "largeur_moyenne_pct": 9.2
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "tendu",
+    "n": 76735,
+    "couverture_pct": 77.4,
+    "sous_la_borne_basse_pct": 10.9,
+    "largeur_moyenne_pct": 9.3
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "calme",
+    "n": 32039,
+    "couverture_pct": 74.3,
+    "sous_la_borne_basse_pct": 10.3,
+    "largeur_moyenne_pct": 14.2
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "crise",
+    "n": 2389,
+    "couverture_pct": 92.3,
+    "sous_la_borne_basse_pct": 2.1,
+    "largeur_moyenne_pct": 43.7
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "tendu",
+    "n": 19052,
+    "couverture_pct": 84.6,
+    "sous_la_borne_basse_pct": 5.9,
+    "largeur_moyenne_pct": 22.8
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "calme",
+    "n": 32039,
+    "couverture_pct": 73.1,
+    "sous_la_borne_basse_pct": 13.1,
+    "largeur_moyenne_pct": 13.8
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "crise",
+    "n": 2389,
+    "couverture_pct": 92.2,
+    "sous_la_borne_basse_pct": 3.2,
+    "largeur_moyenne_pct": 43.4
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "tendu",
+    "n": 19052,
+    "couverture_pct": 83.8,
+    "sous_la_borne_basse_pct": 7.8,
+    "largeur_moyenne_pct": 22.4
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "calme",
+    "n": 32039,
+    "couverture_pct": 73.1,
+    "sous_la_borne_basse_pct": 13.0,
+    "largeur_moyenne_pct": 13.8
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "crise",
+    "n": 2389,
+    "couverture_pct": 92.4,
+    "sous_la_borne_basse_pct": 3.2,
+    "largeur_moyenne_pct": 43.3
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "tendu",
+    "n": 19052,
+    "couverture_pct": 83.9,
+    "sous_la_borne_basse_pct": 7.8,
+    "largeur_moyenne_pct": 22.4
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "calme",
+    "n": 32039,
+    "couverture_pct": 73.8,
+    "sous_la_borne_basse_pct": 12.8,
+    "largeur_moyenne_pct": 13.9
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "crise",
+    "n": 2389,
+    "couverture_pct": 89.9,
+    "sous_la_borne_basse_pct": 3.7,
+    "largeur_moyenne_pct": 39.4
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "tendu",
+    "n": 19052,
+    "couverture_pct": 81.6,
+    "sous_la_borne_basse_pct": 8.7,
+    "largeur_moyenne_pct": 21.0
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "calme",
+    "n": 32039,
+    "couverture_pct": 75.8,
+    "sous_la_borne_basse_pct": 11.9,
+    "largeur_moyenne_pct": 14.5
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "crise",
+    "n": 2389,
+    "couverture_pct": 81.6,
+    "sous_la_borne_basse_pct": 6.3,
+    "largeur_moyenne_pct": 31.4
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "tendu",
+    "n": 19052,
+    "couverture_pct": 78.3,
+    "sous_la_borne_basse_pct": 10.0,
+    "largeur_moyenne_pct": 19.3
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "calme",
+    "n": 32039,
+    "couverture_pct": 87.1,
+    "sous_la_borne_basse_pct": 6.8,
+    "largeur_moyenne_pct": 19.5
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "crise",
+    "n": 2389,
+    "couverture_pct": 61.6,
+    "sous_la_borne_basse_pct": 11.8,
+    "largeur_moyenne_pct": 18.7
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "tendu",
+    "n": 19052,
+    "couverture_pct": 76.9,
+    "sous_la_borne_basse_pct": 10.5,
+    "largeur_moyenne_pct": 18.6
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "calme",
+    "n": 31807,
+    "couverture_pct": 72.4,
+    "sous_la_borne_basse_pct": 8.6,
+    "largeur_moyenne_pct": 24.6
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "crise",
+    "n": 2350,
+    "couverture_pct": 93.7,
+    "sous_la_borne_basse_pct": 1.0,
+    "largeur_moyenne_pct": 76.0
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "tendu",
+    "n": 18688,
+    "couverture_pct": 85.8,
+    "sous_la_borne_basse_pct": 3.6,
+    "largeur_moyenne_pct": 39.7
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "calme",
+    "n": 31807,
+    "couverture_pct": 71.9,
+    "sous_la_borne_basse_pct": 12.6,
+    "largeur_moyenne_pct": 24.0
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "crise",
+    "n": 2350,
+    "couverture_pct": 94.4,
+    "sous_la_borne_basse_pct": 2.0,
+    "largeur_moyenne_pct": 75.4
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "tendu",
+    "n": 18688,
+    "couverture_pct": 85.5,
+    "sous_la_borne_basse_pct": 6.7,
+    "largeur_moyenne_pct": 39.0
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "calme",
+    "n": 31807,
+    "couverture_pct": 72.3,
+    "sous_la_borne_basse_pct": 12.8,
+    "largeur_moyenne_pct": 24.1
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "crise",
+    "n": 2350,
+    "couverture_pct": 94.7,
+    "sous_la_borne_basse_pct": 2.0,
+    "largeur_moyenne_pct": 75.4
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "tendu",
+    "n": 18688,
+    "couverture_pct": 86.0,
+    "sous_la_borne_basse_pct": 6.7,
+    "largeur_moyenne_pct": 39.0
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "calme",
+    "n": 31807,
+    "couverture_pct": 73.9,
+    "sous_la_borne_basse_pct": 11.9,
+    "largeur_moyenne_pct": 24.7
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "crise",
+    "n": 2350,
+    "couverture_pct": 89.9,
+    "sous_la_borne_basse_pct": 3.7,
+    "largeur_moyenne_pct": 60.1
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "tendu",
+    "n": 18688,
+    "couverture_pct": 81.3,
+    "sous_la_borne_basse_pct": 8.1,
+    "largeur_moyenne_pct": 34.2
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "calme",
+    "n": 31807,
+    "couverture_pct": 75.1,
+    "sous_la_borne_basse_pct": 11.7,
+    "largeur_moyenne_pct": 25.3
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "crise",
+    "n": 2350,
+    "couverture_pct": 83.2,
+    "sous_la_borne_basse_pct": 5.6,
+    "largeur_moyenne_pct": 50.0
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "tendu",
+    "n": 18688,
+    "couverture_pct": 79.5,
+    "sous_la_borne_basse_pct": 8.4,
+    "largeur_moyenne_pct": 32.9
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "calme",
+    "n": 31807,
+    "couverture_pct": 86.1,
+    "sous_la_borne_basse_pct": 7.2,
+    "largeur_moyenne_pct": 33.9
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "crise",
+    "n": 2350,
+    "couverture_pct": 63.8,
+    "sous_la_borne_basse_pct": 10.8,
+    "largeur_moyenne_pct": 32.1
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "tendu",
+    "n": 18688,
+    "couverture_pct": 78.5,
+    "sous_la_borne_basse_pct": 9.0,
+    "largeur_moyenne_pct": 32.1
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "calme",
+    "n": 31550,
+    "couverture_pct": 70.4,
+    "sous_la_borne_basse_pct": 6.7,
+    "largeur_moyenne_pct": 34.7
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "crise",
+    "n": 2272,
+    "couverture_pct": 93.0,
+    "sous_la_borne_basse_pct": 0.7,
+    "largeur_moyenne_pct": 107.4
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "tendu",
+    "n": 18227,
+    "couverture_pct": 84.3,
+    "sous_la_borne_basse_pct": 2.8,
+    "largeur_moyenne_pct": 56.0
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "calme",
+    "n": 31550,
+    "couverture_pct": 70.9,
+    "sous_la_borne_basse_pct": 8.0,
+    "largeur_moyenne_pct": 34.9
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "crise",
+    "n": 2272,
+    "couverture_pct": 93.2,
+    "sous_la_borne_basse_pct": 1.6,
+    "largeur_moyenne_pct": 108.1
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "tendu",
+    "n": 18227,
+    "couverture_pct": 84.5,
+    "sous_la_borne_basse_pct": 5.2,
+    "largeur_moyenne_pct": 56.2
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "calme",
+    "n": 31550,
+    "couverture_pct": 73.1,
+    "sous_la_borne_basse_pct": 11.4,
+    "largeur_moyenne_pct": 35.3
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "crise",
+    "n": 2272,
+    "couverture_pct": 94.3,
+    "sous_la_borne_basse_pct": 2.2,
+    "largeur_moyenne_pct": 110.1
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "tendu",
+    "n": 18227,
+    "couverture_pct": 86.4,
+    "sous_la_borne_basse_pct": 6.6,
+    "largeur_moyenne_pct": 57.0
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "calme",
+    "n": 31550,
+    "couverture_pct": 75.4,
+    "sous_la_borne_basse_pct": 10.0,
+    "largeur_moyenne_pct": 37.3
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "crise",
+    "n": 2272,
+    "couverture_pct": 87.3,
+    "sous_la_borne_basse_pct": 3.8,
+    "largeur_moyenne_pct": 77.2
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "tendu",
+    "n": 18227,
+    "couverture_pct": 79.6,
+    "sous_la_borne_basse_pct": 8.1,
+    "largeur_moyenne_pct": 47.7
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "calme",
+    "n": 31550,
+    "couverture_pct": 75.0,
+    "sous_la_borne_basse_pct": 10.9,
+    "largeur_moyenne_pct": 36.7
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "crise",
+    "n": 2272,
+    "couverture_pct": 84.0,
+    "sous_la_borne_basse_pct": 5.0,
+    "largeur_moyenne_pct": 69.8
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "tendu",
+    "n": 18227,
+    "couverture_pct": 81.0,
+    "sous_la_borne_basse_pct": 6.6,
+    "largeur_moyenne_pct": 49.6
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "calme",
+    "n": 31550,
+    "couverture_pct": 85.6,
+    "sous_la_borne_basse_pct": 6.9,
+    "largeur_moyenne_pct": 49.8
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "crise",
+    "n": 2272,
+    "couverture_pct": 64.4,
+    "sous_la_borne_basse_pct": 9.9,
+    "largeur_moyenne_pct": 47.2
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "tendu",
+    "n": 18227,
+    "couverture_pct": 77.4,
+    "sous_la_borne_basse_pct": 9.1,
+    "largeur_moyenne_pct": 46.9
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "calme",
+    "n": 31019,
+    "couverture_pct": 65.2,
+    "sous_la_borne_basse_pct": 5.3,
+    "largeur_moyenne_pct": 49.1
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "crise",
+    "n": 2151,
+    "couverture_pct": 88.9,
+    "sous_la_borne_basse_pct": 0.1,
+    "largeur_moyenne_pct": 152.1
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "régime": "tendu",
+    "n": 17279,
+    "couverture_pct": 80.7,
+    "sous_la_borne_basse_pct": 2.1,
+    "largeur_moyenne_pct": 79.3
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "calme",
+    "n": 31019,
+    "couverture_pct": 65.2,
+    "sous_la_borne_basse_pct": 5.3,
+    "largeur_moyenne_pct": 49.1
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "crise",
+    "n": 2151,
+    "couverture_pct": 88.9,
+    "sous_la_borne_basse_pct": 0.1,
+    "largeur_moyenne_pct": 152.1
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "régime": "tendu",
+    "n": 17279,
+    "couverture_pct": 80.7,
+    "sous_la_borne_basse_pct": 2.1,
+    "largeur_moyenne_pct": 79.3
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "calme",
+    "n": 31019,
+    "couverture_pct": 73.8,
+    "sous_la_borne_basse_pct": 9.6,
+    "largeur_moyenne_pct": 54.3
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "crise",
+    "n": 2151,
+    "couverture_pct": 94.8,
+    "sous_la_borne_basse_pct": 1.3,
+    "largeur_moyenne_pct": 168.1
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "régime": "tendu",
+    "n": 17279,
+    "couverture_pct": 87.7,
+    "sous_la_borne_basse_pct": 5.6,
+    "largeur_moyenne_pct": 87.7
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "calme",
+    "n": 31019,
+    "couverture_pct": 77.1,
+    "sous_la_borne_basse_pct": 8.0,
+    "largeur_moyenne_pct": 59.2
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "crise",
+    "n": 2151,
+    "couverture_pct": 79.5,
+    "sous_la_borne_basse_pct": 3.6,
+    "largeur_moyenne_pct": 100.1
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "régime": "tendu",
+    "n": 17279,
+    "couverture_pct": 78.7,
+    "sous_la_borne_basse_pct": 7.4,
+    "largeur_moyenne_pct": 69.9
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "calme",
+    "n": 31019,
+    "couverture_pct": 75.6,
+    "sous_la_borne_basse_pct": 9.4,
+    "largeur_moyenne_pct": 56.1
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "crise",
+    "n": 2151,
+    "couverture_pct": 81.2,
+    "sous_la_borne_basse_pct": 4.4,
+    "largeur_moyenne_pct": 99.6
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "régime": "tendu",
+    "n": 17279,
+    "couverture_pct": 81.9,
+    "sous_la_borne_basse_pct": 4.6,
+    "largeur_moyenne_pct": 76.0
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "calme",
+    "n": 31019,
+    "couverture_pct": 84.5,
+    "sous_la_borne_basse_pct": 6.5,
+    "largeur_moyenne_pct": 76.7
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "crise",
+    "n": 2151,
+    "couverture_pct": 60.2,
+    "sous_la_borne_basse_pct": 6.8,
+    "largeur_moyenne_pct": 73.0
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "régime": "tendu",
+    "n": 17279,
+    "couverture_pct": 76.9,
+    "sous_la_borne_basse_pct": 8.3,
+    "largeur_moyenne_pct": 71.8
+   }
+  ],
+  "historique_court": [
+   {
+    "horizon": "1 semaine",
+    "méthode": "Loi normale, volatilité du moment",
+    "n": 657,
+    "couverture_pct": 81.3,
+    "sous_la_borne_basse_pct": 7.9,
+    "score": 23.35
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "n": 657,
+    "couverture_pct": 81.3,
+    "sous_la_borne_basse_pct": 7.9,
+    "score": 23.35
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "n": 657,
+    "couverture_pct": 77.5,
+    "sous_la_borne_basse_pct": 11.0,
+    "score": 23.73
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "n": 657,
+    "couverture_pct": 77.2,
+    "sous_la_borne_basse_pct": 11.1,
+    "score": 23.71
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "n": 657,
+    "couverture_pct": 77.3,
+    "sous_la_borne_basse_pct": 11.1,
+    "score": 23.64
+   },
+   {
+    "horizon": "1 semaine",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "n": 657,
+    "couverture_pct": 75.8,
+    "sous_la_borne_basse_pct": 11.1,
+    "score": 25.72
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "n": 818,
+    "couverture_pct": 77.6,
+    "sous_la_borne_basse_pct": 6.2,
+    "score": 44.46
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "n": 818,
+    "couverture_pct": 77.6,
+    "sous_la_borne_basse_pct": 6.2,
+    "score": 44.46
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "n": 818,
+    "couverture_pct": 77.8,
+    "sous_la_borne_basse_pct": 8.7,
+    "score": 43.04
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "n": 818,
+    "couverture_pct": 77.6,
+    "sous_la_borne_basse_pct": 9.3,
+    "score": 42.47
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "n": 818,
+    "couverture_pct": 77.0,
+    "sous_la_borne_basse_pct": 8.1,
+    "score": 42.93
+   },
+   {
+    "horizon": "1 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "n": 818,
+    "couverture_pct": 79.7,
+    "sous_la_borne_basse_pct": 7.7,
+    "score": 44.39
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "n": 4555,
+    "couverture_pct": 77.3,
+    "sous_la_borne_basse_pct": 6.5,
+    "score": 64.78
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "n": 4555,
+    "couverture_pct": 77.3,
+    "sous_la_borne_basse_pct": 6.5,
+    "score": 64.78
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "n": 4555,
+    "couverture_pct": 77.9,
+    "sous_la_borne_basse_pct": 10.3,
+    "score": 61.41
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "n": 4555,
+    "couverture_pct": 78.9,
+    "sous_la_borne_basse_pct": 9.7,
+    "score": 60.31
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "n": 4555,
+    "couverture_pct": 78.6,
+    "sous_la_borne_basse_pct": 9.4,
+    "score": 61.0
+   },
+   {
+    "horizon": "3 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "n": 4555,
+    "couverture_pct": 81.7,
+    "sous_la_borne_basse_pct": 9.2,
+    "score": 64.16
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "n": 35652,
+    "couverture_pct": 75.9,
+    "sous_la_borne_basse_pct": 5.6,
+    "score": 70.81
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "n": 35652,
+    "couverture_pct": 75.9,
+    "sous_la_borne_basse_pct": 5.6,
+    "score": 70.81
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "n": 35652,
+    "couverture_pct": 78.3,
+    "sous_la_borne_basse_pct": 9.7,
+    "score": 67.42
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "n": 35652,
+    "couverture_pct": 77.6,
+    "sous_la_borne_basse_pct": 9.2,
+    "score": 65.55
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "n": 35652,
+    "couverture_pct": 77.4,
+    "sous_la_borne_basse_pct": 9.4,
+    "score": 66.15
+   },
+   {
+    "horizon": "6 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "n": 35652,
+    "couverture_pct": 83.5,
+    "sous_la_borne_basse_pct": 7.4,
+    "score": 69.35
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Loi normale, volatilité du moment",
+    "n": 50636,
+    "couverture_pct": 71.5,
+    "sous_la_borne_basse_pct": 4.0,
+    "score": 121.67
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif seul, volatilité du moment",
+    "n": 50636,
+    "couverture_pct": 71.5,
+    "sous_la_borne_basse_pct": 4.0,
+    "score": 121.67
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif + référence, volatilité du moment",
+    "n": 50636,
+    "couverture_pct": 79.4,
+    "sous_la_borne_basse_pct": 7.9,
+    "score": 108.73
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Passé de l'actif + référence, retour vers la volatilité habituelle",
+    "n": 50636,
+    "couverture_pct": 77.7,
+    "sous_la_borne_basse_pct": 7.6,
+    "score": 107.39
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Idem, bornes par régime de volatilité",
+    "n": 50636,
+    "couverture_pct": 78.0,
+    "sous_la_borne_basse_pct": 7.5,
+    "score": 108.06
+   },
+   {
+    "horizon": "12 mois",
+    "méthode": "Historique brut de l'actif (sans volatilité prévue)",
+    "n": 50636,
+    "couverture_pct": 80.8,
+    "sous_la_borne_basse_pct": 7.1,
+    "score": 115.6
+   }
+  ],
+  "par_actif": []
+ },
+ "référence": {
+  "1 semaine": {
+   "ewma": {
+    "tous": [
+     -1.1872,
+     1.3026
+    ],
+    "n": 329045,
+    "calme": [
+     -1.2646,
+     1.384
+    ],
+    "tendu": [
+     -1.0888,
+     1.1929
+    ],
+    "crise": [
+     -0.957,
+     1.095
+    ]
+   },
+   "retour": {
+    "tous": [
+     -1.1678,
+     1.2814
+    ],
+    "n": 328284,
+    "calme": [
+     -1.2304,
+     1.3461
+    ],
+    "tendu": [
+     -1.0901,
+     1.1935
+    ],
+    "crise": [
+     -0.9676,
+     1.1059
+    ]
+   }
+  },
+  "1 mois": {
+   "ewma": {
+    "tous": [
+     -1.1327,
+     1.3918
+    ],
+    "n": 328228,
+    "calme": [
+     -1.2443,
+     1.517
+    ],
+    "tendu": [
+     -0.9942,
+     1.2266
+    ],
+    "crise": [
+     -0.7944,
+     1.0052
+    ]
+   },
+   "retour": {
+    "tous": [
+     -1.0747,
+     1.3166
+    ],
+    "n": 327467,
+    "calme": [
+     -1.1442,
+     1.3906
+    ],
+    "tendu": [
+     -0.9972,
+     1.2267
+    ],
+    "crise": [
+     -0.825,
+     1.0452
+    ]
+   }
+  },
+  "3 mois": {
+   "ewma": {
+    "tous": [
+     -1.0049,
+     1.5267
+    ],
+    "n": 326022,
+    "calme": [
+     -1.1317,
+     1.6945
+    ],
+    "tendu": [
+     -0.859,
+     1.2837
+    ],
+    "crise": [
+     -0.6566,
+     0.996
+    ]
+   },
+   "retour": {
+    "tous": [
+     -0.9123,
+     1.3497
+    ],
+    "n": 325261,
+    "calme": [
+     -0.955,
+     1.4068
+    ],
+    "tendu": [
+     -0.8707,
+     1.2865
+    ],
+    "crise": [
+     -0.7335,
+     1.107
+    ]
+   }
+  },
+  "6 mois": {
+   "ewma": {
+    "tous": [
+     -0.9273,
+     1.6776
+    ],
+    "n": 322875,
+    "calme": [
+     -1.0279,
+     1.8838
+    ],
+    "tendu": [
+     -0.8205,
+     1.3813
+    ],
+    "crise": [
+     -0.5519,
+     1.0937
+    ]
+   },
+   "retour": {
+    "tous": [
+     -0.8174,
+     1.4141
+    ],
+    "n": 322114,
+    "calme": [
+     -0.8179,
+     1.4401
+    ],
+    "tendu": [
+     -0.8429,
+     1.4024
+    ],
+    "crise": [
+     -0.6666,
+     1.3121
+    ]
+   }
+  },
+  "12 mois": {
+   "ewma": {
+    "tous": [
+     -0.8639,
+     1.9673
+    ],
+    "n": 316435,
+    "calme": [
+     -0.9476,
+     2.2357
+    ],
+    "tendu": [
+     -0.7639,
+     1.5635
+    ],
+    "crise": [
+     -0.4255,
+     1.2547
+    ]
+   },
+   "retour": {
+    "tous": [
+     -0.7415,
+     1.5861
+    ],
+    "n": 315674,
+    "calme": [
+     -0.7095,
+     1.5769
+    ],
+    "tendu": [
+     -0.8016,
+     1.6055
+    ],
+    "crise": [
+     -0.5639,
+     1.7194
+    ]
+   }
+  }
+ },
+ "volatilité": [
+  {
+   "modèle": "Volatilité du mois écoulé (étalon)",
+   "n": 3223,
+   "rmse_points": 11.35,
+   "gain_vs_étalon_pct": 0.0,
+   "qlike": 0.4555,
+   "biais_points": -0.08,
+   "t_face_à_ewma": -4.01
+  },
+  {
+   "modèle": "Lissage exponentiel (EWMA)",
+   "n": 3223,
+   "rmse_points": 10.66,
+   "gain_vs_étalon_pct": 6.1,
+   "qlike": 0.3701,
+   "biais_points": 0.38,
+   "t_face_à_ewma": 0.0
+  },
+  {
+   "modèle": "EWMA avec retour vers l'habituel",
+   "n": 3223,
+   "rmse_points": 10.33,
+   "gain_vs_étalon_pct": 9.0,
+   "qlike": 0.3256,
+   "biais_points": 1.06,
+   "t_face_à_ewma": 3.81
+  },
+  {
+   "modèle": "GARCH(1,1)",
+   "n": 3223,
+   "rmse_points": 10.81,
+   "gain_vs_étalon_pct": 4.8,
+   "qlike": 0.2978,
+   "biais_points": 2.57,
+   "t_face_à_ewma": -0.59
+  },
+  {
+   "modèle": "GJR-GARCH (asymétrique)",
+   "n": 3223,
+   "rmse_points": 10.91,
+   "gain_vs_étalon_pct": 3.9,
+   "qlike": 0.2952,
+   "biais_points": 2.78,
+   "t_face_à_ewma": -0.9
+  },
+  {
+   "modèle": "EGARCH (asymétrique)",
+   "n": 3223,
+   "rmse_points": 10.62,
+   "gain_vs_étalon_pct": 6.5,
+   "qlike": 0.298,
+   "biais_points": 3.02,
+   "t_face_à_ewma": 0.19
+  },
+  {
+   "modèle": "Moyenne EWMA + GJR",
+   "n": 3223,
+   "rmse_points": 10.41,
+   "gain_vs_étalon_pct": 8.3,
+   "qlike": 0.3037,
+   "biais_points": 1.58,
+   "t_face_à_ewma": 2.09
+  }
+ ]
+}

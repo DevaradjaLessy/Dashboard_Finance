@@ -1,9 +1,13 @@
-# Analyse quotidienne automatique.
+# Travail du soir : juger les analyses passées, vérifier les alertes, enregistrer les
+# prévisions du moteur, rédiger les analyses (si une clé de modèle est fournie), puis
+# republier la page.
 #
 # À configurer une fois dans le dépôt (Settings > Secrets and variables > Actions) :
-#   Secrets   : ANTHROPIC_API_KEY (obligatoire), TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (facultatifs),
-#               ANTHROPIC_API_KEY_NEWS / _RISK / _CIO (facultatifs : une clé par agent)
-#   Variables : WATCHLIST (ex. "SPY,BTC-USD,GC=F"), MODEL_NEWS, MODEL_RISK, MODEL_CIO, DISPLAY_MODE
+#   Secrets   : OPENROUTER_API_KEY ou ANTHROPIC_API_KEY (une seule suffit ; sans clé, tout le
+#               reste fonctionne et seule l'analyse rédigée est sautée),
+#               TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (facultatifs : alertes sur le téléphone)
+#   Variables : WATCHLIST (ex. "SPY,BTC-USD,GC=F"), MODEL_NEWS, MODEL_RISK, MODEL_CIO,
+#               DISPLAY_MODE, BASE_CURRENCY
 #
 # Le workflow planifié ne s'exécute que depuis la branche par défaut du dépôt.
 name: Analyse quotidienne
@@ -21,9 +25,8 @@ on:
         required: false
         default: ""
 
-# Nécessaire pour enregistrer la base SQLite et la page HTML dans le dépôt.
 permissions:
-  contents: write
+  contents: read
 
 # Jamais deux exécutions en même temps : elles écriraient la même base.
 concurrency:
@@ -34,6 +37,8 @@ jobs:
   analyse:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write  # enregistrer la base SQLite dans le dépôt
     # Réglages non secrets, visibles de toutes les étapes.
     env:
       WATCHLIST: ${{ inputs.tickers || vars.WATCHLIST || 'SPY,BTC-USD' }}
@@ -41,12 +46,15 @@ jobs:
       MODEL_RISK: ${{ vars.MODEL_RISK }}
       MODEL_CIO: ${{ vars.MODEL_CIO }}
       DISPLAY_MODE: ${{ vars.DISPLAY_MODE }}
+      BASE_CURRENCY: ${{ vars.BASE_CURRENCY }}
+      # Seule l'existence d'une clé est exposée ici, jamais sa valeur.
+      CLE_DISPONIBLE: ${{ secrets.OPENROUTER_API_KEY != '' || secrets.ANTHROPIC_API_KEY != '' }}
     steps:
       - name: Récupérer le dépôt
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Installer Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -54,49 +62,46 @@ jobs:
       - name: Installer les dépendances
         run: pip install -r requirements.txt
 
-      # L'évaluation ne demande aucune clé : elle passe en premier, pour ne pas
-      # être bloquée par un secret manquant.
-      - name: Évaluer les conseils arrivés à échéance (7 j et 30 j)
+      # Les étapes sans clé passent en premier : un secret manquant ne les bloque pas.
+      - name: Évaluer les analyses arrivées à échéance (7 j et 30 j)
         run: python main.py --evaluate --stats -v
 
-      # Les alertes non plus ne demandent pas de clé Anthropic.
       - name: Vérifier les alertes
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py --alerts --telegram -v
 
-      - name: Vérifier la clé Anthropic
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: |
-          if [ -z "$ANTHROPIC_API_KEY" ]; then
-            echo "::error::Le secret ANTHROPIC_API_KEY est absent (Settings > Secrets and variables > Actions)."
-            exit 1
-          fi
+      - name: Enregistrer et contrôler les prévisions du moteur
+        run: python main.py --journal -v
 
-      # Les secrets ne sont donnés qu'aux étapes qui en ont besoin (contrôle de la clé
-      # et analyse) : l'installation des dépendances (code tiers) ne les voit jamais.
-      - name: Analyser la liste de suivi
+      - name: Signaler l'absence de clé de modèle
+        if: env.CLE_DISPONIBLE != 'true'
+        run: |
+          echo "::notice::Aucune clé de modèle (OPENROUTER_API_KEY ou ANTHROPIC_API_KEY) : l'analyse rédigée est sautée. Le reste est à jour."
+
+      # Les secrets ne sont donnés qu'à l'étape qui en a besoin : l'installation des
+      # dépendances (code tiers) ne les voit jamais.
+      - name: Rédiger les analyses de la liste de suivi
+        if: env.CLE_DISPONIBLE == 'true'
         env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ANTHROPIC_API_KEY_NEWS: ${{ secrets.ANTHROPIC_API_KEY_NEWS }}
           ANTHROPIC_API_KEY_RISK: ${{ secrets.ANTHROPIC_API_KEY_RISK }}
           ANTHROPIC_API_KEY_CIO: ${{ secrets.ANTHROPIC_API_KEY_CIO }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python main.py --watchlist --telegram --html -v
+        run: python main.py --watchlist --telegram -v
 
-      # « always » : si une étape précédente échoue en cours de route, les
-      # recommandations et évaluations déjà écrites sont quand même sauvegardées.
-      - name: Enregistrer la base et la page HTML dans le dépôt
+      # « always » : si une étape précédente échoue en cours de route, ce qui a déjà
+      # été écrit dans la base est quand même sauvegardé.
+      - name: Enregistrer la base dans le dépôt
         if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for f in predictions_log.db docs/index.html; do
-            if [ -f "$f" ]; then git add "$f"; fi
-          done
+          if [ -f predictions_log.db ]; then git add predictions_log.db; fi
           if git diff --cached --quiet; then
             echo "Rien de nouveau à enregistrer."
           else
@@ -105,3 +110,13 @@ jobs:
             git pull --rebase
             git push
           fi
+
+  # La page est republiée avec la base à jour, même si l'analyse a échoué en route.
+  page:
+    needs: analyse
+    if: always()
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/site.yml

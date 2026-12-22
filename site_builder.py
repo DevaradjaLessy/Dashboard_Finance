@@ -1,0 +1,175 @@
+"""Page web publiée par GitHub Pages : `index.html` (gabarit) + `data.json` (données).
+
+La page est un gabarit fixe qui recharge `data.json` toutes les cinq minutes : elle se
+met à jour seule, sans rechargement manuel. Le fichier de données est régénéré par le
+workflow « Page en direct » (toutes les trente minutes en semaine) avec les derniers
+cours connus. Rien ici ne demande de clé : fiches, fourchettes et alertes sont du
+calcul. Les analyses rédigées (agents Claude) sont lues dans la base et affichées si
+elles existent.
+
+Ce qui n'est jamais publié : le portefeuille (fichier `portfolio.db`, absent du dépôt).
+
+    python site_builder.py --out _site
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import math
+from datetime import datetime, timezone
+from pathlib import Path
+
+import alerts
+import database
+import forecast_journal
+import opportunity
+from config import Settings, get_settings
+from data_provider import fetch_ohlcv, get_metadata, live_quote
+from html_report import markdown_to_html
+from report import verdict_label
+
+log = logging.getLogger(__name__)
+
+TEMPLATE = Path(__file__).resolve().parent / "site" / "index.html"
+REFRESH_MINUTES = 30  # cadence du workflow, affichée sur la page
+MARKETS = {  # bandeau de contexte : libellé -> symbole
+    "S&P 500 (ETF)": "SPY", "CAC 40": "^FCHI", "Indice de peur (VIX)": "^VIX",
+    "Taux américain à 10 ans": "^TNX", "Euro en dollars": "EURUSD=X", "Or": "GC=F", "Bitcoin": "BTC-USD",
+}
+
+
+def _clean(value):
+    """Rend une structure sérialisable en JSON strict (pas de NaN ni d'infini)."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: _clean(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_clean(item) for item in value]
+    return value
+
+
+def _history(ticker: str, points: int = 252) -> list[float]:
+    """Clôtures de la dernière année, pour la courbe de la fiche."""
+    try:
+        frame, _ = fetch_ohlcv(ticker, years=2)
+        return [round(float(v), 6) for v in frame["Close"].iloc[-points:]]
+    except Exception:
+        return []
+
+
+def _analysis(row: dict, display_mode: str) -> dict:
+    """Dernière analyse rédigée d'un actif, telle qu'enregistrée dans la base."""
+    return {
+        "date": row.get("entry_date"),
+        "verdict": row.get("verdict"),
+        "label": verdict_label(row["verdict"], display_mode) if row.get("verdict") else None,
+        "confidence": row.get("confidence"),
+        "invalidation": row.get("invalidation_price"),
+        # Le rapport passe par le convertisseur maison, qui échappe tout le HTML.
+        "report_html": markdown_to_html(row.get("report_md") or ""),
+    }
+
+
+def build_data(settings: Settings | None = None, now: datetime | None = None) -> dict:
+    """Assemble toutes les données affichées par la page."""
+    settings = settings or get_settings()
+    now = now or datetime.now(timezone.utc)
+
+    markets = []
+    for label, ticker in MARKETS.items():
+        quote = live_quote(ticker)
+        if quote:
+            markets.append({"label": label, "ticker": ticker, **quote})
+
+    cards, errors = opportunity.scan(settings.watchlist, capital=10_000.0, settings=settings)
+    try:
+        stored = {row["ticker"]: row for row in database.latest_per_ticker(settings.db_path)}
+    except Exception as exc:  # base absente ou illisible : la page reste utile sans les analyses
+        log.warning("analyses enregistrées illisibles : %s", exc)
+        stored = {}
+
+    assets = []
+    for card in cards:
+        item = card.model_dump(exclude={"scenarios", "checks"})
+        item["checks"] = [c.model_dump() for c in card.checks]
+        item["live"] = live_quote(card.ticker)
+        item["history"] = _history(card.ticker)
+        item["instrument_type"] = get_metadata(card.ticker).get("instrument_type", "")
+        item["analysis"] = _analysis(stored[card.ticker], settings.display_mode) if card.ticker in stored else None
+        assets.append(item)
+
+    try:
+        events = alerts.recent_events(limit=15, db_path=settings.db_path)
+        performance = database.performance(settings.db_path)
+    except Exception as exc:
+        log.warning("alertes ou statistiques illisibles : %s", exc)
+        events, performance = [], {"global": {}, "par_verdict": [], "en_attente": 0}
+
+    calibration = []
+    try:
+        for line in forecast_journal.calibration(settings.db_path):
+            if line["n"]:
+                hint = f"{line['n']} prévisions jugées · attendu 80 % · {line['verdict']}"
+            else:
+                hint = f"{line['waiting']} prévision(s) en attente d'échéance"
+            calibration.append({"horizon": line["horizon"], "coverage_pct": line["coverage_pct"], "verdict": line["verdict"],
+                                "hint": hint, "model": line["model"]})
+    except Exception as exc:
+        log.warning("journal des prévisions illisible : %s", exc)
+    order = list(__import__("forecasting").HORIZONS)
+    calibration.sort(key=lambda c: order.index(c["horizon"]) if c["horizon"] in order else 99)
+
+    return _clean({
+        "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "refresh_minutes": REFRESH_MINUTES,
+        "base_currency": settings.base_currency,
+        "display_mode": settings.display_mode,
+        "markets": markets,
+        "assets": assets,
+        "alerts": events,
+        "performance": {
+            "global": {str(k): v for k, v in performance["global"].items()},
+            "en_attente": performance["en_attente"],
+        },
+        "calibration": calibration,
+        "calibration_note": (
+            "Fourchettes : part des prévisions passées dont le cours a fini dans la fourchette annoncée (80 % attendus). "
+            "Analyses rédigées : jugées à 7 et 30 jours sur les cours réels. Ce sont des mesures, pas des promesses."
+        ),
+        "errors": errors,
+    })
+
+
+def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
+    """Écrit le gabarit et les données dans `out_dir`. Renvoie le chemin de `data.json`."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    data = build_data(settings)
+    (out / "index.html").write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
+    (out / ".nojekyll").write_text("", encoding="utf-8")  # GitHub Pages sert les fichiers tels quels
+    target = out / "data.json"
+    target.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
+    return target
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Génère la page web (gabarit + données).")
+    parser.add_argument("--out", default="_site", help="dossier de sortie (défaut : _site)")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(message)s")
+    target = write_site(args.out)
+    data = json.loads(target.read_text(encoding="utf-8"))
+    print(f"Page écrite dans {Path(args.out).resolve()} : {len(data['assets'])} actif(s), "
+          f"{len(data['markets'])} repère(s) de marché, {len(data['errors'])} erreur(s).")
+    for ticker, error in data["errors"].items():
+        print(f"  {ticker} : {error}")
+    if not data["assets"]:
+        raise SystemExit("aucun actif n'a pu être calculé : la page n'est pas publiée")
+
+
+if __name__ == "__main__":
+    main()
