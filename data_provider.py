@@ -171,3 +171,37 @@ def fetch_ohlcv(
             except DataError as ccxt_error:
                 raise DataError(f"{yahoo_error} ; secours : {ccxt_error}") from ccxt_error
         raise
+
+
+def drop_unfinished_bar(
+    df: pd.DataFrame, session_end: pd.Timestamp | None = None, now: pd.Timestamp | None = None
+) -> pd.DataFrame:
+    """Écarte la bougie du jour tant que la séance n'est pas terminée.
+
+    Une bougie en cours donnerait un cours d'entrée provisoire, différent de la
+    clôture qui servira ensuite à juger le conseil.
+
+    - Si la fin de séance est connue (fiche Yahoo) : la dernière bougie est écartée
+      quand elle porte la date de cette séance et que l'heure de clôture n'est pas
+      passée. Valable pour les actions comme pour les cryptos (clôture à minuit UTC).
+    - Sinon (paire ccxt) : on écarte la bougie du jour d'un actif coté le week-end.
+    """
+    if len(df) < 2:
+        return df
+    if session_end is not None:
+        now = (now or pd.Timestamp.now(tz="UTC")).tz_convert(session_end.tz)
+        unfinished = df.index[-1].date() == session_end.date() and now < session_end
+        return df.iloc[:-1] if unfinished else df
+    today = (now or pd.Timestamp.now(tz="UTC")).tz_convert("UTC").date()
+    trades_on_weekends = bool((df.index[-30:].dayofweek >= 5).any())
+    if trades_on_weekends and df.index[-1].date() >= today:
+        return df.iloc[:-1]
+    return df
+
+
+def fetch_closed_ohlcv(
+    ticker: str, years: int | None = None, start: datetime | None = None
+) -> tuple[pd.DataFrame, str]:
+    """Comme `fetch_ohlcv`, mais sans la bougie d'une séance encore en cours."""
+    df, source = fetch_ohlcv(ticker, years=years, start=start)
+    return drop_unfinished_bar(df, get_metadata(ticker).get("session_end")), source

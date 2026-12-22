@@ -171,16 +171,20 @@ def finalize(decision: CIODecision, quant: QuantReport) -> Recommendation:
                 )
 
     # 2. Cohérence : un verdict d'action sans invalidation ou sans taille n'en est pas un.
-    if verdict != "ATTENDRE" and level is None:
-        notes.append(
-            f"Verdict {verdict} ramené à ATTENDRE : aucun niveau d'invalidation calculable de ce côté du cours."
+    #    Le verdict devient ATTENDRE ; les notes et la confiance qui portaient sur
+    #    l'action abandonnée sont écartées, pour ne pas laisser de traces contradictoires.
+    downgraded = False
+    if verdict != "ATTENDRE" and (level is None or factor == "nulle"):
+        reason = (
+            "aucun niveau d'invalidation n'est calculable de ce côté du cours"
+            if level is None
+            else "le CIO ne recommandait aucune taille de position"
         )
-        verdict = "ATTENDRE"
-    elif verdict != "ATTENDRE" and factor == "nulle":
-        notes.append(
-            f"Verdict {verdict} ramené à ATTENDRE : le CIO ne recommandait aucune taille de position."
-        )
-        verdict, level = "ATTENDRE", None
+        notes = [
+            f"Le CIO penchait pour une action, mais {reason} : la position retenue est l'attente. "
+            "Son argumentaire ci-dessous a été écrit pour le verdict initial."
+        ]
+        verdict, level, downgraded = "ATTENDRE", None, True
 
     # 3. Confiance : jamais au-dessus du plafond statistique, et le plafond haut
     #    n'est accordé que si l'avantage mesuré va dans le sens du verdict.
@@ -192,6 +196,9 @@ def finalize(decision: CIODecision, quant: QuantReport) -> Recommendation:
             f"l'avantage statistique mesuré (côté {quant.edge}) ne va pas dans le sens du verdict"
         )
     confidence_llm = max(0, min(100, decision.confiance))
+    if downgraded:
+        # La confiance du CIO visait l'action abandonnée : elle ne vaut pas pour l'attente.
+        cap, cap_reason = min(cap, 50), "verdict ramené à l'attente par les garde-fous"
     confidence = min(confidence_llm, cap)
     if confidence < confidence_llm:
         notes.append(f"Confiance ramenée de {confidence_llm} à {confidence} : {cap_reason}.")

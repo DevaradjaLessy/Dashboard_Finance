@@ -14,7 +14,7 @@ import html_report
 import telegram_notifier
 from agents import cio_agent, news_agent, quant_agent as qa
 from config import get_settings
-from report import clean, render_markdown, unverified_percentages
+from report import clean, render_markdown, unverified_numbers
 from tests.conftest import (
     fake_decision, fake_news_analysis, fake_news_items, fake_risk_analysis, make_ohlcv,
 )
@@ -87,14 +87,28 @@ def test_champs_llm_neutralises(quant):
     assert not any(line.startswith("## INVESTIR — confiance 97") for line in lines)
     assert not any(line.startswith("| 30 jours | 92,0") for line in lines)
     assert sum(line.startswith("| Haussier") for line in lines) == 1  # la seule ligne calculée
-    assert "92,0 %" in report and "absents du calcul" in report  # cité, mais signalé
+    assert "92,0 %" in report and "(non vérifiés)" in report  # cité, mais signalé
 
 
-def test_clean_et_pourcentages_non_verifies(quant):
+def test_clean_garde_les_signes(quant):
     assert clean("## Titre\n| a | b |") == "Titre / a / b /"
+    assert clean("-12 % en un mois") == "-12 % en un mois"
+    assert clean("+3,5 % attendus") == "+3,5 % attendus"
+    assert clean("- puce de liste") == "puce de liste"
+
+
+def test_chiffres_non_verifies(quant):
     known = f"{quant.horizon(7).prob_up_pct:.1f}".replace(".", ",")
-    texts = [f"Hausse dans {known} % des cas, contre 73,4 % annoncés ailleurs et 95 % de confiance."]
-    assert unverified_percentages(texts, quant, []) == ["73,4 %"]
+    texts = [
+        f"Hausse dans {known} % des cas, contre 73,4 % annoncés ailleurs et 95 % de confiance.",
+        "Objectif à 9 999 dollars, soit 93 pour cent de hausse en 30 jours sur 3 scénarios.",
+    ]
+    suspects = unverified_numbers(texts, quant, [])
+    assert "73,4 %" in suspects and "9 999" in suspects and "93 pour cent" in suspects
+    assert not any(known in s for s in suspects)  # un chiffre calculé n'est jamais signalé
+    assert not any(s.startswith(("30", "3 ", "95")) for s in suspects)  # durées, décomptes, usage courant
+    # Un chiffre présent dans un titre de presse n'est pas signalé.
+    assert unverified_numbers(["La Fed baisse de 0,25 % ses taux."], quant, [], ["La Fed baisse de 0,25 % ses taux"]) == []
 
 
 # --- I2 : dividendes et petites divisions d'actions ----------------------------------
@@ -149,15 +163,19 @@ def test_seuil_de_signification_corrige():
 
 # --- Mineurs --------------------------------------------------------------------------
 def test_verdict_d_action_sans_taille_devient_attendre(quant):
-    reco = cio_agent.finalize(fake_decision(verdict="INVESTIR", facteur_taille="nulle"), quant)
+    decision = fake_decision(verdict="INVESTIR", facteur_taille="nulle", confiance=90, niveau_invalidation="vente_atr_2x")
+    reco = cio_agent.finalize(decision, quant)
     assert reco.verdict == "ATTENDRE" and reco.invalidation_price is None and reco.position_size_pct == 0
-    assert any("ramené à ATTENDRE" in note for note in reco.notes)
+    assert reco.confidence <= 50  # la confiance visait l'achat abandonné
+    assert any("attente" in note for note in reco.notes)
+    assert not any("2 ATR" in note for note in reco.notes)  # plus de trace contradictoire
+    assert not any("INVESTIR" in note for note in reco.notes)  # lisible aussi en mode neutre
 
 
 def test_verdict_d_action_sans_niveau_devient_attendre(quant):
     no_buy_levels = quant.model_copy(update={"levels": [lv for lv in quant.levels if lv.side == "vente"]})
     reco = cio_agent.finalize(fake_decision(verdict="INVESTIR"), no_buy_levels)
-    assert reco.verdict == "ATTENDRE"
+    assert reco.verdict == "ATTENDRE" and reco.confidence <= 50
     assert not any("2 ATR" in note for note in reco.notes)
 
 
@@ -167,24 +185,31 @@ def test_cours_fige_refuse():
         flat[column] = 100.0
     with pytest.raises(qa.QuantError):
         qa.analyze("FIGE", flat, "synthétique", get_settings())
+    # Cotation suspendue depuis 60 séances seulement : l'ATR n'est pas encore nul, mais on refuse.
+    suspended = make_ohlcv(600)
+    last = suspended["Close"].iloc[-61]
+    suspended.iloc[-60:, :4] = last
+    with pytest.raises(qa.QuantError):
+        qa.analyze("SUSPENDU", suspended, "synthétique", get_settings())
 
 
 def test_bougie_du_jour_ecartee_tant_que_la_seance_n_est_pas_finie():
-    now = pd.Timestamp.now(tz="UTC")
-    today = now.normalize().tz_localize(None)
+    # Horloge fixée : mercredi 16 décembre 2026, 15 h à New York (séance ouverte jusqu'à 16 h).
+    now = pd.Timestamp("2026-12-16 15:00", tz="America/New_York")
+    close = pd.Timestamp("2026-12-16 16:00", tz="America/New_York")
     stock = make_ohlcv(400)
-    stock.index = pd.bdate_range(end=today, periods=400)
-    stock = stock[stock.index <= today]
-    if stock.index[-1] == today:  # un jour ouvré : la règle dépend de l'heure de clôture
-        assert qa.drop_unfinished_bar(stock, now + pd.Timedelta(hours=2)).index[-1] < today
-        assert qa.drop_unfinished_bar(stock, now - pd.Timedelta(hours=2)).index[-1] == today
-    # Fin de séance d'un autre jour que la dernière bougie : rien à écarter.
-    assert len(qa.drop_unfinished_bar(stock, now + pd.Timedelta(days=3))) == len(stock)
+    stock.index = pd.bdate_range(end="2026-12-16", periods=400)
+    assert qa.drop_unfinished_bar(stock, close, now).index[-1] == pd.Timestamp("2026-12-15")
+    # Après la clôture, la bougie du jour est définitive : on la garde.
+    assert qa.drop_unfinished_bar(stock, close, now + pd.Timedelta(hours=2)).index[-1] == pd.Timestamp("2026-12-16")
+    # Fin de séance d'un autre jour que la dernière bougie (week-end, jour férié) : rien à écarter.
+    assert len(qa.drop_unfinished_bar(stock, close + pd.Timedelta(days=2), now)) == 400
 
     # Sans fiche (paire ccxt) : un actif coté le week-end perd sa bougie du jour.
     crypto = make_ohlcv(400)
-    crypto.index = pd.date_range(end=today, periods=400, freq="D")
-    assert qa.drop_unfinished_bar(crypto).index[-1] == today - pd.Timedelta(days=1)
+    crypto.index = pd.date_range(end="2026-12-16", periods=400, freq="D")
+    assert qa.drop_unfinished_bar(crypto, None, now).index[-1] == pd.Timestamp("2026-12-15")
+    assert len(qa.drop_unfinished_bar(stock, None, now)) == 400  # action sans fiche : conservée
 
 
 def test_telegram_ligne_de_longueur_limite():

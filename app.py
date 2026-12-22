@@ -20,7 +20,7 @@ from agents.quant_agent import QuantError
 from config import ROLES, get_settings
 from data_provider import DataError, fetch_ohlcv
 from orchestrator import AnalysisResult, load_stored, run_analysis
-from report import fmt_pct, fmt_price, fmt_signed, verdict_label
+from report import fmt_pct, fmt_price, fmt_signed, sanitize, verdict_label
 from simulation import simulate
 
 st.set_page_config(page_title="Analyses de marché", page_icon="📈", layout="wide")
@@ -74,10 +74,14 @@ if ticker and (run_full or run_quant):
                 result = run_analysis(ticker, settings, save=save, on_step=st.write)
                 status.update(label="Analyse terminée", state="complete", expanded=False)
             st.session_state["result"] = result
+            st.session_state["notice"] = None
             if save and not result.saved:
-                st.info(
-                    f"Une recommandation existait déjà pour la séance du {result.quant.as_of} : "
-                    "elle est conservée, celle-ci n'est pas comptée dans les statistiques."
+                recorded = database.get_prediction(result.prediction_id, settings.db_path)
+                st.session_state["notice"] = (
+                    f"Analyse NON enregistrée : une recommandation existait déjà pour la séance du "
+                    f"{result.quant.as_of} ({verdict_label(recorded['verdict'], settings.display_mode)}, "
+                    f"confiance {recorded['confidence']}/100). C'est elle qui sera évaluée ; "
+                    "celle affichée ici n'entre pas dans les statistiques."
                 )
             if send_telegram:
                 sent = telegram_notifier.send_report(result.report_md, settings)
@@ -88,6 +92,8 @@ if ticker and (run_full or run_quant):
         st.error(f"Analyse interrompue par une erreur inattendue ({type(exc).__name__}) : {exc}")
 
 result: AnalysisResult | None = st.session_state.get("result")
+if st.session_state.get("notice"):  # reste visible tant que cette analyse est affichée
+    st.warning(st.session_state["notice"])
 
 st.title("Analyses de marché")
 st.caption("Outil personnel d'aide à la décision. Aucun ordre n'est exécuté.")
@@ -326,7 +332,11 @@ with tab_news:
     if result is None or result.news is None:
         st.info("Lancez une « Analyse complète » pour lire les actualités et l'avis du contradicteur.")
     else:
-        news, risk = result.news, result.risk
+        # Textes de LLM : neutralisés comme dans le rapport (pas de faux titre ni de faux tableau).
+        news = result.news.model_copy(
+            update={"analyse": sanitize(result.news.analyse) if result.news.analyse else None}
+        )
+        risk = sanitize(result.risk)
         left, right = st.columns(2)
         with left:
             st.subheader("Actualités")
@@ -421,4 +431,4 @@ with tab_history:
             except DataError as exc:
                 st.error(f"Cours indisponibles : {exc}")
         with st.expander("Rapport d'origine"):
-            st.markdown(load_stored(row).report_md)
+            st.markdown(row["report_md"] or "_Rapport indisponible._")

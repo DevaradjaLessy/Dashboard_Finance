@@ -54,6 +54,11 @@ jobs:
       - name: Installer les dépendances
         run: pip install -r requirements.txt
 
+      # L'évaluation ne demande aucune clé : elle passe en premier, pour ne pas
+      # être bloquée par un secret manquant.
+      - name: Évaluer les conseils arrivés à échéance (7 j et 30 j)
+        run: python main.py --evaluate --stats -v
+
       - name: Vérifier la clé Anthropic
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -63,11 +68,8 @@ jobs:
             exit 1
           fi
 
-      - name: Évaluer les conseils arrivés à échéance (7 j et 30 j)
-        run: python main.py --evaluate --stats -v
-
-      # Les secrets ne sont donnés qu'à cette étape : l'installation des dépendances
-      # (code tiers) ne les voit jamais.
+      # Les secrets ne sont donnés qu'aux étapes qui en ont besoin (contrôle de la clé
+      # et analyse) : l'installation des dépendances (code tiers) ne les voit jamais.
       - name: Analyser la liste de suivi
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -92,5 +94,7 @@ jobs:
             echo "Rien de nouveau à enregistrer."
           else
             git commit -m "Analyse quotidienne du $(date -u +%Y-%m-%d)"
+            # Si le dépôt a reçu d'autres commits entre-temps, on se replace dessus.
+            git pull --rebase
             git push
           fi

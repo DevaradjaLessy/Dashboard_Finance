@@ -225,8 +225,9 @@ def _asset_section(result: AnalysisResult, settings: Settings, first: list[bool]
         round_trip_cost_pct=settings.round_trip_cost_pct, financing_rate_pct=settings.financing_rate_pct,
     )
     figures.append(_figure_html(charts.simulation_figure(sim, quant.currency), first))
+    stop_name = "L'invalidation" if reco.invalidation_price is not None else "Un stop indicatif à 2 ATR"
     stop_text = (
-        f"L'invalidation (à {fmt_pct(stop, False, 2)} du cours) a été touchée dans {fmt_pct(sim.stopped_pct, False)} des cas. "
+        f"{stop_name} (à {fmt_pct(stop, False, 2)} du cours) a été touché dans {fmt_pct(sim.stopped_pct, False)} des cas. "
         if stop is not None
         else ""
     )

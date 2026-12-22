@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel
 
-from data_provider import DataError, fetch_ohlcv
+from data_provider import fetch_closed_ohlcv
 
 log = logging.getLogger(__name__)
 
@@ -65,9 +65,11 @@ def build_context(ticker: str, asset_close: pd.Series) -> list[ContextItem]:
     series: dict[str, tuple[str, str, pd.Series]] = {}
     for key, label, symbol, mode in REFERENCES:
         try:
-            df, _ = fetch_ohlcv(symbol, years=STRESS_LOOKBACK_YEARS)
+            # Séances closes uniquement : un repère en cours de séance n'est pas
+            # comparable au dernier cours de clôture de l'actif analysé.
+            df, _ = fetch_closed_ohlcv(symbol, years=STRESS_LOOKBACK_YEARS)
             series[key] = (label, mode, df["Close"])
-        except DataError as exc:
+        except Exception as exc:  # un repère en panne ne doit pas arrêter l'analyse
             log.warning("repère %s indisponible : %s", symbol, exc)
 
     # Séances de stress, définies par le S&P 500.

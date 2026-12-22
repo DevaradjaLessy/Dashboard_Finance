@@ -63,6 +63,9 @@ def print_quant(ticker: str) -> None:
             f"-> taille pleine {fmt_pct(level.base_size_pct, False)} du capital"
         )
     print(f"Plafond de confiance : {quant.confidence_cap}/100 ({quant.confidence_cap_reason})")
+    print("Limites :")
+    for limit in quant.limits:
+        print(f"  - {limit}")
 
 
 def print_stats() -> None:
@@ -169,9 +172,9 @@ def main(argv: list[str] | None = None) -> int:
         format="%(asctime)s %(levelname)s %(name)s : %(message)s",
     )
 
-    tickers = list(args.tickers)
-    if args.watchlist:
-        tickers += [t for t in get_settings().watchlist if t not in tickers]
+    # Majuscules et dédoublonnage : « aaa » et « AAA » ne font qu'une analyse.
+    requested = list(args.tickers) + (list(get_settings().watchlist) if args.watchlist else [])
+    tickers = list(dict.fromkeys(t.strip().upper() for t in requested if t.strip()))
     if not (tickers or args.evaluate or args.stats or args.html):
         parser.print_help()
         return 2
@@ -195,9 +198,14 @@ def main(argv: list[str] | None = None) -> int:
         results, failures = analyse_tickers(tickers, args)
 
     if args.html:
-        if not results:
-            # Sans analyse dans cet appel : dernière recommandation de chaque actif.
-            results = [r for r in (_reload(row["id"]) for row in database.latest_per_ticker()) if r]
+        # Actifs absents de cet appel (ou en panne aujourd'hui) : on affiche leur
+        # dernière recommandation enregistrée plutôt que de les faire disparaître.
+        shown = {r.ticker for r in results}
+        for row in database.latest_per_ticker():
+            if row["ticker"] not in shown:
+                stored = _reload(row["id"])
+                if stored is not None:
+                    results.append(stored)
         try:
             path = html_report.write_html(results)
             print(f"Page HTML écrite : {path}")

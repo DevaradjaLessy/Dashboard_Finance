@@ -35,7 +35,9 @@ def clean(text: str) -> str:
     """
     text = re.sub(r"\s+", " ", str(text)).strip()
     text = text.replace("|", "/").replace("*", "").replace("`", "'")
-    return re.sub(r"^[#>\-+=\s]+", "", text)
+    # Marqueurs Markdown de début de ligne. Un tiret ou un plus n'est retiré que s'il
+    # est suivi d'une espace : « -12 % en un mois » doit garder son signe.
+    return re.sub(r"^(?:[#>=]+\s*|[-+]\s+)+", "", text)
 
 
 def sanitize(model: BaseModel) -> BaseModel:
@@ -55,37 +57,72 @@ def sanitize(model: BaseModel) -> BaseModel:
 
 # Pourcentages « de langage courant » qui ne sont pas des statistiques de l'actif.
 COMMON_PERCENTAGES = {0.0, 1.0, 5.0, 10.0, 20.0, 50.0, 90.0, 95.0, 100.0}
+# Un nombre suivi de l'un de ces mots est une durée ou un décompte, pas une statistique.
+_UNITS = r"(?:jours?|j|séances?|semaines?|mois|ans?|années?|fois|heures?|h|ATR|horizons?|scénarios?|configurations?|périodes?|dates?|titres?|cas|sur|e|er|ème)\b"
+_NUMBER = re.compile(
+    r"(?<![\w.,/])(\d{1,3}(?:[ \u202f]\d{3})+|\d+)(?:[.,](\d+))?\s?(%|pour cent|points?\b)?", re.IGNORECASE
+)
 
 
-def unverified_percentages(texts: list[str], quant: QuantReport, extra: list[float]) -> list[str]:
-    """Pourcentages cités par les LLM qui n'apparaissent nulle part dans le calcul.
+def _known_numbers(quant: QuantReport, extra: list[float]) -> tuple[set[float], set[float]]:
+    """Nombres issus du calcul, séparés en pourcentages (champs `*_pct`) et autres valeurs."""
+    percentages: set[float] = set(COMMON_PERCENTAGES) | {abs(float(v)) for v in extra}
+    others: set[float] = set()
 
-    Ils ne sont pas forcément faux (ils peuvent venir d'un titre de presse), mais
-    ils ne sont pas vérifiés : le rapport les signale au lecteur.
-    """
-    known: set[float] = set(COMMON_PERCENTAGES) | {abs(v) for v in extra}
-
-    def collect(value) -> None:
-        if isinstance(value, bool):
+    def collect(value, is_pct: bool) -> None:
+        if isinstance(value, bool) or value is None:
             return
         if isinstance(value, (int, float)):
-            known.add(abs(float(value)))
+            (percentages if is_pct else others).add(abs(float(value)))
         elif isinstance(value, list):
             for item in value:
-                collect(item)
+                collect(item, is_pct)
         elif isinstance(value, dict):
-            for item in value.values():
-                collect(item)
+            for key, item in value.items():
+                collect(item, is_pct or key.endswith("_pct") or key in ("change_20d", "skill_pct"))
 
-    collect(quant.llm_view())
+    collect(quant.llm_view(), False)
+    return percentages, others
+
+
+def _matches(token_value: float, decimals: int, known: set[float]) -> bool:
+    """Le nombre cité correspond-il à une valeur calculée, à l'arrondi affiché près ?"""
+    return any(abs(round(k, decimals) - token_value) < 10 ** -(decimals + 3) for k in known)
+
+
+def unverified_numbers(
+    texts: list[str], quant: QuantReport, extra: list[float], sources: list[str] | None = None
+) -> list[str]:
+    """Chiffres cités par les LLM qu'on ne retrouve ni dans le calcul ni dans les sources.
+
+    Garde-fou partiel, à lire comme tel : il attrape les pourcentages et les montants
+    inventés, pas une affirmation fausse écrite sans chiffre. Un nombre signalé n'est
+    pas forcément faux (il peut être une somme ou une différence), il est non vérifié.
+
+    Args:
+        texts: champs rédigés par les LLM.
+        extra: pourcentages légitimes hors rapport quant (confiance, taille…).
+        sources: textes d'origine (titres de presse) où un chiffre cité peut figurer.
+    """
+    percentages, others = _known_numbers(quant, extra)
+    source_text = " ".join(sources or [])
     suspects: list[str] = []
     for text in texts:
-        for token in re.findall(r"(?<![\w.,])\d+(?:[.,]\d+)?(?=\s?%)", text):
-            value = float(token.replace(",", "."))
-            exact = any(abs(value - k) < 0.051 for k in known)
-            rounded = "." not in token and "," not in token and any(round(k) == value for k in known)
-            if not (exact or rounded) and f"{token} %" not in suspects:
-                suspects.append(f"{token} %")
+        for match in _NUMBER.finditer(text):
+            whole, fraction, unit = match.group(1), match.group(2) or "", (match.group(3) or "").lower()
+            after = text[match.end():].lstrip()
+            is_pct = bool(unit)
+            if not is_pct and re.match(_UNITS, after, re.IGNORECASE):
+                continue  # durée ou décompte (« 30 jours », « 25 sur 40 »), pas une statistique
+            value = float(whole.replace(" ", "").replace("\u202f", "") + ("." + fraction if fraction else ""))
+            if not is_pct and not fraction and (value <= 12 or 1900 <= value <= 2100):
+                continue  # petits entiers du langage courant, années
+            label = match.group(0).strip()
+            if label in source_text:
+                continue
+            known = percentages if is_pct else others | percentages
+            if not _matches(value, len(fraction), known) and label not in suspects:
+                suspects.append(label)
     return suspects
 
 
@@ -117,8 +154,12 @@ def fmt_price(value: float | None) -> str:
         return "—"
     if abs(value) >= 1000:
         return f"{value:,.0f}".replace(",", " ")
-    if abs(value) >= 1:
+    if abs(value) >= 10:
         return f"{value:,.2f}".replace(",", " ").replace(".", ",")
+    if abs(value) >= 1:
+        # Quatre décimales sous 10 : un taux de change à 1,0668 et son seuil
+        # d'invalidation à 1,0566 ne doivent pas s'afficher tous deux « 1,07 ».
+        return f"{value:.4f}".replace(".", ",")
     return f"{value:.6g}".replace(".", ",")
 
 
@@ -214,7 +255,9 @@ def _context_table(quant: QuantReport) -> str:
     n_stress = max(c.n_stress for c in quant.context)
     rows.append("")
     rows.append(
-        f"_Stress : les {n_stress} séances des deux dernières années où le S&P 500 a perdu 1 % ou plus._"
+        f"_Stress : les {n_stress} séances des deux dernières années où le S&P 500 a perdu 1 % ou plus. "
+        "Corrélations calculées à date égale : entre places de fuseaux horaires différents "
+        "(Europe et États-Unis), elles sous-estiment le lien réel._"
     )
     return "\n".join(rows)
 
@@ -263,15 +306,17 @@ def render_markdown(
     """Construit le rapport complet en français."""
     # Tout texte venant d'un LLM est neutralisé avant insertion (voir `clean`).
     decision, risk, news = sanitize(decision), sanitize(risk), sanitize(news)
-    suspects = unverified_percentages(
-        _llm_texts(decision, risk),
+    titles = [item.title for item in news.titres]
+    suspects = unverified_numbers(
+        _llm_texts(decision, risk) + (_llm_texts(news.analyse) if news.analyse else []),
         quant,
         [reco.confidence, reco.confidence_llm, reco.confidence_cap, reco.position_size_pct,
          reco.invalidation_distance_pct or 0.0],
+        titles,
     )
     warnings = (
-        ["Pourcentages cités dans le texte d'analyse mais absents du calcul (ils peuvent venir "
-         "des titres de presse ; non vérifiés) : " + " ; ".join(suspects) + "."]
+        ["Chiffres cités dans le texte d'analyse qu'on ne retrouve ni dans le calcul ni dans les "
+         "titres de presse (non vérifiés) : " + " ; ".join(suspects[:15]) + "."]
         if suspects
         else []
     )

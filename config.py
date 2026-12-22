@@ -10,6 +10,7 @@ le modèle le plus capable à la décision finale (agent CIO).
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,11 +43,21 @@ def _env(name: str, default: str = "") -> str:
     return value or default
 
 
-def _env_float(name: str, default: float) -> float:
+def _env_float(name: str, default: float, low: float = 0.0, high: float = float("inf")) -> float:
+    """Nombre lu dans l'environnement. Accepte la virgule décimale (« 1,5 »). Une valeur
+    illisible ou hors des bornes est remplacée par la valeur par défaut, avec un avertissement."""
+    raw = _env(name, str(default))
     try:
-        return float(_env(name, str(default)))
+        value = float(raw.replace(",", "."))
     except ValueError:
+        value = float("nan")
+    if not (low <= value <= high):
+        logging.getLogger(__name__).warning(
+            "%s=%r ignoré (attendu : un nombre entre %s et %s) ; valeur par défaut %s utilisée",
+            name, raw, low, high, default,
+        )
         return default
+    return value
 
 
 def _env_int(name: str, default: int) -> int:
@@ -73,15 +84,15 @@ class Settings:
     # --- Recherche de configurations similaires ---
     n_analogs: int = field(default_factory=lambda: _env_int("N_ANALOGS", 40))
     analog_pool_quantile: float = field(
-        default_factory=lambda: _env_float("ANALOG_POOL_QUANTILE", 0.20)
+        default_factory=lambda: _env_float("ANALOG_POOL_QUANTILE", 0.20, 0.01, 1.0)
     )
     analog_min_gap_days: int = field(default_factory=lambda: _env_int("ANALOG_MIN_GAP_DAYS", 7))
 
     # --- Gestion du risque ---
     # Part du capital que l'on accepte de perdre si l'invalidation est touchée.
-    risk_per_trade_pct: float = field(default_factory=lambda: _env_float("RISK_PER_TRADE_PCT", 1.0))
+    risk_per_trade_pct: float = field(default_factory=lambda: _env_float("RISK_PER_TRADE_PCT", 1.0, 0.01, 100.0))
     # Plafond de taille pour une seule position, en % du capital.
-    max_position_pct: float = field(default_factory=lambda: _env_float("MAX_POSITION_PCT", 20.0))
+    max_position_pct: float = field(default_factory=lambda: _env_float("MAX_POSITION_PCT", 20.0, 0.1, 100.0))
 
     # --- Actualités ---
     news_max_items: int = field(default_factory=lambda: _env_int("NEWS_MAX_ITEMS", 45))
@@ -111,9 +122,9 @@ class Settings:
 
     # --- Simulation ---
     # Coût d'un aller-retour (frais + écart achat/vente + glissement), en % du montant.
-    round_trip_cost_pct: float = field(default_factory=lambda: _env_float("ROUND_TRIP_COST_PCT", 0.2))
+    round_trip_cost_pct: float = field(default_factory=lambda: _env_float("ROUND_TRIP_COST_PCT", 0.2, 0.0, 10.0))
     # Coût annuel de financement d'une position à effet de levier, en %.
-    financing_rate_pct: float = field(default_factory=lambda: _env_float("FINANCING_RATE_PCT", 6.0))
+    financing_rate_pct: float = field(default_factory=lambda: _env_float("FINANCING_RATE_PCT", 6.0, 0.0, 100.0))
 
     # --- LLM ---
     # "auto" : active le repli automatique côté serveur quand le modèle le prend en charge.

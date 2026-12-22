@@ -10,8 +10,10 @@ Rôle : produire TOUS les chiffres du rapport à partir de données historiques 
 
 Convention : les horizons sont en jours CALENDAIRES. Le cours « à J+7 » est la
 clôture de la première séance située à J+7 ou après. La même règle sert à
-l'auto-évaluation (database.py), donc les statistiques et le contrôle a posteriori
-mesurent exactement la même chose.
+l'auto-évaluation (database.py). Deux nuances à connaître : l'auto-évaluation exige en
+plus que l'invalidation n'ait jamais été touchée (voir `win_30d_pct` par niveau), et
+elle remet le cours d'entrée et le seuil à l'échelle des cours retéléchargés, qui
+changent après un dividende ou une division d'actions.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ from pydantic import BaseModel
 
 from agents.market_context import ContextItem, build_context
 from config import Settings, get_settings
-from data_provider import fetch_ohlcv, get_metadata
+from data_provider import drop_unfinished_bar, fetch_ohlcv, get_metadata
 
 HORIZONS = (7, 30)  # jours calendaires
 PATH_DAYS = 30  # longueur des trajectoires utilisées par la simulation
@@ -455,8 +457,12 @@ def build_levels(df: pd.DataFrame, settings: Settings, paths: Paths) -> list[Lev
     price = float(last["Close"])
     atr_value = float(last["atr14"])
     sma200 = float(last["sma200"])
-    if not math.isfinite(atr_value) or atr_value <= 0:
-        raise QuantError("cours figé ou volatilité nulle : niveaux d'invalidation incalculables")
+    frozen = float((df["High"].tail(10) - df["Low"].tail(10)).abs().sum()) == 0.0
+    if not math.isfinite(atr_value) or atr_value <= 0 or frozen or df["Close"].tail(10).nunique() == 1:
+        raise QuantError(
+            "cours figé sur les dernières séances (cotation suspendue ?) : "
+            "niveaux d'invalidation incalculables"
+        )
     min_distance = 0.5 * atr_value  # un niveau collé au cours serait touché par le bruit
     close_paths = np.asarray(paths.close, dtype=float)
     low_paths = np.asarray(paths.low, dtype=float)
@@ -780,6 +786,12 @@ def run(ticker: str, settings: Settings | None = None) -> tuple[QuantReport, pd.
             "encore en cours et son cours n'est alors pas définitif."
         )
     df = drop_unfinished_bar(df, session_end)
+    covered_years = (df.index[-1] - df.index[0]).days / 365.25
+    if covered_years < 0.8 * (settings.history_years + 1):
+        extra_limits.append(
+            f"Historique disponible : {covered_years:.1f} ans seulement (demandé : "
+            f"{settings.history_years + 1}). Les statistiques reposent sur moins de cycles de marché."
+        )
     age = (pd.Timestamp.now(tz="UTC").date() - df.index[-1].date()).days
     if age > MAX_DATA_AGE_DAYS:
         raise QuantError(
@@ -788,27 +800,3 @@ def run(ticker: str, settings: Settings | None = None) -> tuple[QuantReport, pd.
         )
     context = build_context(ticker, df["Close"])
     return analyze(ticker, df, source, settings, context, meta.get("currency", ""), extra_limits)
-
-
-def drop_unfinished_bar(df: pd.DataFrame, session_end: pd.Timestamp | None = None) -> pd.DataFrame:
-    """Écarte la bougie du jour tant que la séance n'est pas terminée.
-
-    Une bougie en cours donnerait un cours d'entrée provisoire, différent de la
-    clôture qui servira ensuite à juger le conseil.
-
-    - Si la fin de séance est connue (fiche Yahoo) : la dernière bougie est écartée
-      quand elle porte la date de cette séance et que l'heure de clôture n'est pas
-      passée. Valable pour les actions comme pour les cryptos (clôture à minuit UTC).
-    - Sinon (paire ccxt) : on écarte la bougie du jour d'un actif coté le week-end.
-    """
-    if len(df) < 2:
-        return df
-    if session_end is not None:
-        now = pd.Timestamp.now(tz=session_end.tz)
-        unfinished = df.index[-1].date() == session_end.date() and now < session_end
-        return df.iloc[:-1] if unfinished else df
-    today = pd.Timestamp.now(tz="UTC").date()
-    trades_on_weekends = bool((df.index[-30:].dayofweek >= 5).any())
-    if trades_on_weekends and df.index[-1].date() >= today:
-        return df.iloc[:-1]
-    return df

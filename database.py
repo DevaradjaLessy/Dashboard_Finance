@@ -29,6 +29,7 @@ from config import get_settings
 log = logging.getLogger(__name__)
 
 HORIZONS = (7, 30)
+MAX_EXIT_GAP_DAYS = 6
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS predictions (
     id                   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -216,6 +217,12 @@ def evaluate_due(
         # Séance d'échéance pas encore terminée : on attend le lendemain pour
         # disposer d'un cours de clôture définitif.
         if after_due.empty or after_due.index[0].date() >= today:
+            continue
+        # Cotation interrompue : si la première séance disponible est trop loin de
+        # l'échéance, elle ne mesure plus l'horizon annoncé. Même tolérance que le
+        # calcul des probabilités (quant_agent.MAX_FORWARD_GAP_DAYS).
+        if (after_due.index[0] - due).days > MAX_EXIT_GAP_DAYS:
+            log.warning("%s : pas de cotation proche de l'échéance du %s", ticker, row["due_date"])
             continue
         exit_date = after_due.index[0]
         exit_price = float(after_due["Close"].iloc[0])
