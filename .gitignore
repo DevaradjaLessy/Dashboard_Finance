@@ -25,3 +25,7 @@ reports/
 
 # Dossiers de travail temporaires des outils (jamais versionnés)
 .claude/
+
+# Portefeuille personnel : positions et transactions ne quittent jamais votre machine
+portfolio.db
+portfolio.db-*

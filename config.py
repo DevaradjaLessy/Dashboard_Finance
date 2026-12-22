@@ -103,6 +103,18 @@ class Settings:
         )
     )
 
+    # --- Portefeuille (données personnelles : fichier local, jamais versionné) ---
+    portfolio_db_path: Path = field(
+        default_factory=lambda: Path(_env("PORTFOLIO_DB_PATH", str(BASE_DIR / "portfolio.db")))
+    )
+    # Devise dans laquelle le portefeuille est valorisé.
+    base_currency: str = field(default_factory=lambda: _env("BASE_CURRENCY", "EUR").upper())
+    # Indice de référence : « et si j'avais simplement acheté cet ETF à la place ? »
+    benchmark: str = field(default_factory=lambda: _env("BENCHMARK", "IWDA.AS").upper())
+    # Seuils d'alerte de concentration.
+    max_currency_pct: float = field(default_factory=lambda: _env_float("MAX_CURRENCY_PCT", 60.0, 1.0, 100.0))
+    high_correlation: float = field(default_factory=lambda: _env_float("HIGH_CORRELATION", 0.85, 0.1, 1.0))
+
     # --- Telegram ---
     telegram_bot_token: str = field(default_factory=lambda: _env("TELEGRAM_BOT_TOKEN"))
     telegram_chat_id: str = field(default_factory=lambda: _env("TELEGRAM_CHAT_ID"))

@@ -195,3 +195,69 @@ def realized_figure(df: pd.DataFrame, row: dict, theme: str = "light") -> go.Fig
     return _layout(
         fig, theme, f"{row['ticker']} depuis le conseil du {row['entry_date']} ({row['verdict']})", 340, "Cours"
     )
+
+
+def allocation_figure(slices: list, title: str, theme: str = "light") -> go.Figure:
+    """Répartition du portefeuille : une barre par catégorie, de la plus lourde à la plus légère."""
+    p = PALETTES[theme]
+    ordered = sorted(slices, key=lambda piece: piece.weight_pct)
+    fig = go.Figure()
+    fig.add_bar(
+        x=[piece.weight_pct for piece in ordered],
+        y=[piece.label for piece in ordered],
+        orientation="h",
+        marker={"color": p["s1"], "line": {"width": 0}},
+        text=[f"{piece.weight_pct:.1f} %".replace(".", ",") for piece in ordered],
+        textposition="outside",
+        textfont={"color": p["text"]},
+        hovertemplate="%{y} : %{x:.1f} %<extra></extra>",
+    )
+    fig.update_xaxes(range=[0, max([piece.weight_pct for piece in ordered] + [1]) * 1.2], showticklabels=False)
+    fig.update_layout(showlegend=False, hovermode="closest")
+    fig = _layout(fig, theme, title, 110 + 34 * len(ordered))
+    fig.update_yaxes(gridcolor="rgba(0,0,0,0)", tickfont={"color": p["text"]})
+    return fig
+
+
+def history_figure(history: pd.DataFrame, equivalent: pd.Series | None, currency: str, theme: str = "light") -> go.Figure:
+    """Valeur du portefeuille face à l'étalon « tout dans l'indice de référence »."""
+    p = PALETTES[theme]
+    fig = go.Figure()
+    fig.add_scatter(
+        x=history.index, y=history["value"], name="Portefeuille", line={"color": p["s1"], "width": 2},
+        hovertemplate="Portefeuille : %{y:,.0f} " + currency + "<extra></extra>",
+    )
+    if equivalent is not None and len(equivalent):
+        fig.add_scatter(
+            x=equivalent.index, y=equivalent, name="Mêmes versements dans l'indice de référence",
+            line={"color": p["s2"], "width": 2},
+            hovertemplate="Indice de référence : %{y:,.0f} " + currency + "<extra></extra>",
+        )
+    fig.add_scatter(
+        x=history.index, y=history["flow"].cumsum(), name="Versements nets cumulés",
+        line={"color": p["muted"], "width": 2, "dash": "dot"},
+        hovertemplate="Versements nets : %{y:,.0f} " + currency + "<extra></extra>",
+    )
+    _date_axis(fig)
+    return _layout(fig, theme, "Valeur du portefeuille", 400, currency)
+
+
+def correlation_figure(matrix: dict, theme: str = "light") -> go.Figure:
+    """Corrélations entre positions : bleu = évoluent ensemble, orange = en sens contraire, gris = sans lien."""
+    p = PALETTES[theme]
+    labels = list(matrix)
+    values = [[matrix[a][b] for b in labels] for a in labels]
+    fig = go.Figure(
+        go.Heatmap(
+            z=values, x=labels, y=labels, zmin=-1, zmax=1,
+            colorscale=[[0.0, p["s2"]], [0.5, p["grid"]], [1.0, p["s1"]]],
+            text=[[f"{v:.2f}".replace(".", ",") for v in row] for row in values],
+            texttemplate="%{text}", textfont={"color": p["text"]},
+            hovertemplate="%{y} / %{x} : %{z:.2f}<extra></extra>",
+            xgap=2, ygap=2, colorbar={"title": "Corrélation", "thickness": 12},
+        )
+    )
+    fig.update_layout(hovermode="closest")
+    fig = _layout(fig, theme, "Corrélation des rendements quotidiens (3 ans)", 140 + 44 * len(labels))
+    fig.update_yaxes(autorange="reversed", gridcolor="rgba(0,0,0,0)")
+    return fig

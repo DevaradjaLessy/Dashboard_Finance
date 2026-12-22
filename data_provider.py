@@ -85,8 +85,12 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
     return out.astype(float)
 
 
-def _fetch_yfinance(ticker: str, start: datetime) -> pd.DataFrame:
-    """Historique quotidien via Yahoo Finance, cours ajustés (dividendes et divisions)."""
+def _fetch_yfinance(ticker: str, start: datetime, adjusted: bool = True) -> pd.DataFrame:
+    """Historique quotidien via Yahoo Finance.
+
+    `adjusted=True` : cours ajustés des dividendes et des divisions (pour mesurer un
+    rendement). `adjusted=False` : cours réellement cotés (pour valoriser une position).
+    """
     import yfinance as yf
 
     last_error: Exception | None = None
@@ -94,7 +98,7 @@ def _fetch_yfinance(ticker: str, start: datetime) -> pd.DataFrame:
         try:
             ticker_object = yf.Ticker(ticker)
             df = ticker_object.history(
-                start=start.strftime("%Y-%m-%d"), interval="1d", auto_adjust=True
+                start=start.strftime("%Y-%m-%d"), interval="1d", auto_adjust=adjusted
             )
             cleaned = _clean(df)
             _remember_metadata(ticker, ticker_object)
@@ -138,15 +142,24 @@ def _fetch_ccxt(symbol: str, start: datetime) -> pd.DataFrame:
     return _clean(df)
 
 
+# Cache en mémoire : un même historique n'est pas retéléchargé pendant 15 minutes.
+_CACHE: dict[tuple, tuple[float, pd.DataFrame, str]] = {}
+CACHE_SECONDS = 900
+
+
 def fetch_ohlcv(
-    ticker: str, years: int | None = None, start: datetime | None = None
+    ticker: str,
+    years: int | None = None,
+    start: datetime | None = None,
+    adjusted: bool = True,
 ) -> tuple[pd.DataFrame, str]:
-    """Télécharge l'historique quotidien d'un actif.
+    """Télécharge l'historique quotidien d'un actif (avec cache de 15 minutes).
 
     Args:
         ticker: symbole Yahoo (SPY, BTC-USD, GC=F) ou paire ccxt (BTC/USDT).
         years: profondeur d'historique en années (ignoré si `start` est fourni).
         start: date de début explicite.
+        adjusted: cours ajustés des dividendes (True) ou réellement cotés (False).
 
     Returns:
         (données, nom de la source utilisée).
@@ -156,11 +169,21 @@ def fetch_ohlcv(
         years = years or get_settings().history_years
         start = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=int(365.25 * years))
 
+    key = (ticker.upper(), start.strftime("%Y-%m-%d"), adjusted)
+    cached = _CACHE.get(key)
+    if cached and time.time() - cached[0] < CACHE_SECONDS:
+        return cached[1].copy(), cached[2]
+    df, source = _download(ticker, start, adjusted)
+    _CACHE[key] = (time.time(), df, source)
+    return df.copy(), source
+
+
+def _download(ticker: str, start: datetime, adjusted: bool) -> tuple[pd.DataFrame, str]:
     if is_ccxt_symbol(ticker):
         return _fetch_ccxt(ticker, start), f"ccxt:{get_settings().ccxt_exchange}"
 
     try:
-        return _fetch_yfinance(ticker, start), "yfinance"
+        return _fetch_yfinance(ticker, start, adjusted), "yfinance"
     except DataError as yahoo_error:
         # Secours réservé aux cryptos cotées en dollar : BTC-USD -> BTC/USD.
         if ticker.upper().endswith("-USD"):
@@ -200,8 +223,11 @@ def drop_unfinished_bar(
 
 
 def fetch_closed_ohlcv(
-    ticker: str, years: int | None = None, start: datetime | None = None
+    ticker: str,
+    years: int | None = None,
+    start: datetime | None = None,
+    adjusted: bool = True,
 ) -> tuple[pd.DataFrame, str]:
     """Comme `fetch_ohlcv`, mais sans la bougie d'une séance encore en cours."""
-    df, source = fetch_ohlcv(ticker, years=years, start=start)
+    df, source = fetch_ohlcv(ticker, years=years, start=start, adjusted=adjusted)
     return drop_unfinished_bar(df, get_metadata(ticker).get("session_end")), source
