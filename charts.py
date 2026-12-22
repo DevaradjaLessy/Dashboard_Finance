@@ -19,10 +19,12 @@ from simulation import SimulationResult
 PALETTES = {
     "light": {
         "s1": "#257de0", "s2": "#f47230", "s3": "#00b894",
+        "series": ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"],
         "text": "#191919", "muted": "#666666", "grid": "#e6e6e6", "band": "37,125,224",
     },
     "dark": {
         "s1": "#338ced", "s2": "#e76624", "s3": "#00a888",
+        "series": ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"],
         "text": "#efefef", "muted": "#9c9c9c", "grid": "#333333", "band": "51,140,237",
     },
 }
@@ -43,6 +45,8 @@ def _layout(fig: go.Figure, theme: str, title: str, height: int, y_title: str = 
     )
     fig.update_xaxes(showgrid=False, linecolor=p["grid"])
     fig.update_yaxes(title_text=y_title, gridcolor=p["grid"], zeroline=False)
+    # Lignes seules : avec peu de points, Plotly ajouterait des marqueurs parasites.
+    fig.update_traces(mode="lines", selector={"type": "scatter"})
     return fig
 
 
@@ -261,3 +265,56 @@ def correlation_figure(matrix: dict, theme: str = "light") -> go.Figure:
     fig = _layout(fig, theme, "Corrélation des rendements quotidiens (3 ans)", 140 + 44 * len(labels))
     fig.update_yaxes(autorange="reversed", gridcolor="rgba(0,0,0,0)")
     return fig
+
+
+MAX_SERIES = 8  # au-delà, les couleurs ne seraient plus distinguables
+
+
+def lines_figure(frame: pd.DataFrame, title: str, y_title: str = "", theme: str = "light") -> go.Figure:
+    """Plusieurs séries sur un même axe (couleurs attribuées dans un ordre fixe)."""
+    p = PALETTES[theme]
+    fig = go.Figure()
+    for position, column in enumerate(list(frame.columns)[:MAX_SERIES]):
+        fig.add_scatter(x=frame.index, y=frame[column], name=str(column),
+                        line={"color": p["series"][position], "width": 2})
+    _date_axis(fig)
+    return _layout(fig, theme, title, 420, y_title)
+
+
+def projection_figure(scenarios: dict, contributed: list[float], currency: str = "", theme: str = "light") -> go.Figure:
+    """Projection du capital selon plusieurs hypothèses de rendement."""
+    p = PALETTES[theme]
+    fig = go.Figure()
+    years = list(range(1, len(contributed) + 1))
+    for position, (label, values) in enumerate(scenarios.items()):
+        fig.add_scatter(x=years, y=values, name=label, line={"color": p["series"][position], "width": 2},
+                        hovertemplate=label + " : %{y:,.0f} " + currency + "<extra></extra>")
+    fig.add_scatter(x=years, y=contributed, name="Versements cumulés",
+                    line={"color": p["muted"], "width": 2, "dash": "dot"},
+                    hovertemplate="Versements : %{y:,.0f} " + currency + "<extra></extra>")
+    fig.update_xaxes(title_text="Années")
+    return _layout(fig, theme, "Capital selon l'hypothèse de rendement (hypothèses, pas prévisions)", 420, currency)
+
+
+def fan_figure(result, currency: str = "", theme: str = "light") -> go.Figure:
+    """Éventail Monte-Carlo : une seule teinte, plus dense au centre."""
+    p = PALETTES[theme]
+    fig = go.Figure()
+    x = result.years
+    fig.add_scatter(x=x, y=result.p90, line={"width": 0}, hoverinfo="skip", showlegend=False)
+    fig.add_scatter(x=x, y=result.p10, fill="tonexty", fillcolor=f"rgba({p['band']},0.15)", line={"width": 0},
+                    name="8 trajectoires sur 10", hovertemplate="10e centile : %{y:,.0f} " + currency + "<extra></extra>")
+    fig.add_scatter(x=x, y=result.p75, line={"width": 0}, hoverinfo="skip", showlegend=False)
+    fig.add_scatter(x=x, y=result.p25, fill="tonexty", fillcolor=f"rgba({p['band']},0.30)", line={"width": 0},
+                    name="1 trajectoire sur 2", hovertemplate="25e centile : %{y:,.0f} " + currency + "<extra></extra>")
+    fig.add_scatter(x=x, y=result.p50, name="Médiane", line={"color": p["s1"], "width": 2},
+                    hovertemplate="Médiane : %{y:,.0f} " + currency + "<extra></extra>")
+    fig.add_scatter(x=x, y=result.contributed, name="Versements cumulés",
+                    line={"color": p["muted"], "width": 2, "dash": "dot"},
+                    hovertemplate="Versements : %{y:,.0f} " + currency + "<extra></extra>")
+    fig.update_xaxes(title_text="Années")
+    return _layout(
+        fig, theme,
+        f"{result.n_paths} trajectoires tirées de {result.n_months_history} mois d'historique — un éventail, pas une prévision",
+        420, currency,
+    )
