@@ -1,0 +1,142 @@
+"""Téléchargement des données de marché (OHLCV quotidien).
+
+Deux sources :
+- yfinance pour les actions, ETF, matières premières et cryptos au format Yahoo
+  (SPY, AIR.PA, GC=F, BTC-USD) ;
+- ccxt pour les paires au format place de marché (BTC/USDT), et en secours pour
+  les cryptos « XXX-USD » si Yahoo ne répond pas.
+
+Toutes les fonctions renvoient le même format : un DataFrame indexé par date
+(sans fuseau, une ligne par séance), colonnes Open, High, Low, Close, Volume.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from datetime import datetime, timedelta, timezone
+
+import pandas as pd
+
+from config import get_settings
+
+log = logging.getLogger(__name__)
+
+COLUMNS = ["Open", "High", "Low", "Close", "Volume"]
+
+
+class DataError(RuntimeError):
+    """Données de marché indisponibles ou inexploitables."""
+
+
+def is_ccxt_symbol(ticker: str) -> bool:
+    """Une paire ccxt contient un « / » (ex. BTC/USDT)."""
+    return "/" in ticker
+
+
+def _clean(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalise un tableau OHLCV : colonnes, index par jour, tri, lignes vides."""
+    if df is None or df.empty:
+        raise DataError("aucune donnée reçue")
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    missing = [c for c in COLUMNS if c not in df.columns]
+    if missing:
+        raise DataError(f"colonnes manquantes : {missing}")
+    out = df[COLUMNS].copy()
+    idx = pd.to_datetime(out.index)
+    if idx.tz is not None:
+        idx = idx.tz_localize(None)
+    out.index = idx.normalize()
+    out.index.name = "Date"
+    out = out[~out.index.duplicated(keep="last")].sort_index()
+    out = out.dropna(subset=["Open", "High", "Low", "Close"])
+    out = out[out["Close"] > 0]
+    if out.empty:
+        raise DataError("données vides après nettoyage")
+    return out.astype(float)
+
+
+def _fetch_yfinance(ticker: str, start: datetime) -> pd.DataFrame:
+    """Historique quotidien via Yahoo Finance, cours ajustés (dividendes et divisions)."""
+    import yfinance as yf
+
+    last_error: Exception | None = None
+    for attempt in range(3):
+        try:
+            df = yf.Ticker(ticker).history(
+                start=start.strftime("%Y-%m-%d"), interval="1d", auto_adjust=True
+            )
+            return _clean(df)
+        except Exception as exc:  # yfinance lève des types variés selon la panne
+            last_error = exc
+            time.sleep(2 * (attempt + 1))
+    raise DataError(f"Yahoo Finance n'a pas fourni {ticker} : {last_error}")
+
+
+def _fetch_ccxt(symbol: str, start: datetime) -> pd.DataFrame:
+    """Historique quotidien via une place de marché crypto (API publique, sans clé)."""
+    import ccxt
+
+    exchange_id = get_settings().ccxt_exchange
+    if not hasattr(ccxt, exchange_id):
+        raise DataError(f"place de marché ccxt inconnue : {exchange_id}")
+    exchange = getattr(ccxt, exchange_id)({"enableRateLimit": True})
+
+    since = int(start.replace(tzinfo=timezone.utc).timestamp() * 1000)
+    rows: list[list[float]] = []
+    try:
+        for _ in range(40):  # garde-fou : jamais de boucle infinie
+            batch = exchange.fetch_ohlcv(symbol, timeframe="1d", since=since, limit=720)
+            if not batch:
+                break
+            rows.extend(batch)
+            next_since = batch[-1][0] + 86_400_000
+            if next_since <= since or len(batch) < 2:
+                break
+            since = next_since
+            if since > time.time() * 1000:
+                break
+    except Exception as exc:
+        raise DataError(f"{exchange_id} n'a pas fourni {symbol} : {exc}") from exc
+
+    if not rows:
+        raise DataError(f"{exchange_id} : aucune donnée pour {symbol}")
+    df = pd.DataFrame(rows, columns=["ts", *COLUMNS])
+    df.index = pd.to_datetime(df["ts"], unit="ms")
+    return _clean(df)
+
+
+def fetch_ohlcv(
+    ticker: str, years: int | None = None, start: datetime | None = None
+) -> tuple[pd.DataFrame, str]:
+    """Télécharge l'historique quotidien d'un actif.
+
+    Args:
+        ticker: symbole Yahoo (SPY, BTC-USD, GC=F) ou paire ccxt (BTC/USDT).
+        years: profondeur d'historique en années (ignoré si `start` est fourni).
+        start: date de début explicite.
+
+    Returns:
+        (données, nom de la source utilisée).
+    """
+    ticker = ticker.strip()
+    if start is None:
+        years = years or get_settings().history_years
+        start = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=int(365.25 * years))
+
+    if is_ccxt_symbol(ticker):
+        return _fetch_ccxt(ticker, start), f"ccxt:{get_settings().ccxt_exchange}"
+
+    try:
+        return _fetch_yfinance(ticker, start), "yfinance"
+    except DataError as yahoo_error:
+        # Secours réservé aux cryptos cotées en dollar : BTC-USD -> BTC/USD.
+        if ticker.upper().endswith("-USD"):
+            pair = ticker.upper().replace("-USD", "/USD")
+            log.warning("Yahoo indisponible pour %s, essai via ccxt (%s)", ticker, pair)
+            try:
+                return _fetch_ccxt(pair, start), f"ccxt:{get_settings().ccxt_exchange}"
+            except DataError as ccxt_error:
+                raise DataError(f"{yahoo_error} ; secours : {ccxt_error}") from ccxt_error
+        raise

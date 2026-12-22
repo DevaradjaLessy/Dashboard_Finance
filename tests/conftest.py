@@ -1,0 +1,104 @@
+"""Outils communs aux tests : cours synthétiques et réponses LLM simulées.
+
+Aucun test n'utilise le réseau ni une vraie clé API.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from agents.cio_agent import CIODecision  # noqa: E402
+from agents.news_agent import NewsAnalysis, NewsItem  # noqa: E402
+from agents.risk_agent import RiskAnalysis  # noqa: E402
+
+
+def make_ohlcv(n: int = 1500, seed: int = 7, start: str = "2021-01-04", drift: float = 0.0003) -> pd.DataFrame:
+    """Marche aléatoire reproductible sur jours ouvrés (ressemble à une action)."""
+    rng = np.random.default_rng(seed)
+    returns = rng.normal(drift, 0.012, n)
+    close = 100 * np.exp(np.cumsum(returns))
+    spread = np.abs(rng.normal(0, 0.006, n)) + 0.002
+    index = pd.bdate_range(start, periods=n)
+    return pd.DataFrame(
+        {
+            "Open": close * (1 + rng.normal(0, 0.003, n)),
+            "High": close * (1 + spread),
+            "Low": close * (1 - spread),
+            "Close": close,
+            "Volume": rng.integers(1_000_000, 5_000_000, n).astype(float),
+        },
+        index=index,
+    )
+
+
+@pytest.fixture
+def ohlcv() -> pd.DataFrame:
+    return make_ohlcv()
+
+
+def fake_news_analysis() -> NewsAnalysis:
+    return NewsAnalysis(
+        sentiment="neutre",
+        score_sentiment=5,
+        resume="Titres partagés.",
+        lecture_macro="Non couvert par les sources.",
+        catalyseurs=[],
+        risques_macro=["Décision de banque centrale"],
+        couverture="moyenne",
+        limites="Titres seuls.",
+    )
+
+
+def fake_risk_analysis() -> RiskAnalysis:
+    return RiskAnalysis(
+        failles_these_haussiere=["Avantage non démontré"],
+        fragilite_statistiques=["Échantillon réduit"],
+        scenarios_baisse=[],
+        risques_de_queue=["Choc de liquidité"],
+        biais_cognitifs=["Biais de confirmation"],
+        couts_et_execution="Frais et glissement réduisent l'avantage.",
+        niveau_risque="modéré",
+        argument_le_plus_fort="La probabilité ne se distingue pas du taux de base.",
+    )
+
+
+def fake_decision(**overrides) -> CIODecision:
+    base = dict(
+        resume_statistiques="Statistiques proches du taux de base.",
+        lecture_marche="Contexte mitigé.",
+        mecanique_marche="Volatilité dans la norme.",
+        these_haussiere=["Tendance de fond"],
+        these_baissiere=["Avantage statistique faible"],
+        scenario_haussier="Poursuite de la hausse.",
+        scenario_neutre="Consolidation.",
+        scenario_baissier="Retour sous les moyennes.",
+        verdict="INVESTIR",
+        confiance=90,
+        justification_incertitude="Échantillon limité.",
+        niveau_invalidation="achat_atr_2x",
+        facteur_taille="demi",
+        justification_taille="Confiance moyenne.",
+        conditions_de_revision="Cassure du support.",
+        limites=["Analyse technique seule"],
+    )
+    base.update(overrides)
+    return CIODecision(**base)
+
+
+def fake_news_items() -> list[NewsItem]:
+    return [
+        NewsItem(
+            title="Les marchés hésitent avant la banque centrale",
+            source="Test",
+            published="2026-12-20 09:00",
+            category="macro",
+            link="https://example.com/a",
+        )
+    ]

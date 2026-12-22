@@ -1,0 +1,191 @@
+"""Agent 4 — CIO, directeur d'investissement (LLM).
+
+Il synthétise les trois rapports précédents et tranche : INVESTIR, VENDRE ou ATTENDRE.
+
+Garde-fous appliqués par Python après sa réponse (`finalize`) :
+- la confiance ne peut pas dépasser le plafond statistique calculé par le quant ;
+- le prix d'invalidation n'est jamais saisi par le LLM : il choisit un niveau dans
+  une liste fermée, et le prix vient du calcul ;
+- la taille de position vient de la règle du risque fixe ; le LLM ne peut que la réduire.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Literal
+
+from pydantic import BaseModel
+
+from agents.llm_client import call_structured
+from agents.news_agent import NewsReport
+from agents.quant_agent import QuantReport
+from agents.risk_agent import RiskAnalysis
+from config import Settings, get_settings
+
+Verdict = Literal["INVESTIR", "VENDRE", "ATTENDRE"]
+SIZE_FACTORS = {"nulle": 0.0, "quart": 0.25, "demi": 0.5, "pleine": 1.0}
+DEFAULT_LEVEL = {"INVESTIR": "achat_atr_2x", "VENDRE": "vente_atr_2x"}
+
+
+class CIODecision(BaseModel):
+    """Réponse attendue du LLM."""
+
+    resume_statistiques: str
+    lecture_marche: str  # contexte macro et inter-marchés
+    mecanique_marche: str  # volatilité, volume, saisonnalité, catalyseurs
+    these_haussiere: list[str]
+    these_baissiere: list[str]
+    scenario_haussier: str
+    scenario_neutre: str
+    scenario_baissier: str
+    verdict: Verdict
+    confiance: int  # 0 à 100
+    justification_incertitude: str
+    niveau_invalidation: Literal[
+        "achat_atr_2x",
+        "achat_plus_bas_20j",
+        "achat_sma200",
+        "vente_atr_2x",
+        "vente_plus_haut_20j",
+        "vente_sma200",
+        "aucun",
+    ]
+    facteur_taille: Literal["nulle", "quart", "demi", "pleine"]
+    justification_taille: str
+    conditions_de_revision: str  # ce qui ferait changer le verdict
+    limites: list[str]
+
+
+class Recommendation(BaseModel):
+    """Décision finale, après application des garde-fous."""
+
+    verdict: Verdict
+    confidence: int
+    confidence_llm: int
+    confidence_cap: int
+    invalidation_key: str | None
+    invalidation_label: str | None
+    invalidation_price: float | None
+    invalidation_distance_pct: float | None
+    size_factor: str
+    position_size_pct: float
+    size_meaning: str
+    band_low: float  # bornes de la bande neutre à 30 jours (utiles pour ATTENDRE)
+    band_high: float
+    notes: list[str]
+
+
+SYSTEM_PROMPT = """Tu es le directeur d'investissement (CIO) d'un outil personnel d'aide à la décision \
+financière. Un particulier lira ton rapport avant de décider seul s'il achète, vend ou attend, avec son \
+propre argent. Aucun ordre n'est passé automatiquement. Ta valeur tient à ta lucidité, pas à ton audace : \
+un « ATTENDRE » honnête vaut mieux qu'un « INVESTIR » mal fondé.
+
+Tu reçois trois rapports :
+1. le rapport quantitatif, calculé en Python sur l'historique réel : ce sont les seuls chiffres fiables ;
+2. l'analyse des actualités, tirée de simples titres de presse ;
+3. le réquisitoire de l'avocat du diable, volontairement partial contre l'achat : pèse ses arguments, \
+ne les suis pas aveuglément.
+
+Règles :
+- Ne cite que des chiffres présents dans les rapports, sans les arrondir autrement ni les recalculer. \
+N'invente aucun prix, aucune probabilité, aucune date.
+- Lis d'abord l'intervalle de confiance et la comparaison au taux de base (`base_rate_up_pct`, `p_value`) : \
+une probabilité de hausse proche du taux de base n'est pas un avantage.
+- `verdict` : INVESTIR si le dossier haussier résiste aux objections ; VENDRE si le dossier baissier \
+l'emporte nettement ; ATTENDRE si l'avantage n'est pas démontré ou si les signaux se contredisent.
+- `confiance` (0 à 100) mesure la solidité de ton verdict. Elle sera de toute façon plafonnée à \
+`confidence_cap` : explique l'incertitude dans `justification_incertitude`.
+- `niveau_invalidation` : choisis une clé dans la liste `levels` du rapport quantitatif, du côté \
+« achat » pour INVESTIR, « vente » pour VENDRE, et « aucun » pour ATTENDRE. Ne donne jamais de prix \
+toi-même.
+- `facteur_taille` réduit la taille calculée par la règle du risque fixe : « pleine » seulement si la \
+confiance est élevée et le risque faible ; « nulle » pour ATTENDRE.
+- Les trois scénarios (haussier, neutre, baissier) décrivent ce qui se passerait et ce qui les \
+déclencherait. Leurs probabilités sont calculées à part : ne les chiffre pas.
+- `lecture_marche` couvre le contexte macro et les corrélations inter-marchés (tableau `context`) ; \
+`mecanique_marche` couvre volatilité, volume relatif, saisonnalité et catalyseurs.
+- Dans `limites`, dis ce que l'analyse ne voit pas.
+
+Écris en français, de façon directe et concise, pour un lecteur intelligent qui n'est pas un professionnel."""
+
+
+def decide(
+    quant: QuantReport,
+    news: NewsReport,
+    risk: RiskAnalysis,
+    settings: Settings | None = None,
+) -> CIODecision:
+    """Demande son arbitrage au CIO."""
+    settings = settings or get_settings()
+    news_payload = (
+        news.analyse.model_dump()
+        if news.analyse
+        else {"note": "Aucune actualité exploitable n'a pu être récupérée."}
+    )
+    user = (
+        f"Actif : {quant.ticker} ({news.asset_name}, {news.asset_class}).\n\n"
+        "<rapport_quantitatif>\n"
+        + json.dumps(quant.llm_view(), ensure_ascii=False, indent=1)
+        + "\n</rapport_quantitatif>\n\n<analyse_actualites>\n"
+        + json.dumps(news_payload, ensure_ascii=False, indent=1)
+        + "\n</analyse_actualites>\n\n<avocat_du_diable>\n"
+        + json.dumps(risk.model_dump(), ensure_ascii=False, indent=1)
+        + "\n</avocat_du_diable>"
+    )
+    return call_structured("cio", SYSTEM_PROMPT, user, CIODecision, settings)
+
+
+def finalize(decision: CIODecision, quant: QuantReport) -> Recommendation:
+    """Applique les garde-fous et calcule les chiffres de la décision finale."""
+    notes: list[str] = []
+    verdict = decision.verdict
+    price = quant.last_close
+    band = quant.horizon(30).neutral_band_pct
+
+    # 1. Confiance : jamais au-dessus du plafond statistique.
+    confidence_llm = max(0, min(100, decision.confiance))
+    confidence = min(confidence_llm, quant.confidence_cap)
+    if confidence < confidence_llm:
+        notes.append(
+            f"Confiance ramenée de {confidence_llm} à {confidence} : {quant.confidence_cap_reason}."
+        )
+
+    # 2. Invalidation : un niveau calculé, cohérent avec le sens du verdict.
+    level = None
+    if verdict != "ATTENDRE":
+        side = "achat" if verdict == "INVESTIR" else "vente"
+        level = quant.level(decision.niveau_invalidation)
+        if level is None or level.side != side:
+            level = quant.level(DEFAULT_LEVEL[verdict])
+            notes.append(
+                "Le niveau d'invalidation choisi n'était pas disponible de ce côté du cours : "
+                "le niveau « 2 ATR » a été retenu à la place."
+            )
+
+    # 3. Taille : règle du risque fixe, éventuellement réduite par le CIO.
+    factor = decision.facteur_taille
+    if verdict == "ATTENDRE" or level is None:
+        factor, size, meaning = "nulle", 0.0, "aucune position nouvelle"
+    elif verdict == "INVESTIR":
+        size = round(level.base_size_pct * SIZE_FACTORS[factor], 1)
+        meaning = "part du capital à engager"
+    else:
+        size = round(100 * SIZE_FACTORS[factor], 1)
+        meaning = "part de la position existante à alléger"
+
+    return Recommendation(
+        verdict=verdict,
+        confidence=confidence,
+        confidence_llm=confidence_llm,
+        confidence_cap=quant.confidence_cap,
+        invalidation_key=level.key if level else None,
+        invalidation_label=level.label if level else None,
+        invalidation_price=level.price if level else None,
+        invalidation_distance_pct=level.distance_pct if level else None,
+        size_factor=factor,
+        position_size_pct=size,
+        size_meaning=meaning,
+        band_low=round(price * (1 - band / 100), 6),
+        band_high=round(price * (1 + band / 100), 6),
+        notes=notes,
+    )

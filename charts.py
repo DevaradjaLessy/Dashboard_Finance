@@ -1,0 +1,197 @@
+"""Graphiques Plotly partagés par le tableau de bord Streamlit et la page HTML.
+
+Conventions :
+- un seul axe vertical par graphique (prix, RSI et MACD ont chacun le leur) ;
+- couleurs fixes par série, choisies pour rester distinguables par les daltoniens ;
+- le survol affiche les valeurs exactes.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+import plotly.graph_objects as go
+
+from agents.cio_agent import Recommendation
+from agents.quant_agent import QuantReport
+from simulation import SimulationResult
+
+# Palette par thème : séries 1 à 3, puis encres et traits secondaires.
+PALETTES = {
+    "light": {
+        "s1": "#257de0", "s2": "#f47230", "s3": "#00b894",
+        "text": "#191919", "muted": "#666666", "grid": "#e6e6e6", "band": "37,125,224",
+    },
+    "dark": {
+        "s1": "#338ced", "s2": "#e76624", "s3": "#00a888",
+        "text": "#efefef", "muted": "#9c9c9c", "grid": "#333333", "band": "51,140,237",
+    },
+}
+
+
+def _layout(fig: go.Figure, theme: str, title: str, height: int, y_title: str = "") -> go.Figure:
+    p = PALETTES[theme]
+    fig.update_layout(
+        title={"text": title, "font": {"size": 15, "color": p["text"]}, "x": 0, "xanchor": "left"},
+        height=height,
+        margin={"l": 10, "r": 10, "t": 70, "b": 10},
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font={"color": p["muted"], "size": 12},
+        hovermode="x unified",
+        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0, "font": {"color": p["text"]}},
+        bargap=0.08,
+    )
+    fig.update_xaxes(showgrid=False, linecolor=p["grid"])
+    fig.update_yaxes(title_text=y_title, gridcolor=p["grid"], zeroline=False)
+    return fig
+
+
+def _last_year(data: pd.DataFrame) -> pd.DataFrame:
+    """Douze derniers mois, que l'actif cote 5 jours (actions) ou 7 jours (cryptos) par semaine."""
+    return data.loc[data.index >= data.index[-1] - pd.Timedelta(days=365)]
+
+
+def _date_axis(fig: go.Figure) -> None:
+    """Dates au format français sur l'axe et au survol."""
+    fig.update_xaxes(tickformat="%m/%Y", hoverformat="%d/%m/%Y")
+
+
+def price_figure(
+    data: pd.DataFrame, ticker: str, reco: Recommendation | None = None, theme: str = "light"
+) -> go.Figure:
+    """Cours de clôture et moyennes mobiles sur un an, avec le seuil d'invalidation."""
+    p = PALETTES[theme]
+    view = _last_year(data)
+    fig = go.Figure()
+    fig.add_scatter(x=view.index, y=view["Close"], name="Clôture", line={"color": p["s1"], "width": 2})
+    fig.add_scatter(x=view.index, y=view["sma50"], name="Moyenne 50 j", line={"color": p["s2"], "width": 2})
+    fig.add_scatter(x=view.index, y=view["sma200"], name="Moyenne 200 j", line={"color": p["s3"], "width": 2})
+    if reco is not None and reco.invalidation_price is not None:
+        fig.add_hline(
+            y=reco.invalidation_price,
+            line={"color": p["muted"], "width": 1, "dash": "dash"},
+            annotation_text="Invalidation",
+            annotation_position="bottom left",
+            annotation_font_color=p["text"],
+        )
+    _date_axis(fig)
+    return _layout(fig, theme, f"{ticker} — cours et moyennes mobiles (1 an)", 420, "Cours")
+
+
+def rsi_figure(data: pd.DataFrame, theme: str = "light") -> go.Figure:
+    p = PALETTES[theme]
+    view = _last_year(data)
+    fig = go.Figure()
+    fig.add_scatter(x=view.index, y=view["rsi14"], name="RSI 14", line={"color": p["s1"], "width": 2})
+    for level, label in ((70, "Surachat (70)"), (30, "Survente (30)")):
+        fig.add_hline(
+            y=level,
+            line={"color": p["muted"], "width": 1, "dash": "dot"},
+            annotation_text=label,
+            annotation_position="top left",
+            annotation_font_color=p["muted"],
+        )
+    fig.update_yaxes(range=[0, 100])
+    fig.update_layout(showlegend=False)
+    _date_axis(fig)
+    return _layout(fig, theme, "RSI 14 séances", 260)
+
+
+def macd_figure(data: pd.DataFrame, theme: str = "light") -> go.Figure:
+    """Histogramme MACD : la couleur indique le signe (positif ou négatif)."""
+    p = PALETTES[theme]
+    view = _last_year(data)
+    colors = [p["s1"] if value >= 0 else p["s2"] for value in view["macd_hist"]]
+    fig = go.Figure()
+    fig.add_bar(x=view.index, y=view["macd_hist"], name="Histogramme", marker={"color": colors, "line": {"width": 0}})
+    fig.add_scatter(x=view.index, y=view["macd"], name="MACD", line={"color": p["text"], "width": 2})
+    fig.add_scatter(
+        x=view.index, y=view["macd_signal"], name="Signal", line={"color": p["muted"], "width": 2, "dash": "dot"}
+    )
+    _date_axis(fig)
+    return _layout(fig, theme, "MACD (12, 26, 9) — bleu : positif, orange : négatif", 280)
+
+
+def distribution_figure(quant: QuantReport, days: int, theme: str = "light") -> go.Figure:
+    """Répartition des rendements observés après les configurations similaires."""
+    p = PALETTES[theme]
+    returns = [row[days] for row in quant.paths.close]
+    stats = quant.horizon(days)
+    fig = go.Figure()
+    fig.add_histogram(
+        x=returns,
+        nbinsx=14,
+        name="Configurations",
+        marker={"color": p["s1"], "line": {"width": 0}},
+        hovertemplate="Rendement : %{x} %<br>Nombre de cas : %{y}<extra></extra>",
+    )
+    fig.add_vline(x=0, line={"color": p["muted"], "width": 1})
+    fig.add_vline(
+        x=stats.mean_return_pct,
+        line={"color": p["text"], "width": 1, "dash": "dash"},
+        annotation_text=f"Moyenne {stats.mean_return_pct:+.2f} %".replace(".", ","),
+        annotation_position="top right",
+        annotation_yshift=14,
+        annotation_font_color=p["text"],
+    )
+    fig.update_layout(showlegend=False, hovermode="closest")
+    fig.update_xaxes(title_text="Rendement (%)")
+    return _layout(
+        fig, theme, f"Rendements à {days} jours des {stats.n} configurations similaires", 300, "Nombre de cas"
+    )
+
+
+def simulation_figure(sim: SimulationResult, currency: str = "", theme: str = "light") -> go.Figure:
+    """Éventail des résultats d'une position, rejouée sur les trajectoires historiques."""
+    p = PALETTES[theme]
+    unit = f" {currency}" if currency else ""
+    fig = go.Figure()
+    # Bandes : une seule teinte, plus dense au centre de la distribution.
+    fig.add_scatter(x=sim.days, y=sim.p90, line={"width": 0}, hoverinfo="skip", showlegend=False)
+    fig.add_scatter(
+        x=sim.days, y=sim.p10, fill="tonexty", fillcolor=f"rgba({p['band']},0.15)", line={"width": 0},
+        name="8 cas sur 10", hovertemplate="10e centile : %{y:,.0f}" + unit + "<extra></extra>",
+    )
+    fig.add_scatter(x=sim.days, y=sim.p75, line={"width": 0}, hoverinfo="skip", showlegend=False)
+    fig.add_scatter(
+        x=sim.days, y=sim.p25, fill="tonexty", fillcolor=f"rgba({p['band']},0.30)", line={"width": 0},
+        name="1 cas sur 2", hovertemplate="25e centile : %{y:,.0f}" + unit + "<extra></extra>",
+    )
+    fig.add_scatter(
+        x=sim.days, y=sim.p50, name="Médiane", line={"color": p["s1"], "width": 2},
+        hovertemplate="Médiane : %{y:,.0f}" + unit + "<extra></extra>",
+    )
+    fig.add_hline(y=0, line={"color": p["muted"], "width": 1})
+    fig.update_xaxes(title_text="Jours après l'entrée")
+    title = (
+        f"Résultat d'un{'e vente' if sim.direction == 'vente' else ' achat'} rejoué sur "
+        f"{sim.n_paths} trajectoires passées — historique observé, pas une prévision"
+    )
+    return _layout(fig, theme, title, 400, f"Gain ou perte{unit}")
+
+
+def realized_figure(df: pd.DataFrame, row: dict, theme: str = "light") -> go.Figure:
+    """Ce qu'a fait le cours depuis une recommandation enregistrée."""
+    p = PALETTES[theme]
+    fig = go.Figure()
+    fig.add_scatter(x=df.index, y=df["Close"], name="Clôture", line={"color": p["s1"], "width": 2})
+    fig.add_hline(
+        y=row["entry_price"],
+        line={"color": p["text"], "width": 1},
+        annotation_text="Cours du conseil",
+        annotation_position="top left",
+        annotation_font_color=p["text"],
+    )
+    if row.get("invalidation_price"):
+        fig.add_hline(
+            y=row["invalidation_price"],
+            line={"color": p["muted"], "width": 1, "dash": "dash"},
+            annotation_text="Invalidation",
+            annotation_position="bottom left",
+            annotation_font_color=p["text"],
+        )
+    fig.update_layout(showlegend=False)
+    _date_axis(fig)
+    return _layout(
+        fig, theme, f"{row['ticker']} depuis le conseil du {row['entry_date']} ({row['verdict']})", 340, "Cours"
+    )

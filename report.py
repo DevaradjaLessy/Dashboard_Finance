@@ -1,0 +1,283 @@
+"""Assemblage du rapport final en Markdown.
+
+Répartition voulue : tous les TABLEAUX DE CHIFFRES sont écrits ici, par Python, à
+partir du rapport quantitatif. Les agents LLM ne fournissent que le texte d'analyse.
+Un chiffre du tableau ne peut donc pas avoir été inventé.
+"""
+
+from __future__ import annotations
+
+from agents.cio_agent import CIODecision, Recommendation
+from agents.news_agent import NewsReport
+from agents.quant_agent import QuantReport
+from agents.risk_agent import RiskAnalysis
+
+VERDICT_LABELS = {
+    "verdict": {"INVESTIR": "INVESTIR", "VENDRE": "VENDRE / ALLÉGER", "ATTENDRE": "ATTENDRE"},
+    "neutre": {
+        "INVESTIR": "Scénario central : haussier",
+        "VENDRE": "Scénario central : baissier",
+        "ATTENDRE": "Scénario central : neutre",
+    },
+}
+
+
+def verdict_label(verdict: str, display_mode: str = "verdict") -> str:
+    return VERDICT_LABELS.get(display_mode, VERDICT_LABELS["verdict"])[verdict]
+
+
+def fmt_price(value: float | None) -> str:
+    """Prix lisible quel que soit l'ordre de grandeur (0,000123 comme 68 000)."""
+    if value is None:
+        return "—"
+    if abs(value) >= 1000:
+        return f"{value:,.0f}".replace(",", " ")
+    if abs(value) >= 1:
+        return f"{value:,.2f}".replace(",", " ").replace(".", ",")
+    return f"{value:.6g}".replace(".", ",")
+
+
+def fmt_signed(value: float) -> str:
+    """Montant entier avec son signe et des espaces pour les milliers (+1 250)."""
+    return f"{value:+,.0f}".replace(",", " ")
+
+
+def fmt_pct(value: float | None, signed: bool = True, digits: int = 1) -> str:
+    if value is None:
+        return "—"
+    text = f"{value:+.{digits}f}" if signed else f"{value:.{digits}f}"
+    return text.replace(".", ",") + " %"
+
+
+def _bullets(items: list[str]) -> str:
+    return "\n".join(f"- {item}" for item in items) if items else "- (rien à signaler)"
+
+
+def _stats_table(quant: QuantReport) -> str:
+    rows = [
+        "| Horizon | Hausse | Intervalle à 95 % | Taux de base | Rendement moyen | Gain moyen | Perte moyenne | Gain/perte | Pire cas |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for h in quant.horizons:
+        ratio = f"{h.reward_risk:.2f}".replace(".", ",") if h.reward_risk is not None else "—"
+        rows.append(
+            f"| {h.days} jours | {fmt_pct(h.prob_up_pct, False)} | "
+            f"{fmt_pct(h.ci_low_pct, False)} à {fmt_pct(h.ci_high_pct, False)} | "
+            f"{fmt_pct(h.base_rate_up_pct, False)} | {fmt_pct(h.mean_return_pct, digits=2)} | "
+            f"{fmt_pct(h.avg_gain_pct, digits=2)} | {fmt_pct(h.avg_loss_pct, digits=2)} | "
+            f"{ratio} | {fmt_pct(h.worst_pct, digits=2)} |"
+        )
+    return "\n".join(rows)
+
+
+def _scenario_table(quant: QuantReport, decision: CIODecision) -> str:
+    h = quant.horizon(30)
+    band = fmt_pct(h.neutral_band_pct, False, 2)
+    return "\n".join(
+        [
+            "| Scénario à 30 jours | Fréquence observée | Description |",
+            "|---|---|---|",
+            f"| Haussier (au-delà de +{band}) | {fmt_pct(h.scen_up_pct, False)} | {decision.scenario_haussier} |",
+            f"| Neutre (entre −{band} et +{band}) | {fmt_pct(h.scen_flat_pct, False)} | {decision.scenario_neutre} |",
+            f"| Baissier (en deçà de −{band}) | {fmt_pct(h.scen_down_pct, False)} | {decision.scenario_baissier} |",
+        ]
+    )
+
+
+def _context_table(quant: QuantReport) -> str:
+    if not quant.context:
+        return "_Repères inter-marchés indisponibles au moment de l'analyse._"
+    rows = [
+        "| Repère | Dernier niveau | Variation sur 20 séances | Corrélation 60 séances | Corrélation en stress |",
+        "|---|---|---|---|---|",
+    ]
+    for c in quant.context:
+        change = f"{c.change_20d:+.2f}".replace(".", ",") + (" %" if c.change_unit == "%" else " pt")
+        corr = "—" if c.corr_60d is None else f"{c.corr_60d:+.2f}".replace(".", ",")
+        stress = "—" if c.corr_stress is None else f"{c.corr_stress:+.2f}".replace(".", ",")
+        rows.append(f"| {c.label} | {fmt_price(c.last)} | {change} | {corr} | {stress} |")
+    n_stress = max(c.n_stress for c in quant.context)
+    rows.append("")
+    rows.append(
+        f"_Stress : les {n_stress} séances des deux dernières années où le S&P 500 a perdu 1 % ou plus._"
+    )
+    return "\n".join(rows)
+
+
+def _decision_block(reco: Recommendation, quant: QuantReport, display_mode: str) -> str:
+    neutral = display_mode == "neutre"
+    lines: list[str] = []
+    if reco.verdict == "ATTENDRE":
+        lines.append(
+            f"- **Seuils de révision** : l'analyse est à refaire si le cours sort de la bande "
+            f"{fmt_price(reco.band_low)} – {fmt_price(reco.band_high)} dans les 30 jours "
+            f"(mouvement absolu médian de l'actif sur cette durée)."
+        )
+        lines.append("- **Taille de position** : aucune position nouvelle.")
+    else:
+        side = "sous" if reco.verdict == "INVESTIR" else "au-dessus de"
+        lines.append(
+            f"- **Prix d'invalidation** : **{fmt_price(reco.invalidation_price)}** "
+            f"({reco.invalidation_label}, à {fmt_pct(reco.invalidation_distance_pct, False, 2)} du cours). "
+            f"Si le cours passe {side} ce niveau, l'analyse est fausse."
+        )
+        prefix = "Si vous agissez, taille indicative" if neutral else "Taille de position suggérée"
+        lines.append(
+            f"- **{prefix}** : **{fmt_pct(reco.position_size_pct, False)}** "
+            f"({reco.size_meaning} ; réduction « {reco.size_factor} » appliquée)."
+        )
+    lines.extend(f"- {note}" for note in reco.notes)
+    return "\n".join(lines)
+
+
+def render_markdown(
+    quant: QuantReport,
+    news: NewsReport,
+    risk: RiskAnalysis,
+    decision: CIODecision,
+    reco: Recommendation,
+    display_mode: str = "verdict",
+) -> str:
+    """Construit le rapport complet en français."""
+    ind, rk = quant.indicators, quant.risk
+    label = verdict_label(reco.verdict, display_mode)
+    h30 = quant.horizon(30)
+
+    news_block = "_Aucune actualité exploitable n'a pu être récupérée : cette partie de l'analyse manque._"
+    if news.analyse:
+        a = news.analyse
+        catalysts = "\n".join(
+            f"- **{c.titre}** ({c.impact}, échéance : {c.echeance}) — {c.description}"
+            for c in a.catalyseurs
+        ) or "- (aucun catalyseur relevé)"
+        news_block = (
+            f"**Sentiment : {a.sentiment}** (score {a.score_sentiment:+d} sur 100, "
+            f"d'après {news.n_titres} titres ; couverture de l'actif : {a.couverture}).\n\n"
+            f"{a.resume}\n\n**Lecture macro** — {a.lecture_macro}\n\n"
+            f"**Catalyseurs**\n{catalysts}\n\n**Risques macroéconomiques**\n{_bullets(a.risques_macro)}\n\n"
+            f"_Limite : {a.limites}_"
+        )
+    if news.sources_en_echec:
+        news_block += f"\n\n_Sources non lues : {', '.join(news.sources_en_echec)}._"
+
+    scenarios = "\n".join(
+        f"- **{s.titre}** (gravité {s.gravite}) — déclencheur : {s.declencheur} Mécanisme : {s.mecanisme}"
+        for s in risk.scenarios_baisse
+    ) or "- (aucun scénario détaillé)"
+
+    season = (
+        f"{fmt_pct(rk.season_mean_pct, digits=2)} en moyenne, positif {fmt_pct(rk.season_pct_positive, False, 0)} "
+        f"du temps sur {rk.season_n_years} années (échantillon minuscule)"
+        if rk.season_mean_pct is not None
+        else "historique insuffisant"
+    )
+    volume = (
+        f"{rk.volume_ratio_20d:.2f}".replace(".", ",") + " fois la moyenne des 20 séances"
+        if rk.volume_ratio_20d is not None
+        else "non disponible pour cet actif"
+    )
+
+    return f"""# {quant.ticker} — {news.asset_name}
+
+_Analyse du {quant.as_of} · dernier cours {fmt_price(quant.last_close)} · source {quant.source}_
+
+## {label} — confiance {reco.confidence}/100
+
+{decision.justification_incertitude}
+
+{_decision_block(reco, quant, display_mode)}
+
+## 1. Statistiques et probabilités historiques
+
+{decision.resume_statistiques}
+
+{_stats_table(quant)}
+
+Base de calcul : les {quant.n_analogs} configurations passées les plus proches de celle d'aujourd'hui \
+({quant.n_independent_30d} périodes de 30 jours sans chevauchement), parmi {quant.n_candidates} séances depuis le \
+{quant.history_start}. Le « taux de base » est la fréquence de hausse \
+sur tout l'historique : une probabilité qui n'en diffère pas nettement n'est pas un avantage \
+(valeur p à 30 jours : {str(h30.p_value).replace(".", ",")}, calculée sur {h30.n_independent} périodes indépendantes).
+
+**Indicateurs** — tendance {ind.trend} · RSI {str(ind.rsi14).replace(".", ",")} ({ind.rsi_zone}) · \
+histogramme MACD {fmt_price(ind.macd_hist)} · écart à la moyenne 50 jours {fmt_pct(ind.dist_sma50_pct, digits=2)} · \
+écart à la moyenne 200 jours {fmt_pct(ind.dist_sma200_pct, digits=2)} · ATR {fmt_pct(ind.atr_pct, False, 2)} du cours · \
+volatilité annualisée {fmt_pct(ind.vol_annual_pct, False)}.
+
+## 2. Lecture de marché et contexte macro
+
+{decision.lecture_marche}
+
+{_context_table(quant)}
+
+## 3. Mécanique de marché
+
+{decision.mecanique_marche}
+
+- Volatilité : ATR au {rk.atr_pct_percentile:.0f}e centile de son historique.
+- Volume de la dernière séance : {volume}.
+- Saisonnalité de {rk.season_month} : {season}.
+
+## 4. Thèse haussière contre thèse baissière
+
+**Pour**
+
+{_bullets(decision.these_haussiere)}
+
+**Contre**
+
+{_bullets(decision.these_baissiere)}
+
+## 5. Trois scénarios
+
+{_scenario_table(quant, decision)}
+
+## 6. Risque et asymétrie
+
+- Pire baisse sommet-creux de l'historique : {fmt_pct(rk.max_drawdown_pct)} ; baisse actuelle depuis le plus haut : {fmt_pct(rk.current_drawdown_pct)}.
+- Risque de queue à 30 jours : une fois sur vingt, la perte a dépassé {fmt_pct(rk.var5_30d_pct, digits=2)} ; ces pires cas ont perdu {fmt_pct(rk.cvar5_30d_pct, digits=2)} en moyenne.
+- Pire creux en cours de route parmi les configurations similaires : {fmt_pct(rk.worst_analog_drawdown_pct, digits=2)}.
+- Coûts et exécution : {risk.couts_et_execution}
+
+## 7. Avocat du diable (niveau de risque : {risk.niveau_risque})
+
+**Objection principale** — {risk.argument_le_plus_fort}
+
+**Failles de la thèse haussière**
+
+{_bullets(risk.failles_these_haussiere)}
+
+**Fragilité des statistiques**
+
+{_bullets(risk.fragilite_statistiques)}
+
+**Scénarios de baisse brutale**
+
+{scenarios}
+
+**Risques de queue**
+
+{_bullets(risk.risques_de_queue)}
+
+**Biais à surveiller chez le lecteur**
+
+{_bullets(risk.biais_cognitifs)}
+
+## 8. Actualités et catalyseurs
+
+{news_block}
+
+## 9. Taille de position et révision
+
+{decision.justification_taille}
+
+**Ce qui ferait changer d'avis** — {decision.conditions_de_revision}
+
+## 10. Limites de l'analyse
+
+{_bullets(decision.limites + quant.limits)}
+
+---
+_Outil personnel d'aide à la décision. Ce rapport n'est pas un conseil en investissement et n'exécute \
+aucun ordre. Les performances passées ne préjugent pas des performances futures._
+"""

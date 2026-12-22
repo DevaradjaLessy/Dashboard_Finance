@@ -1,0 +1,85 @@
+# Analyse quotidienne automatique.
+#
+# À configurer une fois dans le dépôt (Settings > Secrets and variables > Actions) :
+#   Secrets   : ANTHROPIC_API_KEY (obligatoire), TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (facultatifs),
+#               ANTHROPIC_API_KEY_NEWS / _RISK / _CIO (facultatifs : une clé par agent)
+#   Variables : WATCHLIST (ex. "SPY,BTC-USD,GC=F"), MODEL_NEWS, MODEL_RISK, MODEL_CIO, DISPLAY_MODE
+#
+# Le workflow planifié ne s'exécute que depuis la branche par défaut du dépôt.
+name: Analyse quotidienne
+
+on:
+  schedule:
+    # Tous les jours à 21 h 37 UTC, après la clôture de Wall Street. Le week-end,
+    # les actions sont ignorées d'elles-mêmes (séance déjà enregistrée) ; seules
+    # les cryptos, cotées en continu, donnent lieu à une nouvelle analyse.
+    - cron: "37 21 * * *"
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "Actifs à analyser, séparés par des virgules (vide = liste de suivi)"
+        required: false
+        default: ""
+
+# Nécessaire pour enregistrer la base SQLite et la page HTML dans le dépôt.
+permissions:
+  contents: write
+
+# Jamais deux exécutions en même temps : elles écriraient la même base.
+concurrency:
+  group: daily-analysis
+  cancel-in-progress: false
+
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      ANTHROPIC_API_KEY_NEWS: ${{ secrets.ANTHROPIC_API_KEY_NEWS }}
+      ANTHROPIC_API_KEY_RISK: ${{ secrets.ANTHROPIC_API_KEY_RISK }}
+      ANTHROPIC_API_KEY_CIO: ${{ secrets.ANTHROPIC_API_KEY_CIO }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      WATCHLIST: ${{ inputs.tickers || vars.WATCHLIST || 'SPY,BTC-USD' }}
+      MODEL_NEWS: ${{ vars.MODEL_NEWS }}
+      MODEL_RISK: ${{ vars.MODEL_RISK }}
+      MODEL_CIO: ${{ vars.MODEL_CIO }}
+      DISPLAY_MODE: ${{ vars.DISPLAY_MODE }}
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt
+
+      - name: Vérifier la clé Anthropic
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Le secret ANTHROPIC_API_KEY est absent (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: Évaluer les conseils arrivés à échéance (7 j et 30 j)
+        run: python main.py --evaluate --stats -v
+
+      - name: Analyser la liste de suivi
+        run: python main.py --watchlist --telegram --html -v
+
+      - name: Enregistrer la base et la page HTML dans le dépôt
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add predictions_log.db docs/index.html
+          if git diff --cached --quiet; then
+            echo "Rien de nouveau à enregistrer."
+          else
+            git commit -m "Analyse quotidienne du $(date -u +%Y-%m-%d)"
+            git push
+          fi

@@ -1,0 +1,181 @@
+"""Ligne de commande.
+
+Exemples :
+    python main.py SPY                      # analyse complète d'un actif
+    python main.py SPY BTC-USD --telegram   # plusieurs actifs + envoi Telegram
+    python main.py SPY --quant-only         # statistiques seules (gratuit, sans LLM)
+    python main.py --watchlist --html       # liste de suivi + page docs/index.html
+    python main.py --evaluate               # contrôle des conseils arrivés à échéance
+    python main.py --stats                  # taux de réussite réel du système
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+
+import database
+import html_report
+import telegram_notifier
+from agents import quant_agent
+from agents.llm_client import LLMError
+from agents.quant_agent import QuantError
+from config import get_settings
+from data_provider import DataError
+from orchestrator import AnalysisResult, load_stored, run_analysis
+from report import fmt_pct, fmt_price
+
+log = logging.getLogger("main")
+
+
+def print_quant(ticker: str) -> None:
+    """Affiche les statistiques sans appeler aucun LLM."""
+    quant, _ = quant_agent.run(ticker)
+    ind = quant.indicators
+    print(f"\n=== {quant.ticker} — séance du {quant.as_of} — cours {fmt_price(quant.last_close)} ===")
+    print(
+        f"Tendance {ind.trend} | RSI {ind.rsi14} ({ind.rsi_zone}) | ATR {ind.atr_pct} % | "
+        f"volatilité annualisée {ind.vol_annual_pct} %"
+    )
+    for h in quant.horizons:
+        print(
+            f"  {h.days:>2} j : hausse {fmt_pct(h.prob_up_pct, False)} "
+            f"[{fmt_pct(h.ci_low_pct, False)} – {fmt_pct(h.ci_high_pct, False)}] "
+            f"(taux de base {fmt_pct(h.base_rate_up_pct, False)}, p = {h.p_value} sur {h.n_independent} fenêtres) | "
+            f"moyenne {fmt_pct(h.mean_return_pct, digits=2)} | gain {fmt_pct(h.avg_gain_pct, digits=2)} | "
+            f"perte {fmt_pct(h.avg_loss_pct, digits=2)} | n = {h.n}"
+        )
+    print("Niveaux d'invalidation :")
+    for level in quant.levels:
+        print(
+            f"  {level.key:<22} {fmt_price(level.price):>12}  à {fmt_pct(level.distance_pct, False, 2)} "
+            f"-> taille pleine {fmt_pct(level.base_size_pct, False)} du capital"
+        )
+    print(f"Plafond de confiance : {quant.confidence_cap}/100 ({quant.confidence_cap_reason})")
+
+
+def print_stats() -> None:
+    perf = database.performance()
+    print("\n=== Taux de réussite réel ===")
+    if not perf["global"]:
+        print("Aucune évaluation échue pour l'instant.")
+    for horizon, stats in sorted(perf["global"].items()):
+        print(
+            f"  {horizon:>2} j : {fmt_pct(stats['taux_reussite_pct'], False)} "
+            f"({stats['gagnantes']} gagnantes sur {stats['n']})"
+        )
+    for row in perf["par_verdict"]:
+        print(
+            f"    {row['verdict']:<9} {row['horizon_days']:>2} j : {fmt_pct(row['taux_reussite_pct'], False)} "
+            f"sur {row['n_evaluees']} | rendement moyen {fmt_pct(row['rendement_moyen_pct'], digits=2)}"
+        )
+    print(f"Évaluations en attente : {perf['en_attente']}")
+
+
+def run_evaluation() -> None:
+    done = database.evaluate_due()
+    if not done:
+        print("Aucune recommandation à évaluer aujourd'hui.")
+    for item in done:
+        print(
+            f"  {item['ticker']} ({item['verdict']} du {item['entry_date']}, {item['horizon_days']} j) : "
+            f"{item['outcome']} — rendement {fmt_pct(item['return_pct'], digits=2)}"
+            + (" — invalidation touchée" if item["invalidation_hit"] else "")
+        )
+
+
+def analyse_tickers(tickers: list[str], args: argparse.Namespace) -> tuple[list[AnalysisResult], int]:
+    """Analyse chaque actif ; une panne sur l'un n'empêche pas les autres."""
+    results: list[AnalysisResult] = []
+    failures = 0
+    for ticker in tickers:
+        try:
+            result = run_analysis(
+                ticker,
+                save=not args.no_save,
+                skip_if_recorded=not args.force and not args.no_save,
+                on_step=lambda name, t=ticker: log.info("%s : %s", t, name),
+            )
+        except (DataError, QuantError, LLMError) as exc:
+            failures += 1
+            log.error("%s : analyse impossible — %s", ticker, exc)
+            continue
+
+        if result.skipped:
+            print(
+                f"\n{ticker} : recommandation déjà enregistrée pour la séance du {result.quant.as_of} "
+                "(aucun appel LLM). Utilisez --force pour relancer sans l'écraser."
+            )
+            stored = database.get_prediction(result.prediction_id)
+            reloaded = load_stored(stored)
+            reloaded.data = result.data
+            results.append(reloaded)
+            continue
+
+        results.append(result)
+        print("\n" + result.report_md)
+        if args.telegram:
+            sent = telegram_notifier.send_report(result.report_md)
+            print(f"Telegram : {'envoyé' if sent else 'non envoyé (voir les messages ci-dessus)'}")
+    return results, failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Analyse de marché multi-agents (usage personnel).")
+    parser.add_argument("tickers", nargs="*", help="symboles à analyser : SPY, BTC-USD, GC=F, BTC/USDT…")
+    parser.add_argument("--watchlist", action="store_true", help="analyse la liste WATCHLIST du .env")
+    parser.add_argument("--quant-only", action="store_true", help="statistiques seules, sans LLM")
+    parser.add_argument("--evaluate", action="store_true", help="évalue les conseils arrivés à échéance")
+    parser.add_argument("--stats", action="store_true", help="affiche le taux de réussite réel")
+    parser.add_argument("--telegram", action="store_true", help="envoie chaque rapport sur Telegram")
+    parser.add_argument("--html", action="store_true", help="génère la page docs/index.html")
+    parser.add_argument("--no-save", action="store_true", help="n'enregistre pas la recommandation")
+    parser.add_argument("--force", action="store_true", help="relance l'analyse même si elle existe déjà")
+    parser.add_argument("-v", "--verbose", action="store_true", help="journal détaillé")
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.INFO if args.verbose else logging.WARNING,
+        format="%(asctime)s %(levelname)s %(name)s : %(message)s",
+    )
+
+    tickers = list(args.tickers)
+    if args.watchlist:
+        tickers += [t for t in get_settings().watchlist if t not in tickers]
+    if not (tickers or args.evaluate or args.stats or args.html):
+        parser.print_help()
+        return 2
+
+    if args.evaluate:
+        run_evaluation()
+
+    failures = 0
+    results: list[AnalysisResult] = []
+    if tickers and args.quant_only:
+        for ticker in tickers:
+            try:
+                print_quant(ticker)
+            except (DataError, QuantError) as exc:
+                failures += 1
+                log.error("%s : %s", ticker, exc)
+    elif tickers:
+        results, failures = analyse_tickers(tickers, args)
+
+    if args.html:
+        if not results:
+            # Sans analyse dans cet appel : dernière recommandation de chaque actif.
+            results = [load_stored(row) for row in database.latest_per_ticker()]
+        path = html_report.write_html(results)
+        print(f"Page HTML écrite : {path}")
+
+    if args.stats:
+        print_stats()
+
+    # Échec seulement si tout a échoué : le workflow quotidien ne doit pas tomber
+    # parce qu'un seul actif est momentanément indisponible.
+    return 1 if tickers and failures == len(tickers) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

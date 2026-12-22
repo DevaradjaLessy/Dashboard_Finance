@@ -1,0 +1,24 @@
+# Secrets : ne jamais commiter le vrai .env
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Streamlit
+.streamlit/secrets.toml
+
+# SQLite : fichiers temporaires (la base predictions_log.db, elle, EST versionnée :
+# c'est la mémoire du système entre deux exécutions GitHub Actions)
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Divers
+.DS_Store
+reports/

@@ -1,0 +1,25 @@
+# --- LLM (agents news / risque / CIO) ---
+anthropic>=2.0
+
+# --- Données de marché ---
+yfinance>=1.0
+ccxt>=4.4
+
+# --- Calcul quantitatif ---
+pandas>=2.2
+numpy>=1.26
+
+# --- Actualités ---
+feedparser>=6.0
+requests>=2.31
+
+# --- Interface ---
+streamlit>=1.50
+plotly>=5.24
+
+# --- Divers ---
+pydantic>=2.7
+python-dotenv>=1.0
+
+# --- Tests ---
+pytest>=8.0

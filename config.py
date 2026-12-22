@@ -1,0 +1,141 @@
+"""Configuration centrale du projet.
+
+Tous les paramètres viennent de variables d'environnement (fichier `.env` en local,
+« secrets » et « variables » dans GitHub Actions). Aucune clé n'est écrite dans le code.
+
+Chaque agent LLM a son propre modèle, son propre niveau d'effort et, si on le
+souhaite, sa propre clé API : cela permet de suivre le coût par rôle et de réserver
+le modèle le plus capable à la décision finale (agent CIO).
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Charge le fichier .env situé à côté de ce fichier (sans écraser l'environnement réel).
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
+BASE_DIR = Path(__file__).resolve().parent
+
+# Rôles LLM du pipeline, dans l'ordre d'exécution.
+ROLES = ("news", "risk", "cio")
+
+# Modèle par défaut de chaque rôle :
+# - news : lecture et classement de titres -> modèle rapide et économique ;
+# - risk : raisonnement contradictoire -> modèle fort ;
+# - cio  : décision finale, celle sur laquelle on s'appuie avant d'agir -> modèle fort.
+DEFAULT_MODELS = {
+    "news": "claude-sonnet-5-6",
+    "risk": "claude-opus-5-6",
+    "cio": "claude-opus-5-6",
+}
+DEFAULT_EFFORTS = {"news": "medium", "risk": "high", "cio": "high"}
+
+
+def _env(name: str, default: str = "") -> str:
+    """Lit une variable d'environnement en ignorant les valeurs vides."""
+    value = os.getenv(name, "").strip()
+    return value or default
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Paramètres du système (valeurs lues une fois à la création de l'objet)."""
+
+    # --- Base de données ---
+    db_path: Path = field(
+        default_factory=lambda: Path(_env("DB_PATH", str(BASE_DIR / "predictions_log.db")))
+    )
+
+    # --- Données de marché ---
+    history_years: int = field(default_factory=lambda: _env_int("HISTORY_YEARS", 5))
+    # Place de marché utilisée par ccxt pour les paires du type BTC/USDT.
+    ccxt_exchange: str = field(default_factory=lambda: _env("CCXT_EXCHANGE", "kraken"))
+
+    # --- Recherche de configurations similaires ---
+    n_analogs: int = field(default_factory=lambda: _env_int("N_ANALOGS", 40))
+    analog_pool_quantile: float = field(
+        default_factory=lambda: _env_float("ANALOG_POOL_QUANTILE", 0.20)
+    )
+    analog_min_gap_days: int = field(default_factory=lambda: _env_int("ANALOG_MIN_GAP_DAYS", 7))
+
+    # --- Gestion du risque ---
+    # Part du capital que l'on accepte de perdre si l'invalidation est touchée.
+    risk_per_trade_pct: float = field(default_factory=lambda: _env_float("RISK_PER_TRADE_PCT", 1.0))
+    # Plafond de taille pour une seule position, en % du capital.
+    max_position_pct: float = field(default_factory=lambda: _env_float("MAX_POSITION_PCT", 20.0))
+
+    # --- Actualités ---
+    news_max_items: int = field(default_factory=lambda: _env_int("NEWS_MAX_ITEMS", 45))
+    news_max_age_days: int = field(default_factory=lambda: _env_int("NEWS_MAX_AGE_DAYS", 10))
+    extra_rss_feeds: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            u.strip() for u in _env("EXTRA_RSS_FEEDS").split(",") if u.strip()
+        )
+    )
+
+    # --- Telegram ---
+    telegram_bot_token: str = field(default_factory=lambda: _env("TELEGRAM_BOT_TOKEN"))
+    telegram_chat_id: str = field(default_factory=lambda: _env("TELEGRAM_CHAT_ID"))
+
+    # --- Liste de suivi (workflow quotidien) ---
+    watchlist: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            t.strip() for t in _env("WATCHLIST", "SPY,BTC-USD").split(",") if t.strip()
+        )
+    )
+
+    # --- Présentation ---
+    # "verdict" : le rapport affiche INVESTIR / VENDRE / ATTENDRE.
+    # "neutre"  : il affiche un scénario central (haussier / baissier / neutre)
+    #             sans formuler de recommandation d'achat ou de vente.
+    display_mode: str = field(default_factory=lambda: _env("DISPLAY_MODE", "verdict").lower())
+
+    # --- Simulation ---
+    # Coût d'un aller-retour (frais + écart achat/vente + glissement), en % du montant.
+    round_trip_cost_pct: float = field(default_factory=lambda: _env_float("ROUND_TRIP_COST_PCT", 0.2))
+    # Coût annuel de financement d'une position à effet de levier, en %.
+    financing_rate_pct: float = field(default_factory=lambda: _env_float("FINANCING_RATE_PCT", 6.0))
+
+    # --- LLM ---
+    # "auto" : active le repli automatique côté serveur quand le modèle le prend en charge.
+    llm_fallbacks: str = field(default_factory=lambda: _env("ANTHROPIC_FALLBACKS", "auto"))
+
+    def model_for(self, role: str) -> str:
+        """Modèle du rôle : MODEL_NEWS / MODEL_RISK / MODEL_CIO, sinon valeur par défaut."""
+        return _env(f"MODEL_{role.upper()}", DEFAULT_MODELS[role])
+
+    def effort_for(self, role: str) -> str:
+        """Niveau d'effort du rôle : EFFORT_NEWS / EFFORT_RISK / EFFORT_CIO."""
+        return _env(f"EFFORT_{role.upper()}", DEFAULT_EFFORTS[role])
+
+    def api_key_for(self, role: str) -> str | None:
+        """Clé du rôle si elle existe (ANTHROPIC_API_KEY_NEWS, ...), sinon None.
+
+        None laisse le SDK résoudre seul les identifiants : ANTHROPIC_API_KEY,
+        puis le profil créé par `ant auth login`.
+        """
+        return _env(f"ANTHROPIC_API_KEY_{role.upper()}") or None
+
+
+def get_settings() -> Settings:
+    """Construit les paramètres à partir de l'environnement courant."""
+    return Settings()
