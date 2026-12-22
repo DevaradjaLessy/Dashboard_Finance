@@ -34,13 +34,8 @@ jobs:
   analyse:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Réglages non secrets, visibles de toutes les étapes.
     env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      ANTHROPIC_API_KEY_NEWS: ${{ secrets.ANTHROPIC_API_KEY_NEWS }}
-      ANTHROPIC_API_KEY_RISK: ${{ secrets.ANTHROPIC_API_KEY_RISK }}
-      ANTHROPIC_API_KEY_CIO: ${{ secrets.ANTHROPIC_API_KEY_CIO }}
-      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       WATCHLIST: ${{ inputs.tickers || vars.WATCHLIST || 'SPY,BTC-USD' }}
       MODEL_NEWS: ${{ vars.MODEL_NEWS }}
       MODEL_RISK: ${{ vars.MODEL_RISK }}
@@ -60,6 +55,8 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Vérifier la clé Anthropic
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::error::Le secret ANTHROPIC_API_KEY est absent (Settings > Secrets and variables > Actions)."
@@ -69,14 +66,28 @@ jobs:
       - name: Évaluer les conseils arrivés à échéance (7 j et 30 j)
         run: python main.py --evaluate --stats -v
 
+      # Les secrets ne sont donnés qu'à cette étape : l'installation des dépendances
+      # (code tiers) ne les voit jamais.
       - name: Analyser la liste de suivi
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY_NEWS: ${{ secrets.ANTHROPIC_API_KEY_NEWS }}
+          ANTHROPIC_API_KEY_RISK: ${{ secrets.ANTHROPIC_API_KEY_RISK }}
+          ANTHROPIC_API_KEY_CIO: ${{ secrets.ANTHROPIC_API_KEY_CIO }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py --watchlist --telegram --html -v
 
+      # « always » : si une étape précédente échoue en cours de route, les
+      # recommandations et évaluations déjà écrites sont quand même sauvegardées.
       - name: Enregistrer la base et la page HTML dans le dépôt
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add predictions_log.db docs/index.html
+          for f in predictions_log.db docs/index.html; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
           if git diff --cached --quiet; then
             echo "Rien de nouveau à enregistrer."
           else

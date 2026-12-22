@@ -30,8 +30,16 @@ Il n'exécute aucun ordre et ne se connecte à aucun courtier.
 
 - **Inventer un chiffre.** Tous les tableaux du rapport sont écrits par Python à partir du calcul.
 - **Fixer un prix d'invalidation.** Il choisit une clé dans une liste de niveaux calculés (2 ATR, plus bas/haut 20 séances, moyenne 200 jours).
-- **Dépasser le plafond de confiance.** 50 si moins de 20 configurations similaires, 60 si la probabilité ne se distingue pas du taux de base de l'actif, 85 sinon.
+- **Dépasser le plafond de confiance.** 50 si moins de 20 configurations similaires ; 60 tant qu'aucun avantage n'est statistiquement établi dans le sens du verdict ; 85 sinon.
 - **Augmenter la taille de position.** Elle vient de la règle du risque fixe ; il ne peut que la réduire.
+- **Mettre en forme un faux résultat.** Ses textes sont aplatis avant insertion (pas de titre ni de tableau), et tout pourcentage qu'il cite sans qu'il figure dans le calcul est signalé dans les limites du rapport.
+
+### Précautions statistiques
+
+- Les configurations similaires sont choisies dans l'ordre chronologique (premier jour de chaque épisode), pour ne pas se servir de ce qui s'est passé ensuite.
+- Le test de signification et l'intervalle de confiance ne comptent que les périodes qui ne se chevauchent pas.
+- Le seuil de signification est divisé par le nombre d'horizons testés.
+- Pour chaque niveau d'invalidation, le rapport donne la fréquence historique de réussite au sens exact de l'auto-évaluation (bon sens à l'échéance **et** niveau jamais touché), toujours plus basse que la simple probabilité de hausse.
 
 ## Installation
 
@@ -160,7 +168,10 @@ modèle est activé (`ANTHROPIC_FALLBACKS=off` pour le couper).
 
 ## Limites à connaître
 
-- **L'avantage statistique est souvent nul.** Sur un actif liquide, la probabilité de hausse après des configurations « similaires » se distingue rarement du taux de base. Le système le dit (valeur p, plafond de confiance) ; ne lisez pas un pourcentage sans son intervalle.
+- **Aucun avantage prédictif démontré.** Un audit indépendant a rejoué la méthode en glissant sur l'historique (SPY, 259 dates ; BTC, 487 dates) : la probabilité tirée des configurations similaires n'a pas fait mieux que le simple taux de base de l'actif. Le système est donc d'abord un outil de discipline (cadre de risque, contradiction, journal vérifiable), pas un générateur de signaux. Il le dit lui-même : valeur p, plafond de confiance, intervalle.
+- **Le taux de réussite convergera lentement.** Peu d'actifs, fenêtres qui se chevauchent, et un ATTENDRE gagne une fois sur deux par construction.
+- **Exécution.** Le conseil est calculé sur un cours de clôture que vous n'obtiendrez pas exactement, et une ouverture en gap sous l'invalidation coûte plus que le risque prévu.
+- **Lancez l'analyse d'une action après la clôture.** En séance, la bougie du jour est provisoire ; l'évaluation, elle, part de la clôture définitive de la séance d'entrée. Pour les cryptos, la bougie du jour est écartée automatiquement.
 - **Analyse technique uniquement.** Résultats d'entreprise, valorisation et carnet d'ordres ne sont pas mesurés.
 - **Actualités lues par leurs titres.** Les flux ne donnent pas le texte des articles, et les flux Investing ne contiennent que les dix derniers titres.
 - **Données gratuites.** Yahoo Finance peut limiter ou modifier son accès sans préavis ; la dernière séance peut être incomplète.
@@ -190,7 +201,7 @@ modèle est activé (`ANTHROPIC_FALLBACKS=off` pour le couper).
 ├── data_provider.py                       cours (yfinance, ccxt)
 ├── telegram_notifier.py                   envoi Telegram
 ├── config.py                              paramètres (.env)
-├── tests/                                 tests sans réseau
+├── tests/                                 tests sans réseau (dont test_audit.py : défauts corrigés après audit)
 ├── requirements.txt
 └── .env.example
 ```

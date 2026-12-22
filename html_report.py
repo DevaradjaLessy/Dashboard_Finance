@@ -101,7 +101,10 @@ def markdown_to_html(markdown: str) -> str:
                 i += 1
             out.append("<ul>" + "".join(items) + "</ul>")
         else:
-            paragraph = []
+            # La première ligne est toujours consommée : quelle que soit sa forme,
+            # la boucle avance (une ligne comme « ---- » ne peut pas la bloquer).
+            paragraph = [line.strip()]
+            i += 1
             while i < len(lines) and lines[i].strip() and not lines[i].startswith(("#", "|", "- ", "---")):
                 paragraph.append(lines[i].strip())
                 i += 1

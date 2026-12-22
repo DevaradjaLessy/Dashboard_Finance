@@ -30,6 +30,10 @@ HORIZONS = (7, 30)  # jours calendaires
 PATH_DAYS = 30  # longueur des trajectoires utilisées par la simulation
 MAX_FORWARD_GAP_DAYS = 6  # au-delà, on considère qu'il manque des cotations
 MIN_INDEPENDENT_WINDOWS = 10  # en dessous, la preuve statistique est jugée trop mince
+# Seuil de signification : 5 % au total, réparti sur les horizons testés (Bonferroni),
+# pour ne pas « trouver » un avantage simplement parce qu'on a regardé deux horizons.
+SIGNIFICANCE = 0.05 / len(HORIZONS)
+MAX_DATA_AGE_DAYS = 7  # au-delà, les cours sont jugés périmés
 
 # Variables décrivant une « configuration de marché », toutes sans unité de prix
 # pour rester comparables d'une année à l'autre.
@@ -83,7 +87,8 @@ class HorizonStats(BaseModel):
     base_rate_up_pct: float  # probabilité de hausse sur TOUT l'historique
     base_mean_return_pct: float
     p_value: float  # écart au taux de base : dû au hasard ? (test sur fenêtres sans chevauchement)
-    n_independent: int  # nombre de fenêtres sans chevauchement utilisées par le test
+    n_independent: int = 0  # nombre de fenêtres sans chevauchement utilisées par le test
+    edge: str = "aucun"  # avantage statistiquement établi : "hausse", "baisse" ou "aucun"
     neutral_band_pct: float  # mouvement absolu médian sur cet horizon
     reward_risk: float | None  # gain moyen / perte moyenne (en valeur absolue)
     # Répartition des configurations similaires en trois scénarios, la frontière
@@ -100,6 +105,11 @@ class Level(BaseModel):
     price: float
     distance_pct: float
     base_size_pct: float  # taille de position « pleine », en % du capital
+    # Fréquence, parmi les configurations similaires, des cas « gagnants » au sens
+    # exact de l'auto-évaluation : bon sens à l'échéance ET niveau jamais touché.
+    win_7d_pct: float | None = None
+    win_30d_pct: float | None = None
+    hit_30d_pct: float | None = None  # fréquence à laquelle le niveau a été touché en 30 jours
 
 
 class RiskMetrics(BaseModel):
@@ -140,7 +150,8 @@ class QuantReport(BaseModel):
     history_start: str
     indicators: Indicators
     n_analogs: int
-    n_independent_30d: int  # périodes de 30 jours qui ne se chevauchent pas
+    n_independent_30d: int = 0  # périodes de 30 jours qui ne se chevauchent pas
+    edge: str = "aucun"  # sens de l'avantage statistique établi, s'il y en a un
     n_candidates: int
     median_distance: float
     horizons: list[HorizonStats]
@@ -258,9 +269,13 @@ def forward_returns(close: pd.Series, days: int) -> pd.Series:
 # --------------------------------------------------------------------------- #
 # Statistiques
 # --------------------------------------------------------------------------- #
-def wilson_interval(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
-    """Intervalle de confiance de Wilson pour une proportion (fiable même si n est petit)."""
-    if n == 0:
+def wilson_interval(k: float, n: float, z: float = 1.96) -> tuple[float, float]:
+    """Intervalle de confiance de Wilson pour une proportion (fiable même si n est petit).
+
+    `n` peut être une taille d'échantillon effective, plus petite que le nombre
+    d'observations quand celles-ci se chevauchent.
+    """
+    if n <= 0:
         return 0.0, 1.0
     p = k / n
     denom = 1 + z**2 / n
@@ -291,13 +306,18 @@ def select_analogs(
     """
     pool_size = max(n, int(len(distances) * pool_quantile))
     pool = distances.nsmallest(pool_size)
-    selected: list[pd.Timestamp] = []
-    for date in pool.index:  # déjà trié par distance croissante
-        if all(abs((date - s).days) >= min_gap_days for s in selected):
-            selected.append(date)
-            if len(selected) >= n:
-                break
-    return selected
+    # Parcours CHRONOLOGIQUE : d'un épisode de marché, on garde le premier jour entré
+    # dans le vivier, pas le plus ressemblant. Choisir le plus ressemblant parmi des
+    # jours voisins reviendrait à retenir un extrême local, donc à se servir de ce
+    # qui s'est passé les jours suivants : un regard vers le futur qui fausse les
+    # probabilités.
+    kept: list[pd.Timestamp] = []
+    for date in pool.index.sort_values():
+        if not kept or (date - kept[-1]).days >= min_gap_days:
+            kept.append(date)
+    if len(kept) > n:
+        kept = sorted(distances.loc[kept].nsmallest(n).index)
+    return kept
 
 
 def _horizon_stats(
@@ -319,7 +339,14 @@ def _horizon_stats(
     gains = analog_returns[analog_returns > 0]
     losses = analog_returns[analog_returns < 0]
     base_rate = float((base_returns > 0).mean())
-    ci_low, ci_high = wilson_interval(ups, n)
+    # Intervalle calculé sur la taille d'échantillon effective (fenêtres sans chevauchement).
+    n_eff = len(independent_returns)
+    ci_low, ci_high = wilson_interval(ups / n * n_eff, n_eff)
+    indep_ups = int((independent_returns > 0).sum())
+    p_value = binomial_p_value(indep_ups, n_eff, base_rate)
+    edge = "aucun"
+    if p_value < SIGNIFICANCE and n_eff >= MIN_INDEPENDENT_WINDOWS:
+        edge = "hausse" if indep_ups / n_eff > base_rate else "baisse"
     band = float(np.median(np.abs(base_returns)))
     reward_risk = (
         round(float(gains.mean() / abs(losses.mean())), 2) if len(gains) and len(losses) else None
@@ -339,10 +366,9 @@ def _horizon_stats(
         worst_pct=round(float(analog_returns.min()) * 100, 2),
         base_rate_up_pct=round(base_rate * 100, 1),
         base_mean_return_pct=round(float(base_returns.mean()) * 100, 2),
-        p_value=round(
-            binomial_p_value(int((independent_returns > 0).sum()), len(independent_returns), base_rate), 4
-        ),
-        n_independent=len(independent_returns),
+        p_value=round(p_value, 4),
+        n_independent=n_eff,
+        edge=edge,
         # Mouvement absolu médian : par construction, la moitié des périodes passées
         # ont bougé moins que cela. Sert de bande « neutre » pour juger un ATTENDRE.
         neutral_band_pct=round(band * 100, 2),
@@ -389,7 +415,7 @@ def _build_paths(df: pd.DataFrame, dates: list[pd.Timestamp]) -> Paths:
 # --------------------------------------------------------------------------- #
 # Niveaux d'invalidation et taille de position
 # --------------------------------------------------------------------------- #
-def build_levels(df: pd.DataFrame, settings: Settings) -> list[Level]:
+def build_levels(df: pd.DataFrame, settings: Settings, paths: Paths) -> list[Level]:
     """Niveaux d'invalidation candidats, calculés à partir des prix (jamais devinés).
 
     La taille « pleine » applique la règle du risque fixe : si l'invalidation est
@@ -400,7 +426,12 @@ def build_levels(df: pd.DataFrame, settings: Settings) -> list[Level]:
     price = float(last["Close"])
     atr_value = float(last["atr14"])
     sma200 = float(last["sma200"])
+    if not math.isfinite(atr_value) or atr_value <= 0:
+        raise QuantError("cours figé ou volatilité nulle : niveaux d'invalidation incalculables")
     min_distance = 0.5 * atr_value  # un niveau collé au cours serait touché par le bruit
+    close_paths = np.asarray(paths.close, dtype=float)
+    low_paths = np.asarray(paths.low, dtype=float)
+    high_paths = np.asarray(paths.high, dtype=float)
 
     candidates = [
         ("achat_atr_2x", "achat", "2 ATR sous le dernier cours", price - 2 * atr_value),
@@ -420,6 +451,16 @@ def build_levels(df: pd.DataFrame, settings: Settings) -> list[Level]:
             continue
         distance_pct = abs(price - level_price) / price * 100
         size = min(settings.max_position_pct, settings.risk_per_trade_pct / distance_pct * 100)
+        # Même règle que l'auto-évaluation, appliquée aux trajectoires des configurations similaires.
+        wins = {}
+        for horizon in HORIZONS:
+            if side == "achat":
+                touched = low_paths[:, horizon] <= -distance_pct
+                right_way = close_paths[:, horizon] > 0
+            else:
+                touched = high_paths[:, horizon] >= distance_pct
+                right_way = close_paths[:, horizon] < 0
+            wins[horizon] = (round(float((right_way & ~touched).mean()) * 100, 1), round(float(touched.mean()) * 100, 1))
         levels.append(
             Level(
                 key=key,
@@ -428,6 +469,9 @@ def build_levels(df: pd.DataFrame, settings: Settings) -> list[Level]:
                 price=round(level_price, 6),
                 distance_pct=round(distance_pct, 2),
                 base_size_pct=round(size, 1),
+                win_7d_pct=wins[7][0],
+                win_30d_pct=wins[30][0],
+                hit_30d_pct=wins[30][1],
             )
         )
     return levels
@@ -504,28 +548,32 @@ def fmt_p(p_value: float) -> str:
     return "inférieure à 0,01" if p_value < 0.01 else f"de {p_value:.2f}".replace(".", ",")
 
 
-def _confidence_cap(horizons: list[HorizonStats], analog_dates: list[pd.Timestamp]) -> tuple[int, str]:
-    """Plafond de confiance : un LLM ne peut pas être plus sûr que les données."""
+def combined_edge(horizons: list[HorizonStats]) -> str:
+    """Sens de l'avantage statistique, s'il est établi et que les horizons ne se contredisent pas."""
+    directions = {h.edge for h in horizons if h.edge != "aucun"}
+    return directions.pop() if len(directions) == 1 else "aucun"
+
+
+def _confidence_cap(horizons: list[HorizonStats]) -> tuple[int, str]:
+    """Plafond de confiance : un LLM ne peut pas être plus sûr que les données.
+
+    85 n'est accordé que si un horizon s'écarte du taux de base au seuil de
+    signification corrigé (voir SIGNIFICANCE), sur assez de fenêtres indépendantes.
+    cio_agent.finalize vérifie en plus que cet avantage va dans le sens du verdict.
+    """
     n = min(h.n for h in horizons)
     best_p = min(h.p_value for h in horizons)
     if n < 20:
         return 50, f"seulement {n} configurations similaires : échantillon trop petit"
-    if best_p >= 0.10:
+    edge = combined_edge(horizons)
+    if edge == "aucun":
         return 60, (
-            "les probabilités observées ne se distinguent pas du taux de base de l'actif "
-            f"(valeur p {fmt_p(best_p)}) : l'avantage statistique n'est pas démontré"
-        )
-    # Des configurations regroupées sur quelques épisodes de marché se recouvrent :
-    # le test statistique compte alors plusieurs fois la même histoire.
-    independent = count_independent(analog_dates, 30)
-    if independent < MIN_INDEPENDENT_WINDOWS:
-        return 60, (
-            f"les {len(analog_dates)} configurations similaires ne représentent que {independent} "
-            "périodes de 30 jours distinctes : elles reflètent quelques épisodes de marché, "
-            "pas une régularité établie"
+            "les probabilités observées ne se distinguent pas nettement du taux de base de l'actif "
+            f"(meilleure valeur p {fmt_p(best_p)}, seuil {str(SIGNIFICANCE).replace('.', ',')}) : "
+            "l'avantage statistique n'est pas démontré"
         )
     return 85, (
-        f"écart au taux de base statistiquement notable (valeur p {fmt_p(best_p)}), "
+        f"avantage statistique côté {edge} (valeur p {fmt_p(best_p)}), "
         "mais le passé ne garantit jamais le futur"
     )
 
@@ -617,7 +665,7 @@ def analyze(
         trend=trend,
     )
 
-    cap, cap_reason = _confidence_cap(horizons, analog_dates)
+    cap, cap_reason = _confidence_cap(horizons)
     n = len(analog_dates)
     paths = _build_paths(data, analog_dates)
     risk = _risk_metrics(data, fwd[30].loc[candidates.index].to_numpy(dtype=float), paths)
@@ -648,10 +696,11 @@ def analyze(
         indicators=indicators,
         n_analogs=n,
         n_independent_30d=count_independent(analog_dates, 30),
+        edge=combined_edge(horizons),
         n_candidates=len(candidates),
         median_distance=round(float(distances.loc[analog_dates].median()), 3),
         horizons=horizons,
-        levels=build_levels(data, settings),
+        levels=build_levels(data, settings, paths),
         risk=risk,
         context=context or [],
         confidence_cap=cap,
@@ -670,5 +719,27 @@ def run(ticker: str, settings: Settings | None = None) -> tuple[QuantReport, pd.
     """
     settings = settings or get_settings()
     df, source = fetch_ohlcv(ticker, years=settings.history_years + 1)
+    df = drop_unfinished_bar(df)
+    age = (pd.Timestamp.now(tz="UTC").date() - df.index[-1].date()).days
+    if age > MAX_DATA_AGE_DAYS:
+        raise QuantError(
+            f"cours périmés pour {ticker} : dernière séance le {df.index[-1]:%Y-%m-%d} "
+            f"(il y a {age} jours)"
+        )
     context = build_context(ticker, df["Close"])
     return analyze(ticker, df, source, settings, context)
+
+
+def drop_unfinished_bar(df: pd.DataFrame) -> pd.DataFrame:
+    """Écarte la bougie du jour pour un actif coté en continu (cryptos).
+
+    Une crypto cote 24 h/24 : sa bougie quotidienne ne se termine qu'à minuit UTC.
+    Analysée avant, elle donnerait un cours d'entrée provisoire. On reconnaît un
+    actif coté en continu à la présence de séances le week-end. Pour une action,
+    la bougie du jour est conservée : lancez l'analyse après la clôture.
+    """
+    today = pd.Timestamp.now(tz="UTC").date()
+    trades_on_weekends = bool((df.index[-30:].dayofweek >= 5).any())
+    if trades_on_weekends and len(df) > 1 and df.index[-1].date() >= today:
+        return df.iloc[:-1]
+    return df

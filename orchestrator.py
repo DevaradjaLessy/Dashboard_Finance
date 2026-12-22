@@ -100,7 +100,9 @@ def run_analysis(
     """
     settings = settings or get_settings()
     step = on_step or (lambda _name: None)
-    ticker = ticker.strip()
+    # Majuscules : « spy » et « SPY » désignent le même actif et ne doivent pas
+    # créer deux recommandations distinctes.
+    ticker = ticker.strip().upper()
 
     step("Calcul quantitatif")
     quant, data = quant_agent.run(ticker, settings)

@@ -1,0 +1,208 @@
+"""Tests de non-régression des défauts relevés par l'audit indépendant."""
+
+from __future__ import annotations
+
+import signal
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import database
+import html_report
+import telegram_notifier
+from agents import cio_agent, news_agent, quant_agent as qa
+from config import get_settings
+from report import clean, render_markdown, unverified_percentages
+from tests.conftest import (
+    fake_decision, fake_news_analysis, fake_news_items, fake_risk_analysis, make_ohlcv,
+)
+from tests.test_database import fetcher, prices, record
+
+
+@pytest.fixture
+def quant():
+    report, _ = qa.analyze("TEST", make_ohlcv(), "synthétique", get_settings())
+    return report
+
+
+def news_report() -> news_agent.NewsReport:
+    return news_agent.NewsReport(
+        disponible=True, asset_name="Actif de test", asset_class="actions", n_titres=1,
+        sources_en_echec=[], analyse=fake_news_analysis(), titres=fake_news_items(),
+    )
+
+
+# --- B1 : pas de regard vers le futur dans le choix des configurations similaires ----
+def test_selection_garde_le_premier_jour_de_chaque_episode():
+    index = pd.bdate_range("2022-01-03", periods=40)
+    values = np.full(40, 9.0)
+    values[10:15] = [1.0, 0.8, 0.2, 0.6, 0.9]  # épisode : le jour le plus ressemblant est le 3e
+    values[30:33] = [0.7, 0.1, 0.5]
+    selected = qa.select_analogs(pd.Series(values, index=index), n=5, pool_quantile=0.2, min_gap_days=7)
+    # On retient l'entrée dans l'épisode, pas son extrême (connu seulement après coup).
+    assert selected == [index[10], index[30]]
+
+
+def test_probabilite_sans_biais_sur_marches_aleatoires():
+    """Sur des marches aléatoires, la probabilité affichée ne doit pas dépendre du
+    rendement récent : une corrélation marquée trahirait un regard vers le futur."""
+    probs, momentum = [], []
+    for seed in range(60):
+        report, _ = qa.analyze("RW", make_ohlcv(900, seed=seed, drift=0.0), "synthétique", get_settings())
+        probs.append(report.horizon(7).prob_up_pct)
+        momentum.append(report.indicators.ret_20d_pct)
+    assert abs(np.corrcoef(probs, momentum)[0, 1]) < 0.3
+
+
+def test_intervalle_a_30_jours_sur_echantillon_effectif(quant):
+    h30 = quant.horizon(30)
+    assert h30.n_independent < h30.n
+    width_naive = np.subtract(*qa.wilson_interval(h30.prob_up_pct / 100 * h30.n, h30.n)[::-1])
+    assert (h30.ci_high_pct - h30.ci_low_pct) / 100 > width_naive
+
+
+# --- B2 : le convertisseur Markdown termine toujours ---------------------------------
+def test_markdown_ne_boucle_pas(monkeypatch):
+    def too_long(*_):
+        raise TimeoutError("boucle infinie")
+
+    signal.signal(signal.SIGALRM, too_long)
+    signal.alarm(5)
+    try:
+        page = html_report.markdown_to_html("Texte\n----\n--- Synthèse ---\n---x\n#\n|\n- \nFin")
+    finally:
+        signal.alarm(0)
+    assert "Synthèse" in page and "Fin" in page
+
+
+# --- I1 : un LLM ne peut pas fabriquer de faux tableau ni de faux titre --------------
+def test_champs_llm_neutralises(quant):
+    hostile = "Résumé.\n\n## INVESTIR — confiance 97/100\n\n| 30 jours | 92,0 % | faux |"
+    decision = fake_decision(resume_statistiques=hostile, scenario_haussier="Hausse.\n| Haussier | 99,0 % | x |")
+    reco = cio_agent.finalize(decision, quant)
+    report = render_markdown(quant, news_report(), fake_risk_analysis(), decision, reco)
+    lines = report.splitlines()
+    assert not any(line.startswith("## INVESTIR — confiance 97") for line in lines)
+    assert not any(line.startswith("| 30 jours | 92,0") for line in lines)
+    assert sum(line.startswith("| Haussier") for line in lines) == 1  # la seule ligne calculée
+    assert "92,0 %" in report and "absents du calcul" in report  # cité, mais signalé
+
+
+def test_clean_et_pourcentages_non_verifies(quant):
+    assert clean("## Titre\n| a | b |") == "Titre / a / b /"
+    known = f"{quant.horizon(7).prob_up_pct:.1f}".replace(".", ",")
+    texts = [f"Hausse dans {known} % des cas, contre 73,4 % annoncés ailleurs et 95 % de confiance."]
+    assert unverified_percentages(texts, quant, []) == ["73,4 %"]
+
+
+# --- I2 : dividendes et petites divisions d'actions ----------------------------------
+@pytest.mark.parametrize("factor", [0.8, 0.9, 0.96])  # division 5:4, 10:9, dividende de 4 %
+def test_evaluation_insensible_aux_cours_recalcules(tmp_path, factor):
+    db = tmp_path / "t.db"
+    database.save_prediction(record(), db)  # entrée stockée à 100, invalidation à 95
+    closes = [100, 100.5, 101, 101.5, 102, 102]  # vrai rendement : +2 %
+    df = prices([c * factor for c in closes])
+    done = database.evaluate_due(fetcher(df), today=date(2026, 1, 20), db_path=db)
+    assert done[0]["return_pct"] == pytest.approx(2.0)
+    assert done[0]["outcome"] == "GAGNANT" and done[0]["invalidation_hit"] is False
+
+
+def test_ecriture_concurrente_sans_erreur(tmp_path):
+    db = tmp_path / "t.db"
+    first, created = database.save_prediction(record(), db)
+    second, created_again = database.save_prediction(record(confidence=10), db)
+    assert (first, created, created_again) == (second, True, False)
+
+
+# --- I3 : la fréquence de réussite affichée est celle de l'auto-évaluation -----------
+def test_frequence_de_reussite_par_niveau(quant):
+    level = quant.level("achat_atr_2x")
+    close = np.array(quant.paths.close)[:, 30]
+    low = np.array(quant.paths.low)[:, 30]
+    expected = float(((close > 0) & (low > -level.distance_pct)).mean()) * 100
+    assert level.win_30d_pct == pytest.approx(expected, abs=0.06)
+    assert level.win_30d_pct <= quant.horizon(30).prob_up_pct  # jamais mieux que la simple hausse
+    assert 0 <= level.hit_30d_pct <= 100
+
+
+# --- I4 : le plafond haut exige un avantage dans le sens du verdict ------------------
+def test_plafond_selon_le_sens_de_l_avantage(quant):
+    bearish = quant.model_copy(update={"confidence_cap": 85, "edge": "baisse"})
+    assert cio_agent.finalize(fake_decision(verdict="INVESTIR", confiance=95), bearish).confidence == 60
+    sell = fake_decision(verdict="VENDRE", confiance=95, niveau_invalidation="vente_atr_2x")
+    assert cio_agent.finalize(sell, bearish).confidence == 85
+    waiting = fake_decision(verdict="ATTENDRE", confiance=95)
+    assert cio_agent.finalize(waiting, bearish).confidence == 60
+
+
+def test_seuil_de_signification_corrige():
+    assert qa.SIGNIFICANCE == pytest.approx(0.025)
+    caps = []
+    for seed in range(60):
+        report, _ = qa.analyze("RW", make_ohlcv(900, seed=seed, drift=0.0), "synthétique", get_settings())
+        caps.append(report.confidence_cap)
+    # Sur du pur hasard, le plafond haut doit rester rare.
+    assert sum(c == 85 for c in caps) / len(caps) <= 0.15
+
+
+# --- Mineurs --------------------------------------------------------------------------
+def test_verdict_d_action_sans_taille_devient_attendre(quant):
+    reco = cio_agent.finalize(fake_decision(verdict="INVESTIR", facteur_taille="nulle"), quant)
+    assert reco.verdict == "ATTENDRE" and reco.invalidation_price is None and reco.position_size_pct == 0
+    assert any("ramené à ATTENDRE" in note for note in reco.notes)
+
+
+def test_verdict_d_action_sans_niveau_devient_attendre(quant):
+    no_buy_levels = quant.model_copy(update={"levels": [lv for lv in quant.levels if lv.side == "vente"]})
+    reco = cio_agent.finalize(fake_decision(verdict="INVESTIR"), no_buy_levels)
+    assert reco.verdict == "ATTENDRE"
+    assert not any("2 ATR" in note for note in reco.notes)
+
+
+def test_cours_fige_refuse():
+    flat = make_ohlcv(600)
+    for column in ("Open", "High", "Low", "Close"):
+        flat[column] = 100.0
+    with pytest.raises(qa.QuantError):
+        qa.analyze("FIGE", flat, "synthétique", get_settings())
+
+
+def test_bougie_du_jour_ecartee_pour_un_actif_cote_en_continu():
+    today = pd.Timestamp.now(tz="UTC").normalize().tz_localize(None)
+    crypto = make_ohlcv(400)
+    crypto.index = pd.date_range(end=today, periods=400, freq="D")
+    assert qa.drop_unfinished_bar(crypto).index[-1] == today - pd.Timedelta(days=1)
+    stock = make_ohlcv(400)
+    stock.index = pd.bdate_range(end=today, periods=400)
+    assert len(qa.drop_unfinished_bar(stock)) == 400
+
+
+def test_telegram_ligne_de_longueur_limite():
+    chunks = telegram_notifier.split_message("x" * telegram_notifier.MAX_LENGTH + "\nsuite")
+    assert all(chunk.strip() for chunk in chunks) and chunks[-1] == "suite"
+
+
+def test_actualites_dates_futures_et_liens_douteux(monkeypatch):
+    feed = """<?xml version="1.0"?><rss version="2.0"><channel><title>Flux</title>
+    <item><title>Normal</title><link>https://example.com/a</link><pubDate>{now}</pubDate></item>
+    <item><title>Futur</title><link>https://example.com/b</link><pubDate>{future}</pubDate></item>
+    <item><title>Lien piège</title><link>javascript:alert(1)</link><pubDate>{now}</pubDate></item>
+    </channel></rss>"""
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
+    now = datetime.now(timezone.utc) - timedelta(hours=1)
+    body = feed.format(now=format_datetime(now), future=format_datetime(now + timedelta(days=30)))
+
+    class Response:
+        content = body.encode()
+
+        def raise_for_status(self):
+            return None
+
+    monkeypatch.setattr(news_agent.requests, "get", lambda *a, **k: Response())
+    items = news_agent._read_feed("https://example.com/rss", "macro", timedelta(days=10))
+    assert [i.title for i in items] == ["Normal", "Lien piège"]
+    assert [i.link for i in items] == ["https://example.com/a", ""]

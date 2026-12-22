@@ -1,25 +1,28 @@
+# Bornes hautes : une nouvelle version majeure d'une bibliothèque ne peut pas
+# casser le workflow quotidien sans que vous l'ayez décidé.
+
 # --- LLM (agents news / risque / CIO) ---
-anthropic>=2.0
+anthropic>=2.0,<3
 
 # --- Données de marché ---
-yfinance>=1.0
-ccxt>=4.4
+yfinance>=1.0,<2
+ccxt>=4.4,<5
 
 # --- Calcul quantitatif ---
-pandas>=2.2
-numpy>=1.26
+pandas>=2.2,<4
+numpy>=1.26,<3
 
 # --- Actualités ---
-feedparser>=6.0
-requests>=2.31
+feedparser>=6.0,<7
+requests>=2.31,<3
 
 # --- Interface ---
-streamlit>=1.50
-plotly>=5.24
+streamlit>=1.50,<2
+plotly>=5.24,<8
 
 # --- Divers ---
-pydantic>=2.7
-python-dotenv>=1.0
+pydantic>=2.7,<3
+python-dotenv>=1.0,<2
 
 # --- Tests ---
 pytest>=8.0

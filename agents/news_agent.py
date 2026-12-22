@@ -153,15 +153,20 @@ def _read_feed(url: str, category: str, max_age: timedelta) -> list[NewsItem]:
     response.raise_for_status()
     feed = feedparser.parse(response.content)
     feed_title = _clean_text(feed.feed.get("title", "")) or url.split("/")[2]
-    oldest = datetime.now(timezone.utc) - max_age
+    now = datetime.now(timezone.utc)
+    oldest, newest = now - max_age, now + timedelta(days=1)
 
     items: list[NewsItem] = []
     for entry in feed.entries:
         title = _clean_text(entry.get("title", ""))
         published = _entry_datetime(entry)
         # Sans date fiable, impossible de savoir si l'information est encore d'actualité.
-        if not title or published is None or published < oldest:
+        # Une date dans le futur est une erreur du flux (ou une tentative de passer en tête).
+        if not title or published is None or not (oldest <= published <= newest):
             continue
+        link = entry.get("link", "")
+        if not link.startswith(("https://", "http://")):
+            link = ""
         source = _clean_text((entry.get("source") or {}).get("title", "")) or feed_title
         items.append(
             NewsItem(
@@ -169,7 +174,7 @@ def _read_feed(url: str, category: str, max_age: timedelta) -> list[NewsItem]:
                 source=source[:80],
                 published=published.strftime("%Y-%m-%d %H:%M"),
                 category=category,
-                link=entry.get("link", ""),
+                link=link,
             )
         )
     return items

@@ -37,7 +37,7 @@ def split_message(text: str, limit: int = MAX_LENGTH) -> list[str]:
                 current = ""
             chunks.append(line[:limit])
             line = line[limit:]
-        if len(current) + len(line) + 1 > limit:
+        if current and len(current) + len(line) + 1 > limit:
             chunks.append(current)
             current = line
         else:
@@ -71,6 +71,8 @@ def send_report(markdown: str, settings: Settings | None = None) -> bool:
 
     url = API_URL.format(token=settings.telegram_bot_token)
     for chunk in split_message(markdown_to_text(markdown)):
+        if not chunk.strip():  # Telegram refuse un message vide
+            continue
         try:
             response = requests.post(
                 url,

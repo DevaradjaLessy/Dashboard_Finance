@@ -25,6 +25,7 @@ from config import Settings, get_settings
 Verdict = Literal["INVESTIR", "VENDRE", "ATTENDRE"]
 SIZE_FACTORS = {"nulle": 0.0, "quart": 0.25, "demi": 0.5, "pleine": 1.0}
 DEFAULT_LEVEL = {"INVESTIR": "achat_atr_2x", "VENDRE": "vente_atr_2x"}
+NEUTRAL_CAP = 60  # plafond de confiance quand aucun avantage ne soutient le verdict
 
 
 class CIODecision(BaseModel):
@@ -70,6 +71,10 @@ class Recommendation(BaseModel):
     size_factor: str
     position_size_pct: float
     size_meaning: str
+    # Fréquence historique des cas « gagnants » au sens de l'auto-évaluation, pour ce niveau.
+    win_7d_pct: float | None = None
+    win_30d_pct: float | None = None
+    hit_30d_pct: float | None = None
     band_low: float  # bornes de la bande neutre à 30 jours (utiles pour ATTENDRE)
     band_high: float
     notes: list[str]
@@ -89,8 +94,13 @@ ne les suis pas aveuglément.
 Règles :
 - Ne cite que des chiffres présents dans les rapports, sans les arrondir autrement ni les recalculer. \
 N'invente aucun prix, aucune probabilité, aucune date.
-- Lis d'abord l'intervalle de confiance et la comparaison au taux de base (`base_rate_up_pct`, `p_value`) : \
-une probabilité de hausse proche du taux de base n'est pas un avantage.
+- Lis d'abord l'intervalle de confiance et la comparaison au taux de base (`base_rate_up_pct`, `p_value`, \
+`edge`) : une probabilité de hausse proche du taux de base n'est pas un avantage. `edge` vaut « aucun » \
+tant qu'aucun avantage n'est statistiquement établi.
+- Une hausse à l'échéance ne suffit pas : ton verdict sera jugé « gagnant » seulement si le cours va dans \
+le bon sens ET ne touche jamais l'invalidation en route. Chaque niveau de `levels` donne cette fréquence \
+historique (`win_7d_pct`, `win_30d_pct`) et celle où il a été touché (`hit_30d_pct`) : c'est elle qu'il \
+faut regarder, pas la seule probabilité de hausse.
 - `verdict` : INVESTIR si le dossier haussier résiste aux objections ; VENDRE si le dossier baissier \
 l'emporte nettement ; ATTENDRE si l'avantage n'est pas démontré ou si les signaux se contredisent.
 - `confiance` (0 à 100) mesure la solidité de ton verdict. Elle sera de toute façon plafonnée à \
@@ -141,29 +151,48 @@ def finalize(decision: CIODecision, quant: QuantReport) -> Recommendation:
     verdict = decision.verdict
     price = quant.last_close
     band = quant.horizon(30).neutral_band_pct
+    factor = decision.facteur_taille
 
-    # 1. Confiance : jamais au-dessus du plafond statistique.
-    confidence_llm = max(0, min(100, decision.confiance))
-    confidence = min(confidence_llm, quant.confidence_cap)
-    if confidence < confidence_llm:
-        notes.append(
-            f"Confiance ramenée de {confidence_llm} à {confidence} : {quant.confidence_cap_reason}."
-        )
-
-    # 2. Invalidation : un niveau calculé, cohérent avec le sens du verdict.
+    # 1. Invalidation : un niveau calculé, cohérent avec le sens du verdict.
     level = None
     if verdict != "ATTENDRE":
         side = "achat" if verdict == "INVESTIR" else "vente"
         level = quant.level(decision.niveau_invalidation)
         if level is None or level.side != side:
             level = quant.level(DEFAULT_LEVEL[verdict])
-            notes.append(
-                "Le niveau d'invalidation choisi n'était pas disponible de ce côté du cours : "
-                "le niveau « 2 ATR » a été retenu à la place."
-            )
+            if level is not None:
+                notes.append(
+                    "Le niveau d'invalidation choisi n'était pas disponible de ce côté du cours : "
+                    "le niveau « 2 ATR » a été retenu à la place."
+                )
 
-    # 3. Taille : règle du risque fixe, éventuellement réduite par le CIO.
-    factor = decision.facteur_taille
+    # 2. Cohérence : un verdict d'action sans invalidation ou sans taille n'en est pas un.
+    if verdict != "ATTENDRE" and level is None:
+        notes.append(
+            f"Verdict {verdict} ramené à ATTENDRE : aucun niveau d'invalidation calculable de ce côté du cours."
+        )
+        verdict = "ATTENDRE"
+    elif verdict != "ATTENDRE" and factor == "nulle":
+        notes.append(
+            f"Verdict {verdict} ramené à ATTENDRE : le CIO ne recommandait aucune taille de position."
+        )
+        verdict, level = "ATTENDRE", None
+
+    # 3. Confiance : jamais au-dessus du plafond statistique, et le plafond haut
+    #    n'est accordé que si l'avantage mesuré va dans le sens du verdict.
+    cap, cap_reason = quant.confidence_cap, quant.confidence_cap_reason
+    needed_edge = {"INVESTIR": "hausse", "VENDRE": "baisse"}.get(verdict)
+    if cap > NEUTRAL_CAP and quant.edge != needed_edge:
+        cap = NEUTRAL_CAP
+        cap_reason = (
+            f"l'avantage statistique mesuré (côté {quant.edge}) ne va pas dans le sens du verdict"
+        )
+    confidence_llm = max(0, min(100, decision.confiance))
+    confidence = min(confidence_llm, cap)
+    if confidence < confidence_llm:
+        notes.append(f"Confiance ramenée de {confidence_llm} à {confidence} : {cap_reason}.")
+
+    # 4. Taille : règle du risque fixe, éventuellement réduite par le CIO.
     if verdict == "ATTENDRE" or level is None:
         factor, size, meaning = "nulle", 0.0, "aucune position nouvelle"
     elif verdict == "INVESTIR":
@@ -177,7 +206,7 @@ def finalize(decision: CIODecision, quant: QuantReport) -> Recommendation:
         verdict=verdict,
         confidence=confidence,
         confidence_llm=confidence_llm,
-        confidence_cap=quant.confidence_cap,
+        confidence_cap=cap,
         invalidation_key=level.key if level else None,
         invalidation_label=level.label if level else None,
         invalidation_price=level.price if level else None,
@@ -185,6 +214,9 @@ def finalize(decision: CIODecision, quant: QuantReport) -> Recommendation:
         size_factor=factor,
         position_size_pct=size,
         size_meaning=meaning,
+        win_7d_pct=level.win_7d_pct if level else None,
+        win_30d_pct=level.win_30d_pct if level else None,
+        hit_30d_pct=level.hit_30d_pct if level else None,
         band_low=round(price * (1 - band / 100), 6),
         band_high=round(price * (1 + band / 100), 6),
         notes=notes,

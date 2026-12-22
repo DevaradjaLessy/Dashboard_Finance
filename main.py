@@ -85,6 +85,16 @@ def run_evaluation() -> None:
         )
 
 
+def _reload(prediction_id: int) -> AnalysisResult | None:
+    """Relit une recommandation enregistrée ; None si la ligne est illisible
+    (par exemple enregistrée par une version plus ancienne du programme)."""
+    try:
+        return load_stored(database.get_prediction(prediction_id))
+    except Exception as exc:
+        log.warning("recommandation %s illisible (%s)", prediction_id, type(exc).__name__)
+        return None
+
+
 def analyse_tickers(tickers: list[str], args: argparse.Namespace) -> tuple[list[AnalysisResult], int]:
     """Analyse chaque actif ; une panne sur l'un n'empêche pas les autres."""
     results: list[AnalysisResult] = []
@@ -101,20 +111,29 @@ def analyse_tickers(tickers: list[str], args: argparse.Namespace) -> tuple[list[
             failures += 1
             log.error("%s : analyse impossible — %s", ticker, exc)
             continue
+        except Exception as exc:  # une panne imprévue sur un actif ne doit pas arrêter les autres
+            failures += 1
+            log.exception("%s : erreur inattendue (%s)", ticker, type(exc).__name__)
+            continue
 
         if result.skipped:
             print(
                 f"\n{ticker} : recommandation déjà enregistrée pour la séance du {result.quant.as_of} "
                 "(aucun appel LLM). Utilisez --force pour relancer sans l'écraser."
             )
-            stored = database.get_prediction(result.prediction_id)
-            reloaded = load_stored(stored)
-            reloaded.data = result.data
-            results.append(reloaded)
+            reloaded = _reload(result.prediction_id)
+            if reloaded is not None:
+                reloaded.data = result.data
+                results.append(reloaded)
             continue
 
         results.append(result)
         print("\n" + result.report_md)
+        if not args.no_save and not result.saved:
+            print(
+                f"ATTENTION : une recommandation existait déjà pour la séance du {result.quant.as_of}. "
+                "C'est elle, et non cette nouvelle analyse, qui reste enregistrée et sera évaluée."
+            )
         if args.telegram:
             sent = telegram_notifier.send_report(result.report_md)
             print(f"Telegram : {'envoyé' if sent else 'non envoyé (voir les messages ci-dessus)'}")
@@ -148,7 +167,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.evaluate:
-        run_evaluation()
+        try:
+            run_evaluation()
+        except Exception as exc:  # l'évaluation sera retentée à la prochaine exécution
+            log.exception("évaluation interrompue (%s)", type(exc).__name__)
 
     failures = 0
     results: list[AnalysisResult] = []
@@ -156,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         for ticker in tickers:
             try:
                 print_quant(ticker)
-            except (DataError, QuantError) as exc:
+            except Exception as exc:
                 failures += 1
                 log.error("%s : %s", ticker, exc)
     elif tickers:
@@ -165,9 +187,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.html:
         if not results:
             # Sans analyse dans cet appel : dernière recommandation de chaque actif.
-            results = [load_stored(row) for row in database.latest_per_ticker()]
-        path = html_report.write_html(results)
-        print(f"Page HTML écrite : {path}")
+            results = [r for r in (_reload(row["id"]) for row in database.latest_per_ticker()) if r]
+        try:
+            path = html_report.write_html(results)
+            print(f"Page HTML écrite : {path}")
+        except Exception as exc:  # la page est un confort : son échec ne doit pas perdre l'analyse
+            log.exception("page HTML non générée (%s)", type(exc).__name__)
 
     if args.stats:
         print_stats()

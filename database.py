@@ -29,10 +29,6 @@ from config import get_settings
 log = logging.getLogger(__name__)
 
 HORIZONS = (7, 30)
-# Écart au-delà duquel on considère qu'une division d'actions a eu lieu entre
-# l'enregistrement et l'évaluation (les cours historiques sont alors recalculés).
-SPLIT_RATIO_TOLERANCE = 0.20
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS predictions (
     id                   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -136,18 +132,19 @@ def save_prediction(record: dict, db_path: Path | str | None = None) -> tuple[in
     ]
     record = {"created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **record}
     with connect(db_path) as conn:
-        existing = conn.execute(
-            "SELECT id FROM predictions WHERE ticker = ? AND entry_date = ?",
-            (record["ticker"], record["entry_date"]),
-        ).fetchone()
-        if existing:
-            return existing["id"], False
-
+        # INSERT OR IGNORE : la contrainte UNIQUE (ticker, entry_date) tranche, même si
+        # deux exécutions écrivent en même temps.
         cursor = conn.execute(
-            f"INSERT INTO predictions ({', '.join(columns)}) "
+            f"INSERT OR IGNORE INTO predictions ({', '.join(columns)}) "
             f"VALUES ({', '.join('?' for _ in columns)})",
             [record.get(c) for c in columns],
         )
+        if cursor.rowcount == 0:
+            existing = conn.execute(
+                "SELECT id FROM predictions WHERE ticker = ? AND entry_date = ?",
+                (record["ticker"], record["entry_date"]),
+            ).fetchone()
+            return existing["id"], False
         prediction_id = cursor.lastrowid
         entry = date.fromisoformat(record["entry_date"])
         conn.executemany(
@@ -223,15 +220,19 @@ def evaluate_due(
         exit_date = after_due.index[0]
         exit_price = float(after_due["Close"].iloc[0])
 
-        # Division d'actions entre-temps : les cours téléchargés aujourd'hui sont
-        # recalculés, on remet donc le cours d'entrée et le seuil à la même échelle.
+        # Le rendement se mesure entre deux clôtures de la MÊME série téléchargée
+        # aujourd'hui. Les cours passés sont recalculés après chaque dividende ou
+        # division d'actions : comparer le cours stocké le jour du conseil à une
+        # série recalculée fabriquerait de fausses pertes. Le seuil d'invalidation
+        # est remis à la même échelle. Sans cotation à la date d'entrée (cas rare),
+        # on se rabat sur le cours stocké.
         entry_price = float(row["entry_price"])
         invalidation = row["invalidation_price"]
         if entry_date in df.index:
-            ratio = float(df.loc[entry_date, "Close"]) / entry_price
-            if abs(ratio - 1) > SPLIT_RATIO_TOLERANCE:
-                entry_price *= ratio
-                invalidation = invalidation * ratio if invalidation is not None else None
+            series_entry = float(df.loc[entry_date, "Close"])
+            if invalidation is not None:
+                invalidation = invalidation * series_entry / entry_price
+            entry_price = series_entry
 
         window = df.loc[(df.index > entry_date) & (df.index <= exit_date)]
         hit = False

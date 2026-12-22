@@ -7,6 +7,10 @@ Un chiffre du tableau ne peut donc pas avoir été inventé.
 
 from __future__ import annotations
 
+import re
+
+from pydantic import BaseModel
+
 from agents.cio_agent import CIODecision, Recommendation
 from agents.news_agent import NewsReport
 from agents.quant_agent import QuantReport
@@ -20,6 +24,87 @@ VERDICT_LABELS = {
         "ATTENDRE": "Scénario central : neutre",
     },
 }
+
+
+def clean(text: str) -> str:
+    """Neutralise un texte rédigé par un LLM avant de l'insérer dans le rapport.
+
+    Sans cela, un champ contenant un retour à la ligne, un « # » ou un « | »
+    pourrait fabriquer un faux titre ou une fausse ligne de tableau, impossible à
+    distinguer des chiffres calculés. Le texte devient une simple ligne de prose.
+    """
+    text = re.sub(r"\s+", " ", str(text)).strip()
+    text = text.replace("|", "/").replace("*", "").replace("`", "'")
+    return re.sub(r"^[#>\-+=\s]+", "", text)
+
+
+def sanitize(model: BaseModel) -> BaseModel:
+    """Copie d'une réponse LLM dont tous les textes sont passés par `clean`."""
+
+    def walk(value):
+        if isinstance(value, str):
+            return clean(value)
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        if isinstance(value, dict):
+            return {key: walk(item) for key, item in value.items()}
+        return value
+
+    return type(model).model_validate(walk(model.model_dump()))
+
+
+# Pourcentages « de langage courant » qui ne sont pas des statistiques de l'actif.
+COMMON_PERCENTAGES = {0.0, 1.0, 5.0, 10.0, 20.0, 50.0, 90.0, 95.0, 100.0}
+
+
+def unverified_percentages(texts: list[str], quant: QuantReport, extra: list[float]) -> list[str]:
+    """Pourcentages cités par les LLM qui n'apparaissent nulle part dans le calcul.
+
+    Ils ne sont pas forcément faux (ils peuvent venir d'un titre de presse), mais
+    ils ne sont pas vérifiés : le rapport les signale au lecteur.
+    """
+    known: set[float] = set(COMMON_PERCENTAGES) | {abs(v) for v in extra}
+
+    def collect(value) -> None:
+        if isinstance(value, bool):
+            return
+        if isinstance(value, (int, float)):
+            known.add(abs(float(value)))
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+        elif isinstance(value, dict):
+            for item in value.values():
+                collect(item)
+
+    collect(quant.llm_view())
+    suspects: list[str] = []
+    for text in texts:
+        for token in re.findall(r"(?<![\w.,])\d+(?:[.,]\d+)?(?=\s?%)", text):
+            value = float(token.replace(",", "."))
+            exact = any(abs(value - k) < 0.051 for k in known)
+            rounded = "." not in token and "," not in token and any(round(k) == value for k in known)
+            if not (exact or rounded) and f"{token} %" not in suspects:
+                suspects.append(f"{token} %")
+    return suspects
+
+
+def _llm_texts(*models: BaseModel) -> list[str]:
+    texts: list[str] = []
+
+    def walk(value) -> None:
+        if isinstance(value, str):
+            texts.append(value)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+        elif isinstance(value, dict):
+            for item in value.values():
+                walk(item)
+
+    for model in models:
+        walk(model.model_dump())
+    return texts
 
 
 def verdict_label(verdict: str, display_mode: str = "verdict") -> str:
@@ -121,6 +206,13 @@ def _decision_block(reco: Recommendation, quant: QuantReport, display_mode: str)
             f"({reco.invalidation_label}, à {fmt_pct(reco.invalidation_distance_pct, False, 2)} du cours). "
             f"Si le cours passe {side} ce niveau, l'analyse est fausse."
         )
+        if reco.win_30d_pct is not None:
+            lines.append(
+                f"- **Réussite historique avec ce niveau** (bon sens à l'échéance et niveau jamais touché, "
+                f"règle de l'auto-évaluation) : {fmt_pct(reco.win_7d_pct, False)} à 7 jours, "
+                f"{fmt_pct(reco.win_30d_pct, False)} à 30 jours ; niveau touché dans "
+                f"{fmt_pct(reco.hit_30d_pct, False)} des cas en 30 jours."
+            )
         prefix = "Si vous agissez, taille indicative" if neutral else "Taille de position suggérée"
         lines.append(
             f"- **{prefix}** : **{fmt_pct(reco.position_size_pct, False)}** "
@@ -139,6 +231,20 @@ def render_markdown(
     display_mode: str = "verdict",
 ) -> str:
     """Construit le rapport complet en français."""
+    # Tout texte venant d'un LLM est neutralisé avant insertion (voir `clean`).
+    decision, risk, news = sanitize(decision), sanitize(risk), sanitize(news)
+    suspects = unverified_percentages(
+        _llm_texts(decision, risk),
+        quant,
+        [reco.confidence, reco.confidence_llm, reco.confidence_cap, reco.position_size_pct,
+         reco.invalidation_distance_pct or 0.0],
+    )
+    warnings = (
+        ["Pourcentages cités dans le texte d'analyse mais absents du calcul (ils peuvent venir "
+         "des titres de presse ; non vérifiés) : " + " ; ".join(suspects) + "."]
+        if suspects
+        else []
+    )
     ind, rk = quant.indicators, quant.risk
     label = verdict_label(reco.verdict, display_mode)
     h30 = quant.horizon(30)
@@ -275,7 +381,7 @@ volatilité annualisée {fmt_pct(ind.vol_annual_pct, False)}.
 
 ## 10. Limites de l'analyse
 
-{_bullets(decision.limites + quant.limits)}
+{_bullets(warnings + decision.limites + quant.limits)}
 
 ---
 _Outil personnel d'aide à la décision. Ce rapport n'est pas un conseil en investissement et n'exécute \

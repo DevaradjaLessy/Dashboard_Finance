@@ -99,7 +99,7 @@ def simulate(
                 stopped[i] = True
         # Liquidation : la perte latente atteint la mise (possible seulement avec levier).
         wiped = np.nonzero(exposure * drawdown / 100 >= amount)[0]
-        if len(wiped) and (exit_day is None or int(wiped[0]) < exit_day):
+        if len(wiped) and (exit_day is None or int(wiped[0]) <= exit_day):
             exit_day, exit_value = int(wiped[0]), -amount
             liquidated[i], stopped[i] = True, False
 
