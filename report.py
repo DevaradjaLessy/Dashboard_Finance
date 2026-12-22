@@ -138,15 +138,45 @@ def _bullets(items: list[str]) -> str:
     return "\n".join(f"- {item}" for item in items) if items else "- (rien à signaler)"
 
 
+def _backtest_block(quant: QuantReport) -> str:
+    """Ce que la méthode aurait donné dans le passé, face au simple taux de base."""
+    bt = quant.backtest
+    if bt is None:
+        return (
+            "**Test glissant** — historique trop court pour vérifier la méthode sur cet actif : "
+            "ses probabilités ne sont pas validées."
+        )
+    rows = [
+        f"**Test glissant** ({bt.n_dates} dates, du {bt.start} au {bt.end}) — {bt.conclusion}",
+        "",
+        "| Horizon | Erreur de la méthode | Erreur du taux de base | Écart | Crédit accordé à la méthode |",
+        "|---|---|---|---|---|",
+    ]
+    for b in bt.horizons:
+        verdict = "mieux, écart net" if b.significant else "mieux, non significatif" if b.skill_pct > 0 else "moins bien"
+        rows.append(
+            f"| {b.days} jours | {str(b.brier_model).replace('.', ',')} | {str(b.brier_base).replace('.', ',')} | "
+            f"{fmt_pct(b.skill_pct)} ({verdict}) | {fmt_pct(b.blend_weight * 100, False, 0)} |"
+        )
+    rows += [
+        "",
+        "_Erreur : score de Brier, écart quadratique moyen entre la probabilité annoncée et ce qui s'est "
+        "produit (plus bas = mieux). La « hausse retenue » du tableau ci-dessus applique ce crédit : à 0 %, "
+        "elle est égale au taux de base._",
+    ]
+    return "\n".join(rows)
+
+
 def _stats_table(quant: QuantReport) -> str:
     rows = [
-        "| Horizon | Hausse | Intervalle à 95 % | Taux de base | Rendement moyen | Gain moyen | Perte moyenne | Gain/perte | Pire cas |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| Horizon | Hausse retenue | Hausse (configurations similaires) | Intervalle à 95 % | Taux de base | Rendement moyen | Gain moyen | Perte moyenne | Gain/perte | Pire cas |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for h in quant.horizons:
         ratio = f"{h.reward_risk:.2f}".replace(".", ",") if h.reward_risk is not None else "—"
+        kept = f"**{fmt_pct(h.prob_up_adjusted_pct, False)}**" if h.prob_up_adjusted_pct is not None else "non validée"
         rows.append(
-            f"| {h.days} jours | {fmt_pct(h.prob_up_pct, False)} | "
+            f"| {h.days} jours | {kept} | {fmt_pct(h.prob_up_pct, False)} | "
             f"{fmt_pct(h.ci_low_pct, False)} à {fmt_pct(h.ci_high_pct, False)} | "
             f"{fmt_pct(h.base_rate_up_pct, False)} | {fmt_pct(h.mean_return_pct, digits=2)} | "
             f"{fmt_pct(h.avg_gain_pct, digits=2)} | {fmt_pct(h.avg_loss_pct, digits=2)} | "
@@ -304,6 +334,8 @@ Base de calcul : les {quant.n_analogs} configurations passées les plus proches 
 {quant.history_start}. Le « taux de base » est la fréquence de hausse \
 sur tout l'historique : une probabilité qui n'en diffère pas nettement n'est pas un avantage \
 (valeur p à 30 jours : {str(h30.p_value).replace(".", ",")}, calculée sur {h30.n_independent} périodes indépendantes).
+
+{_backtest_block(quant)}
 
 **Indicateurs** — tendance {ind.trend} · RSI {str(ind.rsi14).replace(".", ",")} ({ind.rsi_zone}) · \
 histogramme MACD {fmt_price(ind.macd_hist)} · écart à la moyenne 50 jours {fmt_pct(ind.dist_sma50_pct, digits=2)} · \

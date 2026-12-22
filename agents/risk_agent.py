@@ -49,6 +49,9 @@ Cherche en priorité :
 - ce que les statistiques ne disent pas : petit échantillon, intervalle de confiance large, écart au \
 taux de base non significatif (regarde `p_value`, calculée sur les seules `n_independent` fenêtres sans chevauchement, \
 `ci_low_pct`, `ci_high_pct`, `base_rate_up_pct`), concentration sur quelques épisodes de marché, changement de régime qui rendrait le passé inutilisable ;
+- le test glissant (`backtest`) : si `has_skill` est faux ou `skill_pct` négatif, la méthode n'a pas \
+battu le simple taux de base sur cet actif, et ses probabilités ne valent pas mieux qu'une moyenne \
+historique ;
 - l'asymétrie défavorable : rapport gain moyen / perte moyenne, pire cas observé, risque de queue \
 (`var5_30d_pct`, `cvar5_30d_pct`, `max_drawdown_pct`, `worst_analog_drawdown_pct`) ;
 - les corrélations qui se resserrent en période de stress (`corr_stress` face à `corr_60d`) ;

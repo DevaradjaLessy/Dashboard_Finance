@@ -84,6 +84,8 @@ if ticker and (run_full or run_quant):
                 st.toast("Rapport envoyé sur Telegram" if sent else "Envoi Telegram impossible")
     except (DataError, QuantError, LLMError) as exc:
         st.error(f"Analyse impossible : {exc}")
+    except Exception as exc:  # panne imprévue : un message clair plutôt qu'une trace technique
+        st.error(f"Analyse interrompue par une erreur inattendue ({type(exc).__name__}) : {exc}")
 
 result: AnalysisResult | None = st.session_state.get("result")
 
@@ -150,7 +152,8 @@ with tab_stats:
                 [
                     {
                         "Horizon": f"{h.days} jours",
-                        "Hausse (%)": h.prob_up_pct,
+                        "Hausse retenue (%)": h.prob_up_adjusted_pct,
+                        "Hausse, configurations similaires (%)": h.prob_up_pct,
                         "IC 95 % bas": h.ci_low_pct,
                         "IC 95 % haut": h.ci_high_pct,
                         "Taux de base (%)": h.base_rate_up_pct,
@@ -167,6 +170,35 @@ with tab_stats:
             hide_index=True,
             width="stretch",
         )
+        st.subheader("La méthode a-t-elle fonctionné sur cet actif ?")
+        if quant.backtest is None:
+            st.warning("Historique trop court pour tester la méthode : ses probabilités ne sont pas validées.")
+        else:
+            bt = quant.backtest
+            (st.success if bt.has_skill else st.warning)(bt.conclusion)
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "Horizon": f"{b.days} jours",
+                            "Dates testées": b.n_dates,
+                            "Erreur de la méthode": b.brier_model,
+                            "Erreur du taux de base": b.brier_base,
+                            "Écart (%)": b.skill_pct,
+                            "Écart significatif": "oui" if b.significant else "non",
+                            "Crédit accordé (%)": round(b.blend_weight * 100),
+                        }
+                        for b in bt.horizons
+                    ]
+                ),
+                hide_index=True,
+                width="stretch",
+            )
+            st.caption(
+                f"Test glissant du {bt.start} au {bt.end} : à chaque date, le calcul est refait avec les "
+                "seules données connues ce jour-là, puis comparé à ce qui s'est produit. La « hausse "
+                "retenue » n'accorde aux configurations similaires que le crédit que ce test justifie."
+            )
         left, right = st.columns(2)
         with left:
             show(charts.distribution_figure(quant, 7, THEME))
@@ -268,7 +300,7 @@ with tab_sim:
         m3.metric("Pire cas", fmt_signed(sim.worst_final))
         m4.metric("Stop touché", fmt_pct(sim.stopped_pct, False) if sim.stopped_pct is not None else "—")
         m5.metric("Mise perdue en totalité", fmt_pct(sim.liquidated_pct, False))
-        show(charts.simulation_figure(sim, theme=THEME))
+        show(charts.simulation_figure(sim, quant.currency, THEME))
         if direction == "vente":
             st.caption(
                 "Vente : le résultat est positif quand le cours baisse. Pour une position que vous "

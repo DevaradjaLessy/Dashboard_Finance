@@ -97,6 +97,10 @@ N'invente aucun prix, aucune probabilité, aucune date.
 - Lis d'abord l'intervalle de confiance et la comparaison au taux de base (`base_rate_up_pct`, `p_value`, \
 `edge`) : une probabilité de hausse proche du taux de base n'est pas un avantage. `edge` vaut « aucun » \
 tant qu'aucun avantage n'est statistiquement établi.
+- `backtest` dit si la méthode a réellement battu le taux de base sur cet actif dans le passé. \
+`prob_up_adjusted_pct` est la probabilité de hausse à retenir : elle n'accorde aux configurations \
+similaires que le crédit que ce test justifie. Raisonne sur elle, pas sur `prob_up_pct` seule ; si \
+`backtest.has_skill` est faux, dis clairement que les probabilités ne sont pas validées.
 - Une hausse à l'échéance ne suffit pas : ton verdict sera jugé « gagnant » seulement si le cours va dans \
 le bon sens ET ne touche jamais l'invalidation en route. Chaque niveau de `levels` donne cette fréquence \
 historique (`win_7d_pct`, `win_30d_pct`) et celle où il a été touché (`hit_30d_pct`) : c'est elle qu'il \

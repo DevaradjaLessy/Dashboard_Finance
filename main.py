@@ -40,12 +40,22 @@ def print_quant(ticker: str) -> None:
     )
     for h in quant.horizons:
         print(
-            f"  {h.days:>2} j : hausse {fmt_pct(h.prob_up_pct, False)} "
+            f"  {h.days:>2} j : hausse retenue {fmt_pct(h.prob_up_adjusted_pct, False)} | "
+            f"configurations similaires {fmt_pct(h.prob_up_pct, False)} "
             f"[{fmt_pct(h.ci_low_pct, False)} – {fmt_pct(h.ci_high_pct, False)}] "
             f"(taux de base {fmt_pct(h.base_rate_up_pct, False)}, p = {h.p_value} sur {h.n_independent} fenêtres) | "
             f"moyenne {fmt_pct(h.mean_return_pct, digits=2)} | gain {fmt_pct(h.avg_gain_pct, digits=2)} | "
             f"perte {fmt_pct(h.avg_loss_pct, digits=2)} | n = {h.n}"
         )
+    if quant.backtest is not None:
+        print(f"Test glissant : {quant.backtest.conclusion}")
+        for b in quant.backtest.horizons:
+            print(
+                f"  {b.days:>2} j : erreur méthode {b.brier_model} contre taux de base {b.brier_base} "
+                f"(écart {fmt_pct(b.skill_pct)}) -> crédit accordé {fmt_pct(b.blend_weight * 100, False, 0)}"
+            )
+    else:
+        print("Test glissant : historique trop court, méthode non validée sur cet actif.")
     print("Niveaux d'invalidation :")
     for level in quant.levels:
         print(

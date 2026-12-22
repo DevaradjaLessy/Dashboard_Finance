@@ -21,7 +21,7 @@ Il n'exécute aucun ordre et ne se connecte à aucun courtier.
 
 | Agent | Fichier | Rôle |
 |---|---|---|
-| Quant | `agents/quant_agent.py`, `agents/market_context.py` | Indicateurs, configurations similaires, probabilités à 7 et 30 jours, risque, corrélations inter-marchés, niveaux d'invalidation. Aucun LLM. |
+| Quant | `agents/quant_agent.py`, `agents/market_context.py`, `agents/backtest.py` | Indicateurs, configurations similaires, probabilités à 7 et 30 jours, test glissant de la méthode, risque, corrélations inter-marchés, niveaux d'invalidation. Aucun LLM. |
 | Actualités | `agents/news_agent.py` | Lit les titres récents (Google Actualités, flux RSS fr.investing.com), en tire sentiment, lecture macro, catalyseurs et risques. |
 | Avocat du diable | `agents/risk_agent.py` | Cherche tout ce qui invalide la thèse d'achat : fragilité des statistiques, risques de queue, biais, coûts. |
 | CIO | `agents/cio_agent.py` | Arbitre et rend le verdict : INVESTIR, VENDRE ou ATTENDRE. |
@@ -33,6 +33,19 @@ Il n'exécute aucun ordre et ne se connecte à aucun courtier.
 - **Dépasser le plafond de confiance.** 50 si moins de 20 configurations similaires ; 60 tant qu'aucun avantage n'est statistiquement établi dans le sens du verdict ; 85 sinon.
 - **Augmenter la taille de position.** Elle vient de la règle du risque fixe ; il ne peut que la réduire.
 - **Mettre en forme un faux résultat.** Ses textes sont aplatis avant insertion (pas de titre ni de tableau), et tout pourcentage qu'il cite sans qu'il figure dans le calcul est signalé dans les limites du rapport.
+
+### La méthode se teste elle-même
+
+Avant d'afficher une probabilité, le système rejoue sa propre méthode sur environ
+240 dates passées de l'actif (`agents/backtest.py`), en n'utilisant à chaque date
+que ce qui était connu ce jour-là, et compare son erreur à celle du simple taux de
+base. Il en tire :
+
+- une conclusion en clair, affichée dans le rapport (« la méthode n'a pas fait mieux que le taux de base ») ;
+- une **probabilité retenue**, qui n'accorde aux configurations similaires que le crédit que ce test justifie (à 0 %, elle est égale au taux de base) ;
+- un verrou sur la confiance : pas de plafond à 85 sans pouvoir prédictif démontré sur cet actif.
+
+Sans gain significatif, le crédit est nul et la probabilité retenue est le taux de base. Quand il existe, il est ajusté sur ces mêmes dates passées (un seul paramètre par horizon) : c'est une estimation, pas une garantie.
 
 ### Précautions statistiques
 
@@ -168,7 +181,7 @@ modèle est activé (`ANTHROPIC_FALLBACKS=off` pour le couper).
 
 ## Limites à connaître
 
-- **Aucun avantage prédictif démontré.** Un audit indépendant a rejoué la méthode en glissant sur l'historique (SPY, 259 dates ; BTC, 487 dates) : la probabilité tirée des configurations similaires n'a pas fait mieux que le simple taux de base de l'actif. Le système est donc d'abord un outil de discipline (cadre de risque, contradiction, journal vérifiable), pas un générateur de signaux. Il le dit lui-même : valeur p, plafond de confiance, intervalle.
+- **Aucun avantage prédictif démontré à ce jour.** Le test glissant intégré, lancé le 2026-12-22 sur SPY, BTC-USD, l'or (GC=F) et Airbus (AIR.PA), donne le même résultat partout : la probabilité tirée des configurations similaires ne bat pas le simple taux de base (écart de −10,7 % à +0,4 % selon l'actif et l'horizon, jamais significatif). Le système est donc d'abord un outil de discipline (cadre de risque, contradiction, journal vérifiable), pas un générateur de signaux. Il le dit lui-même dans chaque rapport.
 - **Le taux de réussite convergera lentement.** Peu d'actifs, fenêtres qui se chevauchent, et un ATTENDRE gagne une fois sur deux par construction.
 - **Exécution.** Le conseil est calculé sur un cours de clôture que vous n'obtiendrez pas exactement, et une ouverture en gap sous l'invalidation coûte plus que le risque prévu.
 - **Lancez l'analyse d'une action après la clôture.** En séance, la bougie du jour est provisoire ; l'évaluation, elle, part de la clôture définitive de la séance d'entrée. Pour les cryptos, la bougie du jour est écartée automatiquement.
@@ -186,6 +199,7 @@ modèle est activé (`ANTHROPIC_FALLBACKS=off` pour le couper).
 ├── agents/
 │   ├── quant_agent.py                     agent 1 : calcul (Python pur)
 │   ├── market_context.py                  corrélations inter-marchés
+│   ├── backtest.py                        test glissant de la méthode
 │   ├── news_agent.py                      agent 2 : actualités
 │   ├── risk_agent.py                      agent 3 : avocat du diable
 │   ├── cio_agent.py                       agent 4 : verdict + garde-fous

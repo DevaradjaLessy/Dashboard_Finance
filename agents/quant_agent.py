@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from agents.market_context import ContextItem, build_context
 from config import Settings, get_settings
-from data_provider import fetch_ohlcv
+from data_provider import fetch_ohlcv, get_metadata
 
 HORIZONS = (7, 30)  # jours calendaires
 PATH_DAYS = 30  # longueur des trajectoires utilisées par la simulation
@@ -89,6 +89,9 @@ class HorizonStats(BaseModel):
     p_value: float  # écart au taux de base : dû au hasard ? (test sur fenêtres sans chevauchement)
     n_independent: int = 0  # nombre de fenêtres sans chevauchement utilisées par le test
     edge: str = "aucun"  # avantage statistiquement établi : "hausse", "baisse" ou "aucun"
+    # Probabilité de hausse « retenue » : mélange du taux de base et de la probabilité
+    # des configurations similaires, pondéré par ce que le test glissant justifie.
+    prob_up_adjusted_pct: float | None = None
     neutral_band_pct: float  # mouvement absolu médian sur cet horizon
     reward_risk: float | None  # gain moyen / perte moyenne (en valeur absolue)
     # Répartition des configurations similaires en trois scénarios, la frontière
@@ -128,6 +131,30 @@ class RiskMetrics(BaseModel):
     season_pct_positive: float | None
 
 
+class HorizonBacktest(BaseModel):
+    """Résultat du test glissant pour un horizon (voir agents/backtest.py)."""
+
+    days: int
+    n_dates: int
+    brier_model: float  # erreur de la méthode (plus bas = mieux)
+    brier_base: float  # erreur du simple taux de base
+    skill_pct: float  # gain relatif sur le taux de base ; négatif = la méthode fait moins bien
+    significant: bool  # le gain est-il distinguable du hasard ?
+    # Crédit à accorder à la méthode : 0 = s'en tenir au taux de base, 1 = la croire entièrement.
+    blend_weight: float = 0.0
+    accuracy_pct: float  # part des dates où le sens annoncé était le bon
+    base_accuracy_pct: float
+
+
+class BacktestSummary(BaseModel):
+    start: str
+    end: str
+    n_dates: int
+    horizons: list[HorizonBacktest]
+    has_skill: bool
+    conclusion: str
+
+
 class Paths(BaseModel):
     """Trajectoires réelles qui ont suivi chaque configuration similaire.
 
@@ -144,6 +171,7 @@ class Paths(BaseModel):
 class QuantReport(BaseModel):
     ticker: str
     source: str
+    currency: str = ""
     as_of: str  # date de la dernière séance utilisée
     last_close: float
     n_bars: int
@@ -158,6 +186,7 @@ class QuantReport(BaseModel):
     levels: list[Level]
     risk: RiskMetrics
     context: list[ContextItem]
+    backtest: BacktestSummary | None = None  # None : historique trop court pour tester
     confidence_cap: int
     confidence_cap_reason: str
     limits: list[str]
@@ -554,12 +583,14 @@ def combined_edge(horizons: list[HorizonStats]) -> str:
     return directions.pop() if len(directions) == 1 else "aucun"
 
 
-def _confidence_cap(horizons: list[HorizonStats]) -> tuple[int, str]:
+def _confidence_cap(horizons: list[HorizonStats], backtest: BacktestSummary | None) -> tuple[int, str]:
     """Plafond de confiance : un LLM ne peut pas être plus sûr que les données.
 
-    85 n'est accordé que si un horizon s'écarte du taux de base au seuil de
-    signification corrigé (voir SIGNIFICANCE), sur assez de fenêtres indépendantes.
-    cio_agent.finalize vérifie en plus que cet avantage va dans le sens du verdict.
+    85 exige trois preuves à la fois : un horizon qui s'écarte du taux de base au
+    seuil de signification corrigé (voir SIGNIFICANCE), assez de fenêtres
+    indépendantes, et une méthode qui a réellement battu le taux de base sur cet
+    actif en test glissant. cio_agent.finalize vérifie en plus que l'avantage va
+    dans le sens du verdict.
     """
     n = min(h.n for h in horizons)
     best_p = min(h.p_value for h in horizons)
@@ -572,9 +603,19 @@ def _confidence_cap(horizons: list[HorizonStats]) -> tuple[int, str]:
             f"(meilleure valeur p {fmt_p(best_p)}, seuil {str(SIGNIFICANCE).replace('.', ',')}) : "
             "l'avantage statistique n'est pas démontré"
         )
+    if backtest is None:
+        return 60, (
+            f"avantage apparent côté {edge}, mais l'historique est trop court pour vérifier "
+            "que la méthode fonctionne sur cet actif"
+        )
+    if not backtest.has_skill:
+        return 60, (
+            f"avantage apparent côté {edge} aujourd'hui, mais en test glissant sur "
+            f"{backtest.n_dates} dates la méthode n'a pas battu le taux de base de cet actif"
+        )
     return 85, (
-        f"avantage statistique côté {edge} (valeur p {fmt_p(best_p)}), "
-        "mais le passé ne garantit jamais le futur"
+        f"avantage statistique côté {edge} (valeur p {fmt_p(best_p)}), confirmé par le test "
+        "glissant ; le passé ne garantit pourtant jamais le futur"
     )
 
 
@@ -587,6 +628,8 @@ def analyze(
     source: str = "inconnue",
     settings: Settings | None = None,
     context: list[ContextItem] | None = None,
+    currency: str = "",
+    extra_limits: list[str] | None = None,
 ) -> tuple[QuantReport, pd.DataFrame]:
     """Calcule le rapport quantitatif à partir d'un tableau OHLCV déjà chargé.
 
@@ -665,7 +708,17 @@ def analyze(
         trend=trend,
     )
 
-    cap, cap_reason = _confidence_cap(horizons)
+    # Import local : backtest.py réutilise les fonctions de ce module.
+    from agents import backtest as backtest_module
+
+    backtest = backtest_module.run(data, settings)
+    if backtest is not None:
+        weights = {b.days: b.blend_weight for b in backtest.horizons}
+        for h in horizons:
+            h.prob_up_adjusted_pct = round(
+                h.base_rate_up_pct + weights[h.days] * (h.prob_up_pct - h.base_rate_up_pct), 1
+            )
+    cap, cap_reason = _confidence_cap(horizons, backtest)
     n = len(analog_dates)
     paths = _build_paths(data, analog_dates)
     risk = _risk_metrics(data, fwd[30].loc[candidates.index].to_numpy(dtype=float), paths)
@@ -674,21 +727,19 @@ def analyze(
         "l'intervalle de confiance est large, lisez-le avant le pourcentage.",
         f"Ces {n} configurations ne couvrent que {count_independent(analog_dates, 30)} périodes "
         "de 30 jours sans chevauchement : la valeur p est calculée sur ces seules périodes.",
+        *([backtest.conclusion] if backtest is not None and not backtest.has_skill else []),
         "La similarité ne porte que sur des indicateurs techniques : elle ignore les "
         "résultats d'entreprise, la politique monétaire et les événements imprévus.",
         "Rendements hors frais, fiscalité et écarts de cours à l'exécution.",
         "Carnet d'ordres, profondeur de marché et flux institutionnels ou particuliers "
         "ne sont pas mesurés : les données quotidiennes gratuites ne les contiennent pas.",
     ]
-    if df.index[-1].date() >= pd.Timestamp.now(tz="UTC").date():
-        limits.append(
-            "La dernière séance est peut-être encore en cours : son cours de clôture "
-            "n'est pas définitif."
-        )
+    limits.extend(extra_limits or [])
 
     report = QuantReport(
         ticker=ticker,
         source=source,
+        currency=currency,
         as_of=data.index[-1].strftime("%Y-%m-%d"),
         last_close=round(price, 6),
         n_bars=len(data),
@@ -703,6 +754,7 @@ def analyze(
         levels=build_levels(data, settings, paths),
         risk=risk,
         context=context or [],
+        backtest=backtest,
         confidence_cap=cap,
         confidence_cap_reason=cap_reason,
         limits=limits,
@@ -719,7 +771,15 @@ def run(ticker: str, settings: Settings | None = None) -> tuple[QuantReport, pd.
     """
     settings = settings or get_settings()
     df, source = fetch_ohlcv(ticker, years=settings.history_years + 1)
-    df = drop_unfinished_bar(df)
+    meta = get_metadata(ticker)
+    session_end = meta.get("session_end")
+    extra_limits = []
+    if session_end is None and df.index[-1].date() >= pd.Timestamp.now(tz="UTC").date():
+        extra_limits.append(
+            "Heure de clôture inconnue pour cet actif : la dernière séance est peut-être "
+            "encore en cours et son cours n'est alors pas définitif."
+        )
+    df = drop_unfinished_bar(df, session_end)
     age = (pd.Timestamp.now(tz="UTC").date() - df.index[-1].date()).days
     if age > MAX_DATA_AGE_DAYS:
         raise QuantError(
@@ -727,19 +787,28 @@ def run(ticker: str, settings: Settings | None = None) -> tuple[QuantReport, pd.
             f"(il y a {age} jours)"
         )
     context = build_context(ticker, df["Close"])
-    return analyze(ticker, df, source, settings, context)
+    return analyze(ticker, df, source, settings, context, meta.get("currency", ""), extra_limits)
 
 
-def drop_unfinished_bar(df: pd.DataFrame) -> pd.DataFrame:
-    """Écarte la bougie du jour pour un actif coté en continu (cryptos).
+def drop_unfinished_bar(df: pd.DataFrame, session_end: pd.Timestamp | None = None) -> pd.DataFrame:
+    """Écarte la bougie du jour tant que la séance n'est pas terminée.
 
-    Une crypto cote 24 h/24 : sa bougie quotidienne ne se termine qu'à minuit UTC.
-    Analysée avant, elle donnerait un cours d'entrée provisoire. On reconnaît un
-    actif coté en continu à la présence de séances le week-end. Pour une action,
-    la bougie du jour est conservée : lancez l'analyse après la clôture.
+    Une bougie en cours donnerait un cours d'entrée provisoire, différent de la
+    clôture qui servira ensuite à juger le conseil.
+
+    - Si la fin de séance est connue (fiche Yahoo) : la dernière bougie est écartée
+      quand elle porte la date de cette séance et que l'heure de clôture n'est pas
+      passée. Valable pour les actions comme pour les cryptos (clôture à minuit UTC).
+    - Sinon (paire ccxt) : on écarte la bougie du jour d'un actif coté le week-end.
     """
+    if len(df) < 2:
+        return df
+    if session_end is not None:
+        now = pd.Timestamp.now(tz=session_end.tz)
+        unfinished = df.index[-1].date() == session_end.date() and now < session_end
+        return df.iloc[:-1] if unfinished else df
     today = pd.Timestamp.now(tz="UTC").date()
     trades_on_weekends = bool((df.index[-30:].dayofweek >= 5).any())
-    if trades_on_weekends and len(df) > 1 and df.index[-1].date() >= today:
+    if trades_on_weekends and df.index[-1].date() >= today:
         return df.iloc[:-1]
     return df

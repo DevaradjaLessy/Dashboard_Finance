@@ -122,6 +122,16 @@ def _tile(label: str, value: str, hint: str = "") -> str:
     )
 
 
+def _probability_tile(h) -> str:
+    """Probabilité de hausse retenue (recalée par le test glissant), avec ses deux composantes."""
+    kept = h.prob_up_adjusted_pct if h.prob_up_adjusted_pct is not None else h.base_rate_up_pct
+    return _tile(
+        f"Hausse à {h.days} jours (retenue)",
+        fmt_pct(kept, False),
+        f"similaires {fmt_pct(h.prob_up_pct, False)} · base {fmt_pct(h.base_rate_up_pct, False)}",
+    )
+
+
 def _performance_tiles(perf: dict) -> str:
     tiles = []
     for horizon in (7, 30):
@@ -190,8 +200,8 @@ def _asset_section(result: AnalysisResult, settings: Settings, first: list[bool]
         [
             _tile("Dernier cours", fmt_price(quant.last_close), f"séance du {quant.as_of}"),
             _tile("Confiance", f"{reco.confidence}/100", f"plafond statistique : {reco.confidence_cap}"),
-            _tile("Hausse à 7 jours", fmt_pct(h7.prob_up_pct, False), f"taux de base {fmt_pct(h7.base_rate_up_pct, False)}"),
-            _tile("Hausse à 30 jours", fmt_pct(h30.prob_up_pct, False), f"taux de base {fmt_pct(h30.base_rate_up_pct, False)}"),
+            _probability_tile(h7),
+            _probability_tile(h30),
             _tile(
                 "Invalidation",
                 fmt_price(reco.invalidation_price),
@@ -214,7 +224,7 @@ def _asset_section(result: AnalysisResult, settings: Settings, first: list[bool]
         quant.paths, SIMULATION_AMOUNT, direction, stop,
         round_trip_cost_pct=settings.round_trip_cost_pct, financing_rate_pct=settings.financing_rate_pct,
     )
-    figures.append(_figure_html(charts.simulation_figure(sim), first))
+    figures.append(_figure_html(charts.simulation_figure(sim, quant.currency), first))
     stop_text = (
         f"L'invalidation (à {fmt_pct(stop, False, 2)} du cours) a été touchée dans {fmt_pct(sim.stopped_pct, False)} des cas. "
         if stop is not None

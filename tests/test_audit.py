@@ -169,14 +169,22 @@ def test_cours_fige_refuse():
         qa.analyze("FIGE", flat, "synthétique", get_settings())
 
 
-def test_bougie_du_jour_ecartee_pour_un_actif_cote_en_continu():
-    today = pd.Timestamp.now(tz="UTC").normalize().tz_localize(None)
+def test_bougie_du_jour_ecartee_tant_que_la_seance_n_est_pas_finie():
+    now = pd.Timestamp.now(tz="UTC")
+    today = now.normalize().tz_localize(None)
+    stock = make_ohlcv(400)
+    stock.index = pd.bdate_range(end=today, periods=400)
+    stock = stock[stock.index <= today]
+    if stock.index[-1] == today:  # un jour ouvré : la règle dépend de l'heure de clôture
+        assert qa.drop_unfinished_bar(stock, now + pd.Timedelta(hours=2)).index[-1] < today
+        assert qa.drop_unfinished_bar(stock, now - pd.Timedelta(hours=2)).index[-1] == today
+    # Fin de séance d'un autre jour que la dernière bougie : rien à écarter.
+    assert len(qa.drop_unfinished_bar(stock, now + pd.Timedelta(days=3))) == len(stock)
+
+    # Sans fiche (paire ccxt) : un actif coté le week-end perd sa bougie du jour.
     crypto = make_ohlcv(400)
     crypto.index = pd.date_range(end=today, periods=400, freq="D")
     assert qa.drop_unfinished_bar(crypto).index[-1] == today - pd.Timedelta(days=1)
-    stock = make_ohlcv(400)
-    stock.index = pd.bdate_range(end=today, periods=400)
-    assert len(qa.drop_unfinished_bar(stock)) == 400
 
 
 def test_telegram_ligne_de_longueur_limite():

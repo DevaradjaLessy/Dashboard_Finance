@@ -24,6 +24,34 @@ log = logging.getLogger(__name__)
 
 COLUMNS = ["Open", "High", "Low", "Close", "Volume"]
 
+# Fiche de chaque actif téléchargé via Yahoo : nom, type, devise, fin de séance.
+# Elle arrive avec les cours (même requête), donc sans appel supplémentaire.
+_METADATA: dict[str, dict] = {}
+
+
+def get_metadata(ticker: str) -> dict:
+    """Fiche de l'actif si elle est connue, sinon dictionnaire vide.
+
+    Clés possibles : name, instrument_type (EQUITY, ETF, CRYPTOCURRENCY, FUTURE,
+    CURRENCY, INDEX…), currency, session_end (fin de la séance en cours, avec fuseau).
+    """
+    return _METADATA.get(ticker.strip().upper(), {})
+
+
+def _remember_metadata(ticker: str, ticker_object) -> None:
+    try:
+        meta = ticker_object.get_history_metadata() or {}
+        regular = (meta.get("currentTradingPeriod") or {}).get("regular") or {}
+        session_end = regular.get("end")
+        _METADATA[ticker.strip().upper()] = {
+            "name": meta.get("longName") or meta.get("shortName") or "",
+            "instrument_type": meta.get("instrumentType") or "",
+            "currency": meta.get("currency") or "",
+            "session_end": pd.Timestamp(session_end) if session_end is not None else None,
+        }
+    except Exception as exc:  # information de confort : son absence n'empêche rien
+        log.info("fiche indisponible pour %s : %s", ticker, exc)
+
 
 class DataError(RuntimeError):
     """Données de marché indisponibles ou inexploitables."""
@@ -64,10 +92,13 @@ def _fetch_yfinance(ticker: str, start: datetime) -> pd.DataFrame:
     last_error: Exception | None = None
     for attempt in range(3):
         try:
-            df = yf.Ticker(ticker).history(
+            ticker_object = yf.Ticker(ticker)
+            df = ticker_object.history(
                 start=start.strftime("%Y-%m-%d"), interval="1d", auto_adjust=True
             )
-            return _clean(df)
+            cleaned = _clean(df)
+            _remember_metadata(ticker, ticker_object)
+            return cleaned
         except Exception as exc:  # yfinance lève des types variés selon la panne
             last_error = exc
             time.sleep(2 * (attempt + 1))

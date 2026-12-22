@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from agents.llm_client import call_structured
 from config import Settings, get_settings
-from data_provider import is_ccxt_symbol
+from data_provider import DataError, fetch_ohlcv, get_metadata, is_ccxt_symbol
 
 log = logging.getLogger(__name__)
 
@@ -105,23 +105,25 @@ def describe_asset(ticker: str) -> tuple[str, str]:
         else "forex" if upper.endswith("=X")
         else "actions"
     )
-    try:
-        import yfinance as yf
+    # La fiche arrive avec les cours : l'agent quant l'a normalement déjà chargée.
+    meta = get_metadata(ticker)
+    if not meta:
+        try:
+            fetch_ohlcv(ticker, years=1)
+            meta = get_metadata(ticker)
+        except DataError as exc:  # information facultative : on continue sans
+            log.info("fiche indisponible pour %s : %s", ticker, exc)
 
-        info = yf.Ticker(ticker).info or {}
-    except Exception as exc:  # informations facultatives : on continue sans
-        log.info("fiche Yahoo indisponible pour %s : %s", ticker, exc)
-        return ticker, guess
-
-    name = info.get("longName") or info.get("shortName") or ticker
+    name = meta.get("name") or ticker
     # « Gold Feb 27 » -> « Gold » ; « Bitcoin USD » -> « Bitcoin ».
     name = re.sub(r"\s+[A-Z][a-z]{2}\s+\d{2}$", "", name)
     name = re.sub(r"\s+(USD|EUR)$", "", name).strip() or ticker
+    instrument = meta.get("instrument_type", "")
     asset_class = {
         "CRYPTOCURRENCY": "crypto",
         "FUTURE": "matières premières",
         "CURRENCY": "forex",
-    }.get(info.get("quoteType", ""), "actions" if info.get("quoteType") else guess)
+    }.get(instrument, "actions" if instrument else guess)
     return name, asset_class
 
 
