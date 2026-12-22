@@ -22,3 +22,6 @@ venv/
 # Divers
 .DS_Store
 reports/
+
+# Dossiers de travail temporaires des outils (jamais versionnés)
+.claude/
