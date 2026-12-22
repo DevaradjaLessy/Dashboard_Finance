@@ -14,7 +14,6 @@ from config import get_settings
 from data_provider import fetch_closed_ohlcv, get_metadata
 from ui import money, show, signed_money, theme
 
-st.set_page_config(page_title="Portefeuille", page_icon="💼", layout="wide")
 settings = get_settings()
 BASE = settings.base_currency
 THEME = theme()

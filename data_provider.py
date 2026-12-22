@@ -100,9 +100,14 @@ def _fetch_yfinance(ticker: str, start: datetime, adjusted: bool = True) -> pd.D
             df = ticker_object.history(
                 start=start.strftime("%Y-%m-%d"), interval="1d", auto_adjust=adjusted
             )
+            if df is None or df.empty:
+                # Réponse vide : symbole inconnu ou radié. Réessayer n'y changerait rien.
+                raise DataError(f"Yahoo Finance ne connaît pas {ticker} (symbole inconnu ou radié)")
             cleaned = _clean(df)
             _remember_metadata(ticker, ticker_object)
             return cleaned
+        except DataError:
+            raise
         except Exception as exc:  # yfinance lève des types variés selon la panne
             last_error = exc
             time.sleep(2 * (attempt + 1))

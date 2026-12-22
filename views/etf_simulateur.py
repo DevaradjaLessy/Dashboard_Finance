@@ -14,7 +14,6 @@ import simulator as sim
 from config import get_settings
 from ui import money, show, theme
 
-st.set_page_config(page_title="ETF et simulateur", page_icon="🧮", layout="wide")
 settings = get_settings()
 BASE = settings.base_currency
 THEME = theme()

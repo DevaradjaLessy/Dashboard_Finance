@@ -9,7 +9,6 @@ import charts
 import fundamentals as F
 from ui import show, theme
 
-st.set_page_config(page_title="Fondamentaux", page_icon="📊", layout="wide")
 THEME = theme()
 
 st.title("Fondamentaux")

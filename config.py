@@ -33,8 +33,9 @@ DEFAULT_MODELS = {
     "news": "claude-sonnet-5-6",
     "risk": "claude-opus-5-6",
     "cio": "claude-opus-5-6",
+    "assistant": "claude-opus-5-6",  # assistant à questions libres (hors chaîne d'analyse)
 }
-DEFAULT_EFFORTS = {"news": "medium", "risk": "high", "cio": "high"}
+DEFAULT_EFFORTS = {"news": "medium", "risk": "high", "cio": "high", "assistant": "medium"}
 
 
 def _env(name: str, default: str = "") -> str:

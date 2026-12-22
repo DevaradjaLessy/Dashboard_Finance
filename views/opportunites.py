@@ -13,7 +13,6 @@ from config import get_settings
 from report import fmt_price
 from ui import money
 
-st.set_page_config(page_title="Opportunités et alertes", page_icon="🔎", layout="wide")
 settings = get_settings()
 BASE = settings.base_currency
 
@@ -100,7 +99,7 @@ def show_card(card: op.AssetCard) -> None:
         )
     for note in card.notes:
         st.caption(note)
-    st.caption("Analyse technique détaillée, statistiques et rapport complet : page « app » (analyse d'un actif).")
+    st.page_link("views/analyse.py", label="Ouvrir l'analyse détaillée (statistiques, test glissant, rapport des agents)", icon="📈")
 
 
 # --------------------------------------------------------------------------- #
