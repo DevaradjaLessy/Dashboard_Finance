@@ -27,35 +27,54 @@ from report import fmt_pct, fmt_price, fmt_signed, verdict_label
 from simulation import simulate
 
 OUTPUT_PATH = BASE_DIR / "docs" / "index.html"
+VERDICT_ICONS = {"INVESTIR": "✓", "VENDRE": "▼", "ATTENDRE": "●"}  # l'icône et le libellé portent le sens
 SIMULATION_AMOUNT = 1000.0
 
 CSS = """
-:root { color-scheme: light; --bg:#f6f7f9; --card:#ffffff; --text:#191919; --muted:#666666;
-        --line:#e3e5e8; --accent:#257de0; --good:#0a7d33; --bad:#b3261e; }
+:root { color-scheme: light; --page:#f6f7f9; --card:#ffffff; --text:#14171f; --muted:#5b6472;
+        --line:#dfe3e9; --accent:#257de0; --accent-soft:#e9f2fd; --accent-text:#1757a6; --soft:#eef1f5;
+        --good:#0aac23; --good-soft:#e6f6e9; --good-text:#006c10;
+        --serious:#f18a59; --serious-soft:#fdeee6; --serious-text:#99421a;
+        --shadow:0 1px 2px rgba(20,23,31,.05), 0 4px 14px rgba(20,23,31,.04); }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--text);
-       font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
-main { max-width:1080px; margin:0 auto; padding:24px 16px 64px; }
-h1 { font-size:1.7rem; margin:0 0 4px; } h2 { font-size:1.3rem; margin:0 0 12px; }
-h3 { font-size:1.05rem; margin:24px 0 8px; } h4 { font-size:1rem; margin:16px 0 6px; }
-.sub { color:var(--muted); margin:0 0 24px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin:0 0 20px; }
+body { margin:0; background:var(--page); color:var(--text);
+       font:16px/1.55 "Source Sans 3","Source Sans Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+main { max-width:1120px; margin:0 auto; padding:40px 18px 72px; }
+.brand { font-weight:750; letter-spacing:-.01em; margin:0 0 22px; }
+.brand span { color:var(--accent); }
+.eyebrow { color:var(--accent-text); font-size:.78rem; font-weight:700; letter-spacing:.09em; text-transform:uppercase; }
+h1 { font-size:2.1rem; font-weight:700; letter-spacing:-.02em; margin:.15rem 0 .35rem; }
+h2 { font-size:1.4rem; font-weight:700; letter-spacing:-.01em; margin:0 0 6px; }
+h3 { font-size:1.05rem; font-weight:650; margin:28px 0 10px; } h4 { font-size:1rem; margin:18px 0 6px; }
+h5 { font-size:.95rem; margin:14px 0 4px; }
+.sub { color:var(--muted); margin:0 0 28px; max-width:78ch; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px 24px;
+        margin:0 0 22px; box-shadow:var(--shadow); }
 .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin:0 0 20px; }
-.tile { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
-.tile .label { color:var(--muted); font-size:.85rem; } .tile .value { font-size:1.5rem; font-weight:650; }
+.tile { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px 12px; box-shadow:var(--shadow); }
+.card .tile { box-shadow:none; background:var(--page); }
+.tile .label { color:var(--muted); font-size:.82rem; font-weight:600; }
+.tile .value { font-size:1.5rem; font-weight:700; letter-spacing:-.01em; font-variant-numeric:tabular-nums; line-height:1.3; }
 .tile .hint { color:var(--muted); font-size:.8rem; }
-.verdict { display:inline-block; padding:4px 12px; border-radius:999px; font-weight:650; border:1px solid var(--line); }
-.verdict.INVESTIR { background:#e7f4ec; border-color:#b7dcc5; } .verdict.VENDRE { background:#fbeaea; border-color:#eec3c0; }
-.verdict.ATTENDRE { background:#eef0f3; }
-.scroll { overflow-x:auto; } table { border-collapse:collapse; width:100%; font-size:.92rem; }
-th,td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
-th { color:var(--muted); font-weight:600; white-space:nowrap; }
+.verdict { display:inline-flex; align-items:center; gap:8px; padding:6px 14px 6px 12px; border-radius:999px;
+           font-weight:650; border:1px solid var(--line); background:var(--soft); margin:6px 0 14px; }
+.verdict.INVESTIR { background:var(--good-soft); border-color:var(--good); color:var(--good-text); }
+.verdict.VENDRE { background:var(--serious-soft); border-color:var(--serious); color:var(--serious-text); }
+.scroll { overflow-x:auto; border:1px solid var(--line); border-radius:12px; margin:10px 0; }
+table { border-collapse:collapse; width:100%; font-size:.92rem; }
+th,td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+tbody tr:last-child td { border-bottom:0; }
+th { color:var(--muted); font-weight:600; white-space:nowrap; background:var(--soft); }
 .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.good { color:var(--good); font-weight:600; } .bad { color:var(--bad); font-weight:600; } .muted { color:var(--muted); }
-details { margin-top:16px; } summary { cursor:pointer; font-weight:600; color:var(--accent); }
-nav a { margin-right:14px; color:var(--accent); text-decoration:none; } nav { margin:0 0 20px; }
-footer { color:var(--muted); font-size:.85rem; margin-top:32px; }
-hr { border:0; border-top:1px solid var(--line); margin:20px 0; }
+.good { color:var(--good-text); font-weight:650; } .bad { color:#a32424; font-weight:650; } .muted { color:var(--muted); }
+details { margin-top:18px; border-top:1px solid var(--line); padding-top:14px; }
+summary { cursor:pointer; font-weight:650; color:var(--accent-text); }
+nav { margin:0 0 22px; display:flex; flex-wrap:wrap; gap:8px; }
+nav a { color:var(--accent-text); background:var(--accent-soft); text-decoration:none; font-weight:650;
+        padding:5px 12px; border-radius:999px; font-size:.9rem; }
+footer { color:var(--muted); font-size:.85rem; margin-top:36px; }
+hr { border:0; border-top:1px solid var(--line); margin:22px 0; }
+ul { padding-left:1.2rem; } li { margin:.2rem 0; }
 """
 
 
@@ -241,7 +260,7 @@ def _asset_section(result: AnalysisResult, settings: Settings, first: list[bool]
     return f"""
 <section class="card" id="{anchor}">
   <h2>{html.escape(quant.ticker)} — {html.escape(result.news.asset_name)}</h2>
-  <p><span class="verdict {reco.verdict}">{html.escape(label)}</span></p>
+  <div><span class="verdict {reco.verdict}"><span aria-hidden="true">{VERDICT_ICONS[reco.verdict]}</span>{html.escape(label)}</span></div>
   <div class="tiles">{tiles}</div>
   {''.join(figures)}
   <p class="muted">{html.escape(sim_text)}</p>
@@ -272,8 +291,11 @@ def build_html(results: list[AnalysisResult], settings: Settings | None = None) 
 </head>
 <body>
 <main>
+  <div class="brand"><span>◆</span> Copilote</div>
+  <div class="eyebrow">Journal des analyses</div>
   <h1>Analyses de marché</h1>
-  <p class="sub">Page générée le {generated}. Outil personnel d'aide à la décision : aucun ordre n'est exécuté.</p>
+  <p class="sub">Page générée le {generated}. Outil personnel d'aide à la décision : aucun ordre n'est exécuté,
+  et aucune de ces analyses ne prédit le sens d'un cours.</p>
   <h3>Fiabilité mesurée du système</h3>
   {_performance_tiles(perf)}
   <nav>{nav}</nav>
