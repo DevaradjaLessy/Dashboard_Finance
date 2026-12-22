@@ -1,0 +1,355 @@
+"""Fiche de décision d'un actif : fourchettes de cours, grille de score, scénarios d'entrée.
+
+Ce module s'appuie sur ce que le laboratoire (research/RAPPORT_VALIDATION.md) a mesuré
+sur vingt ans de cours réels :
+
+- le SENS du cours ne se prévoit pas mieux que le taux de base de l'actif : aucune
+  probabilité de hausse « intelligente » n'est donc affichée, seulement ce taux de base ;
+- la VOLATILITÉ se prévoit, et les fourchettes de cours à 80 % qu'on en tire contiennent
+  bien le cours environ 80 % du temps à 1 semaine, 1 mois et 3 mois.
+
+Le score est une GRILLE DE LECTURE : il dit si le dossier coche des critères de prudence
+(comptes solides, prix raisonnable, tendance, risque contenu). Il ne prédit pas une
+hausse, et un score élevé n'est jamais une garantie.
+"""
+
+from __future__ import annotations
+
+import math
+from statistics import NormalDist
+
+import numpy as np
+import pandas as pd
+from pydantic import BaseModel
+
+from agents.quant_agent import QuantReport
+from fundamentals import Fundamentals
+from portfolio_risk import size_position
+
+RANGE_HORIZONS = {"1 semaine": 5, "1 mois": 21, "3 mois": 63}  # horizons où la fourchette est validée
+Z80 = 1.2816  # demi-largeur d'une fourchette à 80 % sous loi normale
+
+# Pondération de la grille selon le type d'actif (total : 100). Un actif sans comptes
+# (fonds, crypto, matière première) n'a ni « comptes » ni « valorisation ».
+WEIGHTS = {
+    "société": {"comptes": 25, "valorisation": 20, "tendance": 20, "risque": 25, "contexte": 10},
+    "autre": {"comptes": 0, "valorisation": 0, "tendance": 40, "risque": 45, "contexte": 15},
+}
+CATEGORIES = (
+    "Opportunité intéressante", "Achat à étudier", "Surveillance", "Attente d'un meilleur prix",
+    "Position à conserver", "Vente à étudier", "Risque élevé",
+)
+
+
+class PriceRange(BaseModel):
+    horizon: str
+    low: float
+    high: float
+    low_pct: float
+    high_pct: float
+    base_rate_up_pct: float  # fréquence historique de hausse de l'actif sur cet horizon
+    prob_loss_10_pct: float  # probabilité estimée d'une baisse de 10 % ou plus
+
+
+class Check(BaseModel):
+    component: str
+    label: str
+    passed: float  # 1 = critère rempli, 0,5 = à moitié, 0 = non
+    detail: str
+
+
+class EntryScenario(BaseModel):
+    label: str
+    entry: float
+    stop: float
+    target: float  # borne haute de la fourchette à 3 mois : un niveau plausible, pas un objectif
+    reward_risk: float
+    # Probabilité d'atteindre le niveau haut avant le stop si le cours n'a aucune tendance
+    # (marche au hasard) : 1 / (1 + ratio). Un ratio élevé se paie par une probabilité faible.
+    neutral_hit_prob_pct: float
+    quantity: float
+    amount: float
+    loss_at_stop: float  # frais et écart achat/vente inclus
+    gain_at_target: float
+    warnings: list[str]
+
+
+class AssetCard(BaseModel):
+    ticker: str
+    name: str
+    currency: str
+    as_of: str
+    price: float
+    kind: str  # "société" ou "autre"
+    score: int
+    component_scores: dict[str, float]  # points obtenus par composante
+    component_max: dict[str, float]
+    category: str
+    category_reason: str
+    checks: list[Check]
+    ranges: list[PriceRange]
+    volatility_pct: float  # volatilité prévue (EWMA), annualisée
+    risk_level: str  # faible / modéré / élevé
+    invalidation: float | None
+    scenarios: list[EntryScenario]
+    notes: list[str]
+
+
+# --------------------------------------------------------------------------- #
+# Fourchettes de cours (méthode validée par le laboratoire)
+# --------------------------------------------------------------------------- #
+def ewma_volatility(close: pd.Series) -> float:
+    """Volatilité quotidienne prévue par lissage exponentiel des rendements au carré."""
+    returns = close.pct_change().dropna()
+    return float(math.sqrt(returns.pow(2).ewm(alpha=0.06, adjust=False).mean().iloc[-1]))
+
+
+def price_ranges(close: pd.Series) -> list[PriceRange]:
+    """Fourchettes à 80 % : cours × (1 + dérive passée ± 1,2816 × volatilité × racine du temps)."""
+    price = float(close.iloc[-1])
+    daily_vol = ewma_volatility(close)
+    drift = float(close.pct_change().dropna().mean())
+    out = []
+    for label, h in RANGE_HORIZONS.items():
+        sigma, mean = daily_vol * math.sqrt(h), drift * h
+        low, high = mean - Z80 * sigma, mean + Z80 * sigma
+        forward = (close.shift(-h) / close - 1).dropna()
+        out.append(
+            PriceRange(
+                horizon=label,
+                low=round(price * (1 + low), 6),
+                high=round(price * (1 + high), 6),
+                low_pct=round(low * 100, 1),
+                high_pct=round(high * 100, 1),
+                base_rate_up_pct=round(float((forward > 0).mean()) * 100, 1) if len(forward) > 50 else float("nan"),
+                prob_loss_10_pct=round(NormalDist(mean, sigma).cdf(-0.10) * 100, 1) if sigma > 0 else 0.0,
+            )
+        )
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Grille de score
+# --------------------------------------------------------------------------- #
+def _checks(quant: QuantReport, f: Fundamentals | None) -> list[Check]:
+    ind, rk = quant.indicators, quant.risk
+    out: list[Check] = []
+
+    def add(component: str, label: str, passed: float, detail: str) -> None:
+        out.append(Check(component=component, label=label, passed=passed, detail=detail))
+
+    def n(value: float | None, digits: int = 1) -> str:
+        return "—" if value is None else f"{value:.{digits}f}".replace(".", ",")
+
+    if f is not None:
+        if f.revenue_growth_pct is not None:
+            add("comptes", "Chiffre d'affaires en croissance", float(f.revenue_growth_pct > 0), f"{f.revenue_growth_pct:+.1f} %".replace(".", ","))
+        if f.net_margin_pct is not None:
+            add("comptes", "Société bénéficiaire", float(f.net_margin_pct > 0), f"marge nette {n(f.net_margin_pct)} %")
+        if f.roe_pct is not None:
+            add("comptes", "Rentabilité des capitaux propres d'au moins 10 %", float(f.roe_pct >= 10), f"{n(f.roe_pct)} %")
+        if f.net_debt is not None:
+            light = f.net_debt <= 0 or (f.net_debt_to_ebitda is not None and f.net_debt_to_ebitda < 3)
+            add("comptes", "Dette nette inférieure à 3 fois l'EBITDA", float(light),
+                "trésorerie nette" if f.net_debt <= 0 else f"{n(f.net_debt_to_ebitda, 2)} fois")
+        if f.fcf_margin_pct is not None:
+            add("comptes", "Flux de trésorerie disponible positif", float(f.fcf_margin_pct > 0), f"{n(f.fcf_margin_pct)} % du chiffre d'affaires")
+        if f.per is not None and f.per_median_history is not None:
+            ratio = f.per / f.per_median_history
+            add("valorisation", "PER au plus égal à sa médiane historique", 1.0 if ratio <= 1 else 0.5 if ratio <= 1.25 else 0.0,
+                f"{n(f.per)} contre {n(f.per_median_history)}")
+        elif f.per is not None:
+            add("valorisation", "PER inférieur à 25", 1.0 if f.per < 25 else 0.5 if f.per < 35 else 0.0, n(f.per))
+        if f.fcf_yield_pct is not None:
+            add("valorisation", "Rendement du flux de trésorerie d'au moins 3 %", 1.0 if f.fcf_yield_pct >= 3 else 0.5 if f.fcf_yield_pct >= 1.5 else 0.0,
+                f"{n(f.fcf_yield_pct, 2)} %")
+        if f.payout_ratio_pct is not None:
+            add("valorisation", "Dividende couvert par le bénéfice", float(f.payout_ratio_pct <= 100), f"{n(f.payout_ratio_pct, 0)} % distribués")
+
+    add("tendance", "Cours au-dessus de sa moyenne 200 jours", float(ind.dist_sma200_pct > 0), f"{ind.dist_sma200_pct:+.1f} %".replace(".", ","))
+    add("tendance", "Moyenne 50 jours au-dessus de la moyenne 200 jours", float(ind.sma50 > ind.sma200), f"tendance {ind.trend}")
+    add("tendance", "Hors zone de surachat (RSI sous 70)", float(ind.rsi14 < 70), f"RSI {n(ind.rsi14)}")
+    add("tendance", "Rendement positif sur 20 séances", float(ind.ret_20d_pct > 0), f"{ind.ret_20d_pct:+.1f} %".replace(".", ","))
+
+    vol = ind.vol_annual_pct
+    add("risque", "Volatilité annualisée sous 25 %", 1.0 if vol <= 25 else 0.5 if vol <= 40 else 0.0, f"{n(vol)} %")
+    add("risque", "Cours à moins de 20 % de son plus haut", 1.0 if rk.current_drawdown_pct > -20 else 0.5 if rk.current_drawdown_pct > -35 else 0.0,
+        f"{n(rk.current_drawdown_pct)} %")
+    add("risque", "Pire mois sur vingt limité à 15 %", 1.0 if rk.var5_30d_pct > -15 else 0.5 if rk.var5_30d_pct > -25 else 0.0,
+        f"{n(rk.var5_30d_pct)} % à 30 jours")
+    add("risque", "Volatilité dans la moitié basse de son historique", float(rk.atr_pct_percentile <= 50), f"{rk.atr_pct_percentile:.0f}e centile")
+
+    context = {item.key: item for item in quant.context}
+    if "volatilite" in context:
+        vix = context["volatilite"].last
+        add("contexte", "Marché calme (VIX sous 20)", 1.0 if vix < 20 else 0.5 if vix < 30 else 0.0, f"VIX {n(vix)}")
+    if "actions_us" in context:
+        change = context["actions_us"].change_20d
+        add("contexte", "Actions américaines stables ou en hausse sur 20 séances", 1.0 if change > 0 else 0.5 if change > -5 else 0.0,
+            f"{change:+.1f} %".replace(".", ","))
+    return out
+
+
+def _category(score: int, risk_ratio: float, valuation_ratio: float | None, held: bool, vol: float) -> tuple[str, str]:
+    if risk_ratio < 0.3 or vol > 60:
+        return "Risque élevé", "la composante risque est faible ou la volatilité dépasse 60 % par an"
+    if held:
+        if score >= 50:
+            return "Position à conserver", "le dossier reste cohérent avec les critères de la grille"
+        return "Vente à étudier", "le dossier ne remplit plus la moitié des critères"
+    if score >= 80:
+        return "Opportunité intéressante", "le dossier remplit au moins 80 % des critères"
+    if score >= 65:
+        return "Achat à étudier", "le dossier remplit une nette majorité des critères"
+    if valuation_ratio is not None and valuation_ratio < 0.5 and score >= 45:
+        return "Attente d'un meilleur prix", "les comptes et la tendance tiennent, mais la valorisation est tendue"
+    return "Surveillance", "le dossier est partagé : pas assez de critères remplis pour agir"
+
+
+# --------------------------------------------------------------------------- #
+# Scénarios d'entrée
+# --------------------------------------------------------------------------- #
+def entry_scenarios(
+    quant: QuantReport, target: float, capital: float, risk_pct: float, max_position_pct: float,
+    fee_per_order: float, spread_pct: float, fx_rate: float = 1.0, allow_fractions: bool = False,
+) -> list[EntryScenario]:
+    """Plusieurs points d'entrée possibles, chacun avec son stop à 2 ATR, plutôt qu'un prix unique."""
+    price, atr, sma50 = quant.last_close, quant.indicators.atr14, quant.indicators.sma50
+    candidates = [("Au cours actuel", price), ("Sur repli d'un ATR", price - atr)]
+    if sma50 < price - 0.5 * atr:
+        candidates.append(("Sur repli vers la moyenne 50 jours", sma50))
+    out = []
+    for label, entry in candidates:
+        stop = entry - 2 * atr
+        if stop <= 0 or target <= entry:
+            continue
+        size = size_position(capital, entry, stop, risk_pct, max_position_pct, fee_per_order, fx_rate, allow_fractions)
+        spread_cost = size.quantity * entry * fx_rate * spread_pct / 100  # écart payé à l'achat puis à la vente
+        gain = size.quantity * (target - entry) * fx_rate - 2 * fee_per_order - spread_cost
+        out.append(
+            EntryScenario(
+                label=label,
+                entry=round(entry, 6),
+                stop=round(stop, 6),
+                target=round(target, 6),
+                reward_risk=round((target - entry) / (entry - stop), 2),
+                neutral_hit_prob_pct=round((entry - stop) / (target - stop) * 100, 1),
+                quantity=size.quantity,
+                amount=size.amount_base,
+                loss_at_stop=round(-(size.risk_base + spread_cost), 2) if size.quantity else 0.0,
+                gain_at_target=round(gain, 2) if size.quantity else 0.0,
+                warnings=size.warnings,
+            )
+        )
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Fiche complète
+# --------------------------------------------------------------------------- #
+def build_card(
+    quant: QuantReport,
+    close: pd.Series,
+    fundamentals: Fundamentals | None = None,
+    name: str = "",
+    held: bool = False,
+    capital: float = 10_000.0,
+    risk_pct: float = 1.0,
+    max_position_pct: float = 20.0,
+    fee_per_order: float = 0.0,
+    spread_pct: float = 0.1,
+    fx_rate: float = 1.0,
+    weights: dict | None = None,
+) -> AssetCard:
+    """Assemble la fiche d'un actif à partir du rapport quantitatif et, si elles existent, des comptes."""
+    kind = "société" if fundamentals is not None else "autre"
+    weights = (weights or WEIGHTS)[kind]
+    checks = _checks(quant, fundamentals)
+
+    points, maxima = {}, {}
+    for component, weight in weights.items():
+        own = [c for c in checks if c.component == component]
+        if not own or weight == 0:
+            continue
+        maxima[component] = float(weight)
+        points[component] = round(weight * sum(c.passed for c in own) / len(own), 1)
+    total_max = sum(maxima.values())
+    score = round(sum(points.values()) / total_max * 100) if total_max else 0
+
+    ranges = price_ranges(close)
+    vol = round(ewma_volatility(close) * math.sqrt(252) * 100, 1)
+    risk_ratio = points.get("risque", 0.0) / maxima["risque"] if maxima.get("risque") else 0.0
+    valuation_ratio = points["valorisation"] / maxima["valorisation"] if maxima.get("valorisation") else None
+    category, reason = _category(score, risk_ratio, valuation_ratio, held, vol)
+    level = quant.level("achat_atr_2x")
+    crypto = quant.ticker.upper().endswith(("-USD", "-EUR")) or "/" in quant.ticker
+
+    notes = [
+        "Le score mesure la cohérence du dossier avec des critères de prudence ; il ne prédit pas une hausse. "
+        "Aucun de ces critères ne bat le simple taux de base en validation glissante (voir research/RAPPORT_VALIDATION.md).",
+        "Les fourchettes à 80 % ont contenu le cours environ 80 % du temps sur vingt ans ; une fois sur cinq, "
+        "le cours en sort, et les baisses extrêmes sont plus fréquentes que ne le dit une loi normale.",
+    ]
+    if fundamentals is None:
+        notes.append("Pas de comptes pour cet actif : la grille ne porte que sur la tendance, le risque et le contexte.")
+    elif fundamentals.stale:
+        notes.append("Les derniers comptes ont plus de 18 mois : les critères fondamentaux sont à relativiser.")
+    if quant.backtest is not None and not quant.backtest.has_skill:
+        notes.append(quant.backtest.conclusion)
+
+    return AssetCard(
+        ticker=quant.ticker,
+        name=name or (fundamentals.name if fundamentals else quant.ticker),
+        currency=quant.currency,
+        as_of=quant.as_of,
+        price=quant.last_close,
+        kind=kind,
+        score=score,
+        component_scores=points,
+        component_max=maxima,
+        category=category,
+        category_reason=reason,
+        checks=checks,
+        ranges=ranges,
+        volatility_pct=vol,
+        risk_level="faible" if vol <= 15 else "modéré" if vol <= 30 else "élevé",
+        invalidation=level.price if level else None,
+        scenarios=entry_scenarios(
+            quant, ranges[-1].high, capital, risk_pct, max_position_pct, fee_per_order, spread_pct, fx_rate, crypto
+        ),
+        notes=notes,
+    )
+
+
+def scan(
+    tickers: list[str], held: set[str] | None = None, capital: float = 10_000.0, settings=None
+) -> tuple[list[AssetCard], dict[str, str]]:
+    """Analyse une liste d'actifs et les classe par score. Les échecs sont renvoyés à part."""
+    import fundamentals as fundamentals_module
+    from agents import quant_agent
+    from config import get_settings
+
+    settings = settings or get_settings()
+    held = {t.upper() for t in (held or set())}
+    cards, errors = [], {}
+    for ticker in dict.fromkeys(t.strip().upper() for t in tickers if t.strip()):
+        try:
+            quant, data = quant_agent.run(ticker, settings)
+            try:
+                accounts = fundamentals_module.fetch(ticker)
+            except Exception:
+                accounts = None  # fonds, crypto, ou comptes indisponibles
+            from data_provider import get_metadata
+
+            cards.append(
+                build_card(
+                    quant, data["Close"], accounts, name=get_metadata(ticker).get("name", ""),
+                    held=ticker in held, capital=capital,
+                    risk_pct=settings.risk_per_trade_pct, max_position_pct=settings.max_position_pct,
+                    spread_pct=settings.round_trip_cost_pct / 2,
+                )
+            )
+        except Exception as exc:
+            errors[ticker] = str(exc)
+    cards.sort(key=lambda card: -card.score)
+    return cards, errors

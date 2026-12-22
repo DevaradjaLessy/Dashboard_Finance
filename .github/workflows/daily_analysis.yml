@@ -59,6 +59,13 @@ jobs:
       - name: Évaluer les conseils arrivés à échéance (7 j et 30 j)
         run: python main.py --evaluate --stats -v
 
+      # Les alertes non plus ne demandent pas de clé Anthropic.
+      - name: Vérifier les alertes
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python main.py --alerts --telegram -v
+
       - name: Vérifier la clé Anthropic
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

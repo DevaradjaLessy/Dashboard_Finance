@@ -1,0 +1,408 @@
+{
+ "generated": "2026-12-22 16:24 UTC",
+ "universe": {
+  "SPY": "Actions États-Unis (ETF)",
+  "QQQ": "Technologie États-Unis (ETF)",
+  "IWM": "Petites valeurs États-Unis (ETF)",
+  "EFA": "Actions développées hors États-Unis (ETF)",
+  "EEM": "Actions émergentes (ETF)",
+  "TLT": "Obligations d'État longues (ETF)",
+  "GLD": "Or (ETF)",
+  "^FCHI": "CAC 40",
+  "^GDAXI": "DAX",
+  "AAPL": "Apple",
+  "MSFT": "Microsoft",
+  "JPM": "JPMorgan",
+  "XOM": "ExxonMobil",
+  "MC.PA": "LVMH",
+  "AIR.PA": "Airbus",
+  "BTC-USD": "Bitcoin"
+ },
+ "data_start": "2000-01-03",
+ "data_end": "2026-12-21",
+ "direction": {
+  "1 semaine": [
+   {
+    "modèle": "Taux de base (étalon)",
+    "n": 13688,
+    "brier": 0.2474,
+    "gain_vs_étalon_pct": 0.0,
+    "t": 0.0,
+    "significatif": false,
+    "log_loss": 0.688,
+    "bon_sens_pct": 55.3,
+    "erreur_calibration_pct": 0.4
+   },
+   {
+    "modèle": "Tendance (moyenne 200 jours)",
+    "n": 13688,
+    "brier": 0.2481,
+    "gain_vs_étalon_pct": -0.28,
+    "t": -2.56,
+    "significatif": false,
+    "log_loss": 0.6894,
+    "bon_sens_pct": 54.6,
+    "erreur_calibration_pct": 0.9
+   },
+   {
+    "modèle": "Régression logistique",
+    "n": 13688,
+    "brier": 0.2477,
+    "gain_vs_étalon_pct": -0.13,
+    "t": -0.75,
+    "significatif": false,
+    "log_loss": 0.6889,
+    "bon_sens_pct": 55.5,
+    "erreur_calibration_pct": 0.3
+   },
+   {
+    "modèle": "Gradient boosting",
+    "n": 13688,
+    "brier": 0.2477,
+    "gain_vs_étalon_pct": -0.13,
+    "t": -0.92,
+    "significatif": false,
+    "log_loss": 0.6886,
+    "bon_sens_pct": 55.2,
+    "erreur_calibration_pct": 0.6
+   },
+   {
+    "modèle": "Moyenne des modèles",
+    "n": 13688,
+    "brier": 0.2473,
+    "gain_vs_étalon_pct": 0.04,
+    "t": 0.54,
+    "significatif": false,
+    "log_loss": 0.6878,
+    "bon_sens_pct": 55.5,
+    "erreur_calibration_pct": 0.2
+   }
+  ],
+  "1 mois": [
+   {
+    "modèle": "Taux de base (étalon)",
+    "n": 13634,
+    "brier": 0.2427,
+    "gain_vs_étalon_pct": 0.0,
+    "t": 0.0,
+    "significatif": false,
+    "log_loss": 0.6785,
+    "bon_sens_pct": 59.0,
+    "erreur_calibration_pct": 1.5
+   },
+   {
+    "modèle": "Tendance (moyenne 200 jours)",
+    "n": 13634,
+    "brier": 0.2446,
+    "gain_vs_étalon_pct": -0.77,
+    "t": -3.56,
+    "significatif": false,
+    "log_loss": 0.6824,
+    "bon_sens_pct": 58.4,
+    "erreur_calibration_pct": 3.5
+   },
+   {
+    "modèle": "Régression logistique",
+    "n": 13634,
+    "brier": 0.2445,
+    "gain_vs_étalon_pct": -0.73,
+    "t": -2.56,
+    "significatif": false,
+    "log_loss": 0.6827,
+    "bon_sens_pct": 58.8,
+    "erreur_calibration_pct": 3.3
+   },
+   {
+    "modèle": "Gradient boosting",
+    "n": 13634,
+    "brier": 0.2454,
+    "gain_vs_étalon_pct": -1.11,
+    "t": -3.03,
+    "significatif": false,
+    "log_loss": 0.684,
+    "bon_sens_pct": 57.7,
+    "erreur_calibration_pct": 3.9
+   },
+   {
+    "modèle": "Moyenne des modèles",
+    "n": 13634,
+    "brier": 0.2433,
+    "gain_vs_étalon_pct": -0.26,
+    "t": -1.71,
+    "significatif": false,
+    "log_loss": 0.6798,
+    "bon_sens_pct": 59.0,
+    "erreur_calibration_pct": 1.7
+   }
+  ],
+  "3 mois": [
+   {
+    "modèle": "Taux de base (étalon)",
+    "n": 13500,
+    "brier": 0.2314,
+    "gain_vs_étalon_pct": 0.0,
+    "t": 0.0,
+    "significatif": false,
+    "log_loss": 0.6564,
+    "bon_sens_pct": 65.1,
+    "erreur_calibration_pct": 4.0
+   },
+   {
+    "modèle": "Tendance (moyenne 200 jours)",
+    "n": 13500,
+    "brier": 0.2358,
+    "gain_vs_étalon_pct": -1.89,
+    "t": -2.56,
+    "significatif": false,
+    "log_loss": 0.6657,
+    "bon_sens_pct": 62.7,
+    "erreur_calibration_pct": 6.2
+   },
+   {
+    "modèle": "Régression logistique",
+    "n": 13500,
+    "brier": 0.2329,
+    "gain_vs_étalon_pct": -0.62,
+    "t": -0.75,
+    "significatif": false,
+    "log_loss": 0.6598,
+    "bon_sens_pct": 64.3,
+    "erreur_calibration_pct": 3.0
+   },
+   {
+    "modèle": "Gradient boosting",
+    "n": 13500,
+    "brier": 0.2375,
+    "gain_vs_étalon_pct": -2.63,
+    "t": -2.1,
+    "significatif": false,
+    "log_loss": 0.6688,
+    "bon_sens_pct": 62.7,
+    "erreur_calibration_pct": 5.0
+   },
+   {
+    "modèle": "Moyenne des modèles",
+    "n": 13500,
+    "brier": 0.2326,
+    "gain_vs_étalon_pct": -0.49,
+    "t": -0.92,
+    "significatif": false,
+    "log_loss": 0.6584,
+    "bon_sens_pct": 64.7,
+    "erreur_calibration_pct": 3.9
+   }
+  ],
+  "6 mois": [
+   {
+    "modèle": "Taux de base (étalon)",
+    "n": 13298,
+    "brier": 0.2221,
+    "gain_vs_étalon_pct": 0.0,
+    "t": 0.0,
+    "significatif": false,
+    "log_loss": 0.6425,
+    "bon_sens_pct": 68.9,
+    "erreur_calibration_pct": 5.6
+   },
+   {
+    "modèle": "Tendance (moyenne 200 jours)",
+    "n": 13298,
+    "brier": 0.2286,
+    "gain_vs_étalon_pct": -2.9,
+    "t": -1.65,
+    "significatif": false,
+    "log_loss": 0.6568,
+    "bon_sens_pct": 66.0,
+    "erreur_calibration_pct": 7.7
+   },
+   {
+    "modèle": "Régression logistique",
+    "n": 13298,
+    "brier": 0.221,
+    "gain_vs_étalon_pct": 0.52,
+    "t": 0.22,
+    "significatif": false,
+    "log_loss": 0.636,
+    "bon_sens_pct": 68.0,
+    "erreur_calibration_pct": 4.6
+   },
+   {
+    "modèle": "Gradient boosting",
+    "n": 13298,
+    "brier": 0.231,
+    "gain_vs_étalon_pct": -4.02,
+    "t": -1.55,
+    "significatif": false,
+    "log_loss": 0.6564,
+    "bon_sens_pct": 65.4,
+    "erreur_calibration_pct": 8.9
+   },
+   {
+    "modèle": "Moyenne des modèles",
+    "n": 13298,
+    "brier": 0.2228,
+    "gain_vs_étalon_pct": -0.3,
+    "t": -0.21,
+    "significatif": false,
+    "log_loss": 0.6394,
+    "bon_sens_pct": 68.2,
+    "erreur_calibration_pct": 4.8
+   }
+  ],
+  "12 mois": [
+   {
+    "modèle": "Taux de base (étalon)",
+    "n": 12895,
+    "brier": 0.2053,
+    "gain_vs_étalon_pct": 0.0,
+    "t": 0.0,
+    "significatif": false,
+    "log_loss": 0.6153,
+    "bon_sens_pct": 74.3,
+    "erreur_calibration_pct": 9.7
+   },
+   {
+    "modèle": "Tendance (moyenne 200 jours)",
+    "n": 12895,
+    "brier": 0.2135,
+    "gain_vs_étalon_pct": -3.99,
+    "t": -1.19,
+    "significatif": false,
+    "log_loss": 0.6369,
+    "bon_sens_pct": 71.8,
+    "erreur_calibration_pct": 13.4
+   },
+   {
+    "modèle": "Régression logistique",
+    "n": 12895,
+    "brier": 0.1984,
+    "gain_vs_étalon_pct": 3.35,
+    "t": 1.25,
+    "significatif": false,
+    "log_loss": 0.5909,
+    "bon_sens_pct": 74.1,
+    "erreur_calibration_pct": 5.4
+   },
+   {
+    "modèle": "Gradient boosting",
+    "n": 12895,
+    "brier": 0.2153,
+    "gain_vs_étalon_pct": -4.89,
+    "t": -0.89,
+    "significatif": false,
+    "log_loss": 0.6273,
+    "bon_sens_pct": 70.0,
+    "erreur_calibration_pct": 11.4
+   },
+   {
+    "modèle": "Moyenne des modèles",
+    "n": 12895,
+    "brier": 0.204,
+    "gain_vs_étalon_pct": 0.63,
+    "t": 0.47,
+    "significatif": false,
+    "log_loss": 0.6026,
+    "bon_sens_pct": 73.9,
+    "erreur_calibration_pct": 9.3
+   }
+  ]
+ },
+ "volatility": [
+  {
+   "modèle": "Volatilité du mois écoulé (étalon)",
+   "n": 3223,
+   "rmse_points": 11.35,
+   "gain_vs_étalon_pct": 0.0,
+   "qlike": 0.4555,
+   "biais_points": -0.08,
+   "couverture_fourchette_80_pct": 78.3
+  },
+  {
+   "modèle": "Moyenne sur un an",
+   "n": 3223,
+   "rmse_points": 11.4,
+   "gain_vs_étalon_pct": -0.4,
+   "qlike": 0.4125,
+   "biais_points": 1.46,
+   "couverture_fourchette_80_pct": 83.9
+  },
+  {
+   "modèle": "Lissage exponentiel (EWMA)",
+   "n": 3223,
+   "rmse_points": 10.66,
+   "gain_vs_étalon_pct": 6.1,
+   "qlike": 0.3701,
+   "biais_points": 0.38,
+   "couverture_fourchette_80_pct": 80.5
+  },
+  {
+   "modèle": "GARCH(1,1)",
+   "n": 3223,
+   "rmse_points": 10.81,
+   "gain_vs_étalon_pct": 4.8,
+   "qlike": 0.2978,
+   "biais_points": 2.57,
+   "couverture_fourchette_80_pct": 85.8
+  },
+  {
+   "modèle": "Moyenne EWMA + GARCH",
+   "n": 3223,
+   "rmse_points": 10.49,
+   "gain_vs_étalon_pct": 7.6,
+   "qlike": 0.3116,
+   "biais_points": 1.47,
+   "couverture_fourchette_80_pct": 83.3
+  }
+ ],
+ "calibrated_interval": {
+  "modèle": "Moyenne EWMA + GARCH",
+  "n": 2647,
+  "couverture_fourchette_80_pct": 77.0,
+  "sous_la_borne_basse_pct": 11.1
+ },
+ "interval_coverage": [
+  {
+   "horizon": "1 semaine",
+   "n": 13591,
+   "couverture_centrée_sur_zéro_pct": 81.1,
+   "couverture_avec_dérive_pct": 81.4,
+   "sous_la_borne_basse_pct": 10.1
+  },
+  {
+   "horizon": "1 mois",
+   "n": 3233,
+   "couverture_centrée_sur_zéro_pct": 80.2,
+   "couverture_avec_dérive_pct": 80.3,
+   "sous_la_borne_basse_pct": 10.7
+  },
+  {
+   "horizon": "3 mois",
+   "n": 1068,
+   "couverture_centrée_sur_zéro_pct": 77.0,
+   "couverture_avec_dérive_pct": 79.1,
+   "sous_la_borne_basse_pct": 11.6
+  },
+  {
+   "horizon": "6 mois",
+   "n": 528,
+   "couverture_centrée_sur_zéro_pct": 72.0,
+   "couverture_avec_dérive_pct": 75.0,
+   "sous_la_borne_basse_pct": 13.3
+  },
+  {
+   "horizon": "12 mois",
+   "n": 258,
+   "couverture_centrée_sur_zéro_pct": 66.3,
+   "couverture_avec_dérive_pct": 71.3,
+   "sous_la_borne_basse_pct": 12.0
+  }
+ ],
+ "conclusions": [
+  "Sens du cours : aucun modèle, du plus simple au plus élaboré, ne bat de façon significative le simple taux de base hors échantillon, à aucun horizon. Ajouter de la complexité (réseaux de neurones, transformers) à ce stade augmenterait le risque de surapprentissage sans base mesurée.",
+  "Le modèle le plus souple n'est pas le meilleur : pire résultat mesuré, Gradient boosting (-4.89 % face à l'étalon).",
+  "Volatilité : elle se prévoit. Moyenne EWMA + GARCH réduit l'erreur de 7.6 % face à la simple reconduction du mois écoulé.",
+  "Fourchettes de cours à un mois : annoncée à 80 %, la fourchette construite avec « Lissage exponentiel (EWMA) » contient réellement le cours 80.5 % du temps. La recalibrer par quantiles historiques n'apporte rien (77.0 %).",
+  "Fourchettes selon l'horizon : couverture réelle à moins de 4 points des 80 % annoncés pour 1 semaine, 1 mois, 3 mois ; écart plus grand pour 6 mois (75.0 %), 12 mois (71.3 %). Une fourchette dit jusqu'où le cours peut aller, pas dans quel sens.",
+  "Conséquence pour le produit : l'effort d'ingénierie doit porter sur le risque (volatilité, fourchettes, pertes extrêmes, taille de position), où la prévision a une valeur mesurée, et non sur un pronostic de sens."
+ ]
+}

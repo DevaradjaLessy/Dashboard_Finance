@@ -86,6 +86,37 @@ def print_stats() -> None:
     print(f"Évaluations en attente : {perf['en_attente']}")
 
 
+def run_alerts(send: bool) -> None:
+    import alerts
+
+    messages, errors = alerts.check_all()
+    for ticker, error in errors.items():
+        log.warning("alertes : %s indisponible (%s)", ticker, error)
+    if not messages:
+        print("Aucune nouvelle alerte.")
+        return
+    print("\n=== Alertes ===")
+    for message in messages:
+        print(f"  - {message}")
+    if send:
+        telegram_notifier.send_report("Alertes\n\n" + "\n".join(f"- {m}" for m in messages))
+
+
+def run_scan(tickers: list[str]) -> None:
+    import opportunity
+
+    cards, errors = opportunity.scan(tickers)
+    print("\n=== Grille de lecture (part des critères de prudence remplis ; ne prédit pas une hausse) ===")
+    for card in cards:
+        month = card.ranges[1]
+        print(
+            f"  {card.ticker:<10} {card.score:>3}/100  {card.category:<28} risque {card.risk_level:<7} "
+            f"fourchette à 1 mois : {fmt_price(month.low)} – {fmt_price(month.high)}"
+        )
+    for ticker, error in errors.items():
+        print(f"  {ticker:<10} indisponible : {error}")
+
+
 def run_evaluation() -> None:
     done = database.evaluate_due()
     if not done:
@@ -162,6 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stats", action="store_true", help="affiche le taux de réussite réel")
     parser.add_argument("--telegram", action="store_true", help="envoie chaque rapport sur Telegram")
     parser.add_argument("--html", action="store_true", help="génère la page docs/index.html")
+    parser.add_argument("--scan", action="store_true", help="classe les actifs selon la grille de lecture (sans LLM)")
+    parser.add_argument("--alerts", action="store_true", help="vérifie les alertes et les envoie avec --telegram")
     parser.add_argument("--no-save", action="store_true", help="n'enregistre pas la recommandation")
     parser.add_argument("--force", action="store_true", help="relance l'analyse même si elle existe déjà")
     parser.add_argument("-v", "--verbose", action="store_true", help="journal détaillé")
@@ -175,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     # Majuscules et dédoublonnage : « aaa » et « AAA » ne font qu'une analyse.
     requested = list(args.tickers) + (list(get_settings().watchlist) if args.watchlist else [])
     tickers = list(dict.fromkeys(t.strip().upper() for t in requested if t.strip()))
-    if not (tickers or args.evaluate or args.stats or args.html):
+    if not (tickers or args.evaluate or args.stats or args.html or args.alerts):
         parser.print_help()
         return 2
 
@@ -185,9 +218,17 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # l'évaluation sera retentée à la prochaine exécution
             log.exception("évaluation interrompue (%s)", type(exc).__name__)
 
+    if args.alerts:
+        try:
+            run_alerts(args.telegram)
+        except Exception as exc:
+            log.exception("vérification des alertes interrompue (%s)", type(exc).__name__)
+
     failures = 0
     results: list[AnalysisResult] = []
-    if tickers and args.quant_only:
+    if tickers and args.scan:
+        run_scan(tickers)
+    elif tickers and args.quant_only:
         for ticker in tickers:
             try:
                 print_quant(ticker)

@@ -1,0 +1,5 @@
+# Bibliothèques du laboratoire de recherche (python -m research.lab).
+# Elles ne sont pas nécessaires à l'application ni au workflow quotidien.
+-r requirements.txt
+scikit-learn>=1.4,<2
+arch>=7.0,<10
