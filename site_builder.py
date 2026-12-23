@@ -91,15 +91,12 @@ def _api_usage(settings: Settings) -> dict | None:
     except Exception as exc:
         log.warning("suivi des dépenses illisible : %s", exc)
         return None
-    def present(flag: str, fallback: bool) -> bool:
-        value = os.environ.get(flag, "").strip().lower()
-        return value == "true" if value in ("true", "false") else fallback
-
     return {
         "status": status,
-        # Présence des clés, jamais leur valeur.
-        "keys": {"openrouter": present("CLE_OPENROUTER", bool(settings.openrouter_key_for("cio"))),
-                 "anthropic": present("CLE_ANTHROPIC", settings.anthropic_key_available("cio"))},
+        # Présence des clés, jamais leur valeur. Une clé compte si elle est fournie sous son nom
+        # ou trouvée dans le secret unique « API ».
+        "keys": {"openrouter": bool(settings.openrouter_key_for("cio")),
+                 "anthropic": settings.anthropic_key_available("cio") or os.environ.get("CLE_ANTHROPIC", "").lower() == "true"},
         "openrouter": {**summary["providers"]["openrouter"], "account": account},
         "anthropic": summary["providers"]["anthropic"],
         "models": summary["models"][:12],

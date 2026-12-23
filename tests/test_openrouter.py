@@ -199,3 +199,33 @@ def test_agents_et_assistant_passent_par_openrouter(monkeypatch, sent):
     reply = assistant.ask("Bonjour ?")
     assert reply == {"answer": "Voici la réponse.", "tools": []}
     assert {t["function"]["name"] for t in calls[-1]["payload"]["tools"]} >= {"analyser_actif", "consulter_portefeuille"}
+
+
+def test_cle_anthropic_refusee_repli_sur_openrouter(monkeypatch, sent):
+    """Si l'API Anthropic refuse la clé, le même modèle Claude est servi par OpenRouter."""
+    import anthropic
+
+    calls, queue = sent
+    clear_keys(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-refusee")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    httpx = anthropic._exceptions.httpx2
+    refusal = anthropic.AuthenticationError(
+        "invalid x-api-key", response=httpx.Response(401, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages")), body=None)
+
+    class Refusing:
+        class messages:
+            @staticmethod
+            def parse(**kwargs):
+                raise refusal
+        beta = type("Beta", (), {"messages": messages})
+
+    monkeypatch.setattr(llm_client, "_client", lambda key: Refusing)
+    queue.append(FakeResponse(answer(json.dumps({"resume": "ok", "note": 5}))))
+    assert get_settings().provider_for("cio") == "anthropic"
+    assert llm_client.call_structured("cio", "s", "u", Avis).note == 5
+    assert calls[-1]["payload"]["model"] == "anthropic/claude-opus-5.6"
+    # Sans clé OpenRouter, l'erreur reste claire.
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    with pytest.raises(llm_client.LLMError, match="clé API refusée"):
+        llm_client.call_structured("cio", "s", "u", Avis)

@@ -139,3 +139,29 @@ def test_plafond_et_cadence_suspendent_les_analyses(tmp_path, monkeypatch, capsy
     args.force, called[:] = False, []
     main.analyse_tickers(["AAA", "BBB"], args)
     assert called == ["BBB"] and "dernière analyse il y a 0 jour(s)" in capsys.readouterr().out
+
+
+def test_secret_unique_contenant_les_deux_cles(monkeypatch, capsys):
+    import config
+
+    clear_keys(monkeypatch)
+    for name in ("API", "API_KEYS", "GITHUB_ACTIONS"):
+        monkeypatch.delenv(name, raising=False)
+    or_key, ant_key = "sk-or-v1-" + "a1" * 20, "sk-ant-api03-" + "B2_" * 12
+    monkeypatch.setenv("API", f"clée open routeur : {or_key}\nclé anthropic = {ant_key} (ne pas partager)")
+    assert config.load_combined_keys() == ["OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"]
+    settings = get_settings()
+    assert settings.openrouter_key_for("risk") == or_key and settings.anthropic_key_available("cio")
+    assert settings.provider_for("cio") == "anthropic" and settings.provider_for("risk") == "openrouter"
+    assert capsys.readouterr().out == ""  # hors de GitHub, rien n'est écrit
+
+    # Une clé déjà fournie sous son propre nom n'est pas remplacée ; dans GitHub, la clé extraite est masquée.
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-nommee")
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert config.load_combined_keys() == ["ANTHROPIC_API_KEY"]
+    assert get_settings().openrouter_key_for("cio") == "sk-or-nommee"
+    assert capsys.readouterr().out.strip() == f"::add-mask::{ant_key}"
+    monkeypatch.setenv("API", "texte sans clé")
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert config.load_combined_keys() == []

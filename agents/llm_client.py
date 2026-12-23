@@ -117,13 +117,26 @@ def call_structured(
             last_problem = f"sortie non conforme au schéma ({type(exc).__name__})"
             log.warning("agent %s, tentative %d : %s", role, attempt, last_problem)
             continue
-        except anthropic.AuthenticationError as exc:
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
+            # Clé Anthropic refusée ou sans accès à ce modèle : si une clé OpenRouter existe, le même
+            # modèle Claude est servi par OpenRouter plutôt que de perdre l'analyse en cours.
+            if settings.openrouter_key_for(role):
+                from agents import openrouter_client
+
+                log.warning("agent %s : clé Anthropic refusée (%s), repli sur OpenRouter", role, type(exc).__name__)
+                try:
+                    return openrouter_client.structured(
+                        model, settings.effort_for(role), settings.openrouter_key_for(role), system, user, schema,
+                        who=f"agent {role}", role=role,
+                    )
+                except openrouter_client.OpenRouterError as fallback_error:
+                    raise LLMError(str(fallback_error)) from fallback_error
+            if isinstance(exc, anthropic.PermissionDeniedError):
+                raise LLMError(f"agent {role} : cette clé n'a pas accès au modèle {model}.") from exc
             raise LLMError(
                 f"agent {role} : clé API refusée. Vérifiez ANTHROPIC_API_KEY "
                 f"(ou ANTHROPIC_API_KEY_{role.upper()})."
             ) from exc
-        except anthropic.PermissionDeniedError as exc:
-            raise LLMError(f"agent {role} : cette clé n'a pas accès au modèle {model}.") from exc
         except anthropic.NotFoundError as exc:
             raise LLMError(f"agent {role} : modèle inconnu « {model} ».") from exc
         except anthropic.RateLimitError as exc:

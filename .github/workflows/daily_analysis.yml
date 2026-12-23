@@ -3,8 +3,9 @@
 # rédige en plus l'analyse avancée des actifs demandés : c'est la seule étape payante.
 #
 # À configurer une fois dans le dépôt (Settings > Secrets and variables > Actions) :
-#   Secrets   : OPENROUTER_API_KEY ou ANTHROPIC_API_KEY (une seule suffit ; sans clé, tout le
-#               reste fonctionne et seule l'analyse rédigée est sautée),
+#   Secrets   : OPENROUTER_API_KEY et/ou ANTHROPIC_API_KEY — ou un seul secret nommé API contenant
+#               les deux clés, chacune reconnue à son préfixe (sans clé, tout le reste fonctionne
+#               et seule l'analyse rédigée est sautée),
 #               TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (facultatifs : alertes sur le téléphone)
 #   Variables : WATCHLIST (ex. "SPY,BTC-USD,GC=F"), MODEL_NEWS, MODEL_RISK, MODEL_CIO,
 #               DISPLAY_MODE, BASE_CURRENCY, SPEND_ALERT_STEP_EUR (10), MONTHLY_BUDGET_EUR (0 = aucun),
@@ -53,7 +54,7 @@ jobs:
       MONTHLY_BUDGET_EUR: ${{ vars.MONTHLY_BUDGET_EUR }}
       ANALYSIS_EVERY_DAYS: ${{ vars.ANALYSIS_EVERY_DAYS }}
       # Seule l'existence d'une clé est exposée ici, jamais sa valeur.
-      CLE_DISPONIBLE: ${{ secrets.OPENROUTER_API_KEY != '' || secrets.ANTHROPIC_API_KEY != '' }}
+      CLE_DISPONIBLE: ${{ secrets.OPENROUTER_API_KEY != '' || secrets.ANTHROPIC_API_KEY != '' || secrets.API != '' }}
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v7
@@ -96,6 +97,7 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          API: ${{ secrets.API }}  # secret unique contenant les deux clés
           ANTHROPIC_API_KEY_NEWS: ${{ secrets.ANTHROPIC_API_KEY_NEWS }}
           ANTHROPIC_API_KEY_RISK: ${{ secrets.ANTHROPIC_API_KEY_RISK }}
           ANTHROPIC_API_KEY_CIO: ${{ secrets.ANTHROPIC_API_KEY_CIO }}
@@ -108,6 +110,7 @@ jobs:
         if: always()
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          API: ${{ secrets.API }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py --spend --telegram

@@ -456,7 +456,7 @@ function renderApi() {
     [["openrouter", "Clé OpenRouter", "OPENROUTER_API_KEY"], ["anthropic", "Clé Anthropic", "ANTHROPIC_API_KEY"]].forEach(([id, label, secret]) => {
       const ok = api.keys[id], badge = el("div", "badge " + (ok ? "good" : ""));
       const icon = el("span", "", ok ? "✓" : "✕"); icon.setAttribute("aria-hidden", "true");
-      badge.append(icon, el("span", "", label + (ok ? " détectée" : " absente : aucun secret nommé " + secret)));
+      badge.append(icon, el("span", "", label + (ok ? " détectée" : " absente (secret " + secret + ", ou clé dans le secret API)")));
       badge.style.marginRight = "8px"; alerts.append(badge);
     });
   }

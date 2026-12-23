@@ -20,6 +20,37 @@ from dotenv import load_dotenv
 # Charge le fichier .env situé à côté de ce fichier (sans écraser l'environnement réel).
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
+# Secret unique : les deux clés peuvent être collées ensemble, avec ou sans texte autour, dans une
+# seule variable nommée API (ou API_KEYS). Chaque clé est reconnue à son préfixe.
+COMBINED_KEY_VARIABLES = ("API", "API_KEYS")
+KEY_PATTERNS = {"OPENROUTER_API_KEY": r"sk-or-[A-Za-z0-9_-]{20,}", "ANTHROPIC_API_KEY": r"sk-ant-[A-Za-z0-9_-]{20,}"}
+
+
+def load_combined_keys() -> list[str]:
+    """Extrait les clés d'un secret unique et les range dans leurs variables habituelles.
+
+    Une clé déjà fournie sous son propre nom n'est jamais remplacée. Renvoie le nom des
+    variables renseignées par cette fonction (jamais leur valeur).
+    """
+    import re
+
+    text = "\n".join(os.getenv(name, "") for name in COMBINED_KEY_VARIABLES)
+    filled = []
+    for variable, pattern in KEY_PATTERNS.items():
+        if os.getenv(variable, "").strip():
+            continue
+        found = re.search(pattern, text)
+        if found:
+            os.environ[variable] = found.group(0)
+            filled.append(variable)
+            if os.getenv("GITHUB_ACTIONS") == "true":
+                # Demande à GitHub de masquer cette clé si elle apparaissait un jour dans un journal.
+                print(f"::add-mask::{found.group(0)}")
+    return filled
+
+
+load_combined_keys()
+
 BASE_DIR = Path(__file__).resolve().parent
 
 # Rôles LLM du pipeline, dans l'ordre d'exécution.
