@@ -10,7 +10,7 @@ import opportunity as op
 import portfolio as pf
 import telegram_notifier
 from config import get_settings
-from report import fmt_price
+from report import fmt_price, verdict_label
 import charts
 import ui
 from ui import money, page_header, show, theme
@@ -123,7 +123,46 @@ def show_card(card: op.AssetCard) -> None:
     with st.expander("Comment lire cette fiche"):
         for note in card.notes:
             st.markdown(f"- {note}")
-    st.page_link("views/analyse.py", label="Ouvrir l'analyse détaillée (statistiques, test glissant, rapport des agents)", icon="📈")
+    advanced_analysis(card)
+    st.page_link("views/analyse.py", label="Ouvrir l'analyse détaillée (statistiques, test glissant, simulation)", icon="📈")
+
+
+def advanced_analysis(card: op.AssetCard) -> None:
+    """Analyse à plusieurs modèles, lancée seulement sur demande : c'est elle qui coûte."""
+    import portfolio as pf
+    from agents.llm_client import LLMError
+    from orchestrator import run_analysis
+
+    ui.section("Analyse avancée, avant de décider")
+    lineup = " · ".join(f"{label} : {settings.model_for(role)}"
+                        for role, label in (("news", "actualités"), ("risk", "avocat du diable"), ("cio", "décision")))
+    st.caption(
+        "Trois modèles se répartissent le travail (" + lineup + "). Vous obtenez la thèse haussière et baissière, trois "
+        "scénarios, le niveau qui invaliderait l'idée, une taille de position et une conclusion adaptée à votre situation "
+        "(actif détenu ou non). Coût : environ 0,40 $ par analyse. Elle ne prédit pas le sens du cours : elle vérifie "
+        "qu'une décision résiste à la contradiction."
+    )
+    if not settings.has_llm_key("cio"):
+        st.info("Aucune clé de modèle n'est configurée (OPENROUTER_API_KEY ou ANTHROPIC_API_KEY dans le fichier .env).")
+        return
+    if st.button(f"Lancer l'analyse avancée de {card.ticker}", key=f"advanced-{card.ticker}"):
+        try:
+            with st.status("Analyse avancée en cours…", expanded=True) as status:
+                result = run_analysis(card.ticker, settings, on_step=st.write, position=pf.situation(card.ticker, settings))
+                status.update(label="Analyse terminée", state="complete", expanded=False)
+            st.session_state["advanced"] = (card.ticker, result.reco.verdict, result.reco.confidence, result.report_md)
+        except LLMError as exc:
+            st.error(f"Analyse impossible : {exc}")
+        except Exception as exc:
+            st.error(f"Analyse interrompue ({type(exc).__name__}) : {exc}")
+    stored = st.session_state.get("advanced")
+    if stored and stored[0] == card.ticker:
+        ticker, verdict, confidence, report_md = stored
+        tone = {"INVESTIR": "good", "VENDRE": "serious"}.get(verdict)
+        ui.badge(f"{verdict_label(verdict, settings.display_mode)} · confiance {confidence}/100", tone)
+        with st.expander("Lire le rapport complet", expanded=True):
+            st.markdown(report_md)
+        st.caption("Analyse enregistrée : elle sera jugée à 7 et 30 jours sur les cours réels (onglet historique de l'analyse détaillée).")
 
 
 # --------------------------------------------------------------------------- #

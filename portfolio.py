@@ -347,6 +347,30 @@ def _slices(positions: list[Position], key: str, total: float) -> list[Slice]:
     ]
 
 
+def situation(ticker: str, settings=None) -> dict | None:
+    """Situation de l'utilisateur sur un actif, pour éclairer une analyse : détenu ou non, poids, plus-value.
+
+    Renvoie None quand aucun portefeuille n'est enregistré (cas du workflow GitHub, qui ne voit jamais
+    `portfolio.db`). Une panne de données renvoie aussi None : l'analyse se fait alors sans cette information.
+    """
+    try:
+        transactions, market, assets = load(settings)
+        if market is None or not transactions:
+            return None
+        summary = summarize(transactions, market, assets)
+    except Exception:
+        return None
+    position = next((p for p in summary.positions if p.ticker == ticker.upper() and p.quantity > 0), None)
+    if position is None:
+        return {"detenu": False, "valeur_du_portefeuille": round(summary.value_base, 2), "devise": summary.base_currency}
+    return {
+        "detenu": True, "quantite": position.quantity, "prix_de_revient": round(position.avg_cost, 4),
+        "poids_dans_le_portefeuille_pct": round(position.weight_pct, 1),
+        "plus_value_latente_pct": position.pnl_pct, "valeur_de_la_position": round(position.value_base, 2),
+        "valeur_du_portefeuille": round(summary.value_base, 2), "devise": summary.base_currency,
+    }
+
+
 def summarize(
     transactions: list[Transaction],
     market: MarketData,

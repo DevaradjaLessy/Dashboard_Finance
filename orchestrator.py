@@ -94,6 +94,7 @@ def run_analysis(
     save: bool = True,
     skip_if_recorded: bool = False,
     on_step: Callable[[str], None] | None = None,
+    position: dict | None = None,
 ) -> AnalysisResult:
     """Analyse complète d'un actif.
 
@@ -103,6 +104,8 @@ def run_analysis(
         skip_if_recorded: si une recommandation existe déjà pour la dernière séance,
             s'arrête après le calcul quantitatif (aucun appel LLM, aucun coût).
         on_step: fonction appelée avec le nom de chaque étape (barre de progression).
+        position: situation de l'utilisateur sur l'actif (`portfolio.situation`) ; la décision en
+            tient compte. Elle n'est ni enregistrée dans la base ni publiée.
     """
     settings = settings or get_settings()
     step = on_step or (lambda _name: None)
@@ -130,13 +133,13 @@ def run_analysis(
     result.risk = risk_agent.run(quant, result.news, settings, result.fundamentals)
 
     step("Arbitrage du CIO")
-    result.decision = cio_agent.decide(quant, result.news, result.risk, settings, result.fundamentals)
+    result.decision = cio_agent.decide(quant, result.news, result.risk, settings, result.fundamentals, position)
     result.reco = cio_agent.finalize(result.decision, quant)
     result.models = {role: settings.model_for(role) for role in ROLES}
 
     result.report_md = render_markdown(
         quant, result.news, result.risk, result.decision, result.reco, settings.display_mode,
-        result.fundamentals,
+        result.fundamentals, position,
     )
 
     if save:

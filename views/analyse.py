@@ -70,7 +70,10 @@ if ticker and (run_full or run_quant):
             st.session_state["result"] = AnalysisResult(ticker=ticker, quant=quant, data=data)
         else:
             with st.status("Analyse en cours…", expanded=True) as status:
-                result = run_analysis(ticker, settings, save=save, on_step=st.write)
+                import portfolio as pf
+
+                result = run_analysis(ticker, settings, save=save, on_step=st.write,
+                                      position=pf.situation(ticker, settings))
                 status.update(label="Analyse terminée", state="complete", expanded=False)
             st.session_state["result"] = result
             st.session_state["notice"] = None

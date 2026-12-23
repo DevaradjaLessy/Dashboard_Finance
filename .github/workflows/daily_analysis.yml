@@ -1,6 +1,6 @@
 # Travail du soir : juger les analyses passées, vérifier les alertes, enregistrer les
-# prévisions du moteur, rédiger les analyses (si une clé de modèle est fournie), puis
-# republier la page.
+# prévisions du moteur, puis republier la page. Lancé à la main (« Run workflow »), il
+# rédige en plus l'analyse avancée des actifs demandés : c'est la seule étape payante.
 #
 # À configurer une fois dans le dépôt (Settings > Secrets and variables > Actions) :
 #   Secrets   : OPENROUTER_API_KEY ou ANTHROPIC_API_KEY (une seule suffit ; sans clé, tout le
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       tickers:
-        description: "Actifs à analyser, séparés par des virgules (vide = liste de suivi)"
+        description: "Analyse avancée — symboles séparés par des virgules, ex. MC.PA,NVDA (vide = liste de suivi)"
         required: false
         default: ""
 
@@ -85,10 +85,14 @@ jobs:
         run: |
           echo "::notice::Aucune clé de modèle (OPENROUTER_API_KEY ou ANTHROPIC_API_KEY) : l'analyse rédigée est sautée. Le reste est à jour."
 
+      # L'analyse à plusieurs modèles est la seule étape payante. Elle ne tourne que sur demande
+      # (bouton « Run workflow », ou bouton « Lancer une analyse avancée » de la page), sauf si la
+      # variable AUTO_ANALYSIS vaut 1 : elle est alors rédigée chaque soir pour la liste de suivi.
+
       # Les secrets ne sont donnés qu'à l'étape qui en a besoin : l'installation des
       # dépendances (code tiers) ne les voit jamais.
-      - name: Rédiger les analyses de la liste de suivi
-        if: env.CLE_DISPONIBLE == 'true'
+      - name: Rédiger les analyses avancées
+        if: env.CLE_DISPONIBLE == 'true' && (github.event_name == 'workflow_dispatch' || vars.AUTO_ANALYSIS == '1')
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

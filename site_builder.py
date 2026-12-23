@@ -149,8 +149,20 @@ def build_data(settings: Settings | None = None, now: datetime | None = None) ->
     order = list(__import__("forecasting").HORIZONS)
     calibration.sort(key=lambda c: order.index(c["horizon"]) if c["horizon"] in order else 99)
 
+    roles = {"news": "Lecture des actualités", "risk": "Avocat du diable", "cio": "Décision"}
+    repository = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+    analyses = sorted(
+        ({"ticker": t, "name": row.get("asset_name") or t, **_analysis(row, settings.display_mode)} for t, row in stored.items()),
+        key=lambda a: a["date"] or "", reverse=True,
+    )
+
     return _clean({
         "api": _api_usage(settings),
+        "analyses": analyses[:12],
+        "lineup": [{"role": label, "model": settings.model_for(role)} for role, label in roles.items()],
+        "analysis_url": f"{server}/{repository}/actions/workflows/daily_analysis.yml" if repository else None,
+        "analysis_cost": "0,40 $",
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "refresh_minutes": REFRESH_MINUTES,
         "base_currency": settings.base_currency,

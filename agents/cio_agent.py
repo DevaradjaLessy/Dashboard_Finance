@@ -124,6 +124,12 @@ déclencherait. Leurs probabilités sont calculées à part : ne les chiffre pas
 - `lecture_marche` couvre le contexte macro et les corrélations inter-marchés (tableau `context`) ; \
 `mecanique_marche` couvre volatilité, volume relatif, saisonnalité et catalyseurs.
 - Dans `limites`, dis ce que l'analyse ne voit pas.
+- Si un bloc `<situation_de_l_utilisateur>` est fourni, la décision porte sur SA situation. S'il détient \
+l'actif : INVESTIR veut dire renforcer, ATTENDRE veut dire conserver sans rien faire, VENDRE veut dire \
+alléger ou sortir ; tiens compte du poids de la position (une ligne déjà lourde ne se renforce pas) et \
+rappelle qu'une plus-value ou une moins-value latente ne dit rien de l'avenir du cours. S'il ne le \
+détient pas, VENDRE n'a pas de sens : choisis entre INVESTIR et ATTENDRE. Sans ce bloc, raisonne pour \
+quelqu'un qui ne détient pas l'actif et dis-le dans `limites`.
 
 Écris en français, de façon directe et concise, pour un lecteur intelligent qui n'est pas un professionnel."""
 
@@ -134,8 +140,13 @@ def decide(
     risk: RiskAnalysis,
     settings: Settings | None = None,
     fundamentals=None,
+    position: dict | None = None,
 ) -> CIODecision:
-    """Demande son arbitrage au CIO."""
+    """Demande son arbitrage au CIO.
+
+    Args:
+        position: situation de l'utilisateur sur cet actif (`portfolio.situation`), si elle est connue.
+    """
     settings = settings or get_settings()
     news_payload = (
         news.analyse.model_dump()
@@ -153,6 +164,9 @@ def decide(
         + "\n</avocat_du_diable>"
         + fundamentals_block(fundamentals)
     )
+    if position is not None:
+        user += ("\n\n<situation_de_l_utilisateur>\n" + json.dumps(position, ensure_ascii=False, indent=1)
+                 + "\n</situation_de_l_utilisateur>")
     return call_structured("cio", SYSTEM_PROMPT, user, CIODecision, settings)
 
 

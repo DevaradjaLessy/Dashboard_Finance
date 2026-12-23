@@ -36,6 +36,11 @@ Lancement : `streamlit run app.py`
 | Piloter | Portefeuille | Positions, performance face à un indice, risque, taille de position |
 | Piloter | ETF et simulateur | Comparaison d'ETF, projection d'épargne, stratégies d'entrée, Monte-Carlo |
 | Piloter | Fiabilité du moteur | Couverture réelle des fourchettes émises, résultats de validation, modèles en service et en observation |
+| Piloter | Clés et dépenses | Coût de chaque appel de modèle, solde OpenRouter en direct, alertes de dépense |
+
+Sur la fiche d'un actif, le bouton **« Lancer l'analyse avancée »** déclenche l'analyse à plusieurs
+modèles (environ 0,40 $). Si un portefeuille est enregistré, la conclusion tient compte de votre
+situation : actif détenu ou non, poids de la ligne, plus-value latente.
 
 ## Architecture
 
@@ -177,7 +182,8 @@ branche par défaut du dépôt.
 |---|---|---|---|
 | `ci.yml` — Tests | à chaque envoi de code | lance toute la suite de tests | aucune |
 | `site.yml` — Page en direct | toutes les 30 minutes en semaine (6 h–21 h UTC), toutes les 2 heures sinon | régénère les données et publie la page sur GitHub Pages | aucune |
-| `daily_analysis.yml` — Analyse quotidienne | chaque jour à 21 h 37 UTC | juge les analyses échues, vérifie les alertes, tient le journal des prévisions, rédige les analyses, enregistre la base, republie la page | une clé de modèle pour l'analyse rédigée seulement |
+| `daily_analysis.yml` — Analyse quotidienne | chaque jour à 21 h 37 UTC | juge les analyses échues, vérifie les alertes, tient le journal des prévisions, suit les dépenses, enregistre la base, republie la page | aucune |
+| le même, lancé à la main (« Run workflow ») | sur demande | en plus : rédige l'analyse avancée des symboles saisis | une clé de modèle |
 
 **À faire une fois** dans le dépôt :
 
@@ -191,7 +197,29 @@ branche par défaut du dépôt.
 | Variable | `WATCHLIST` | par exemple `SPY,BTC-USD,GC=F` |
 | Variable | `MODEL_NEWS`, `MODEL_RISK`, `MODEL_CIO`, `DISPLAY_MODE`, `BASE_CURRENCY` | facultatives |
 
+### Dépenses de modèles
+
+L'analyse avancée est la seule étape payante. Par défaut elle ne tourne **que sur demande** :
+bouton du tableau de bord, bouton « Lancer une analyse avancée » de la page web (qui ouvre le
+formulaire « Run workflow » de GitHub), ou `python main.py SYMBOLE`. Variables de réglage, dans
+`.env` ou dans *Settings → Secrets and variables → Actions → Variables* :
+
+| Variable | Défaut | Effet |
+|---|---|---|
+| `AUTO_ANALYSIS` | absente | `1` : l'analyse avancée de la liste de suivi est aussi rédigée chaque soir |
+| `SPEND_ALERT_STEP_EUR` | `10` | alerte (page, tableau de bord, Telegram) à chaque palier de dépense mensuelle franchi |
+| `MONTHLY_BUDGET_EUR` | `0` | plafond mensuel ; au-delà, les analyses automatiques sont suspendues (`0` = aucun) |
+| `ANALYSIS_EVERY_DAYS` | `1` | délai minimal entre deux analyses automatiques d'un même actif |
+| `PUBLISH_API_USAGE` | `1` | `0` retire les dépenses et le solde de la page web publique |
+
+Chaque appel est enregistré (`usage_log.py`) : coût exact pour OpenRouter, estimé pour l'API
+Anthropic, qui ne communique ni coût ni solde à une clé ordinaire. La protection la plus sûre
+reste un plafond chez le fournisseur : limite de crédit sur la clé OpenRouter, limite de dépense
+dans la console Anthropic.
+
 ### La page web
+
+Cinq onglets : Marché, Analyses avancées, Fiabilité, Clés et dépenses, À propos.
 
 `site/index.html` est un gabarit fixe ; `site_builder.py` produit `data.json` (cours du
 moment, fiches, fourchettes, alertes, fiabilité mesurée, dernières analyses rédigées). La
@@ -260,7 +288,7 @@ pour le couper).
 ```
 .
 ├── app.py                     point d'entrée Streamlit (navigation)
-├── views/                     les sept pages
+├── views/                     les huit pages
 ├── main.py                    ligne de commande
 ├── agents/
 │   ├── quant_agent.py         statistiques, niveaux, plafond de confiance
@@ -275,6 +303,7 @@ pour le couper).
 ├── assistant.py               assistant à questions libres (boucle d'outils)
 ├── forecasting.py             moteur de prévision : volatilité, régimes, fourchettes
 ├── forecast_journal.py        journal des fourchettes émises, contrôle, dérive
+├── usage_log.py               coût de chaque appel de modèle, paliers d'alerte
 ├── engine_reference.json      référence multi-actifs mesurée par le laboratoire
 ├── opportunity.py             fiche d'un actif, grille de lecture, scénarios d'entrée
 ├── site_builder.py · site/    page web publiée (gabarit + données)

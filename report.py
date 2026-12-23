@@ -362,6 +362,7 @@ def render_markdown(
     reco: Recommendation,
     display_mode: str = "verdict",
     fundamentals=None,
+    position: dict | None = None,
 ) -> str:
     """Construit le rapport complet en français."""
     # Tout texte venant d'un LLM est neutralisé avant insertion (voir `clean`).
@@ -371,7 +372,8 @@ def render_markdown(
         _llm_texts(decision, risk) + (_llm_texts(news.analyse) if news.analyse else []),
         quant,
         [reco.confidence, reco.confidence_llm, reco.confidence_cap, reco.position_size_pct,
-         reco.invalidation_distance_pct or 0.0],
+         reco.invalidation_distance_pct or 0.0]
+        + [float(v) for v in (position or {}).values() if isinstance(v, (int, float)) and not isinstance(v, bool)],
         titles,
         fundamentals.model_dump() if fundamentals is not None else None,
     )

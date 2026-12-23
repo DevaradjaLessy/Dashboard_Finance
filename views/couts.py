@@ -54,7 +54,7 @@ st.caption(
     + ("" if rate else " Taux de change indisponible : montants en dollars.")
 )
 
-if summary["daily"]:
+if len(summary["daily"]) >= 2:  # une courbe demande au moins deux jours
     days = pd.DataFrame(summary["daily"]).set_index("date")
     days.index = pd.to_datetime(days.index)
     show(charts.lines_figure(

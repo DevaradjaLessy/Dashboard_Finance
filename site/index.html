@@ -90,6 +90,17 @@ ul.plain li:last-child { border-bottom:0; } .muted { color:var(--muted); }
 .note { color:var(--muted); font-size:.84rem; margin:6px 0 0; }
 footer { color:var(--muted); font-size:.84rem; margin-top:34px; border-top:1px solid var(--line); padding-top:16px; }
 .empty { padding:26px; text-align:center; color:var(--muted); }
+.tabs { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 20px; border-bottom:1px solid var(--line); }
+.tabs button { font:inherit; font-weight:650; font-size:.95rem; color:var(--muted); background:none; border:0;
+  border-bottom:3px solid transparent; padding:9px 12px; cursor:pointer; margin-bottom:-1px; }
+.tabs button:hover { color:var(--text); }
+.tabs button[aria-selected="true"] { color:var(--accent-text); border-bottom-color:var(--accent); }
+.tabs button:focus-visible, .btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.btn { display:inline-block; font:inherit; font-weight:650; font-size:.93rem; padding:8px 16px; border-radius:10px; cursor:pointer;
+  background:var(--accent); color:#fff; border:1px solid var(--accent); text-decoration:none; }
+.btn.ghost { background:none; color:var(--accent-text); border-color:var(--line); padding:6px 12px; font-size:.88rem; }
+.about h3 { font-size:1rem; margin:20px 0 6px; } .about ul { padding-left:1.2rem; margin:6px 0; } .about li { margin:.25rem 0; }
+.last { display:flex; flex-wrap:wrap; align-items:center; gap:10px; border-top:1px solid var(--line); margin-top:14px; padding-top:12px; font-size:.92rem; }
 #api { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); } #api .tile .label { white-space:normal; }
 .banner { border-radius:12px; padding:10px 14px; margin:0 0 10px; font-weight:600; font-size:.93rem;
   background:var(--warning-soft); border:1px solid var(--warning); color:var(--warning-text); }
@@ -110,27 +121,86 @@ table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-al
     <div id="status" class="status" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="status-text">Chargement des données…</span></div>
   </header>
 
-  <section aria-label="Repères de marché"><div id="markets" class="strip"></div></section>
+  <nav class="tabs" role="tablist" aria-label="Rubriques">
+    <button role="tab" data-tab="marche" aria-selected="true">Marché</button>
+    <button role="tab" data-tab="analyses" aria-selected="false">Analyses avancées</button>
+    <button role="tab" data-tab="fiabilite" aria-selected="false">Fiabilité</button>
+    <button role="tab" data-tab="cles" aria-selected="false">Clés et dépenses</button>
+    <button role="tab" data-tab="apropos" aria-selected="false">À propos</button>
+  </nav>
 
-  <section id="alerts-section" hidden><h2>Alertes récentes</h2><div class="card"><ul id="alerts" class="plain"></ul></div></section>
+  <div class="panel" data-panel="marche">
+    <section aria-label="Repères de marché"><div id="markets" class="strip"></div></section>
+    <section id="alerts-section" hidden><h2>Alertes récentes</h2><div class="card"><ul id="alerts" class="plain"></ul></div></section>
+    <h2>Actifs suivis</h2>
+    <div id="assets" class="cards"><div class="card empty">Chargement…</div></div>
+    <div id="errors"></div>
+  </div>
 
-  <h2>Actifs suivis</h2>
-  <div id="assets" class="cards"><div class="card empty">Chargement…</div></div>
-  <div id="errors"></div>
+  <div class="panel" data-panel="analyses" hidden>
+    <h2>Analyse avancée, à la demande</h2>
+    <div class="card">
+      <p style="margin-top:0">Avant d'acheter ou de vendre, lancez une analyse à plusieurs modèles sur l'actif qui vous intéresse.
+      Un premier modèle lit les actualités, un deuxième joue l'avocat du diable, un troisième tranche : thèse haussière et
+      baissière, trois scénarios, niveau qui invaliderait l'idée, taille de position, puis conclusion.</p>
+      <ul id="lineup" class="plain"></ul>
+      <p id="launch-holder"></p>
+      <p class="note">Ce que cette analyse ne fait pas : elle ne prédit pas le sens du cours mieux que le hasard documenté
+      dans l'onglet « Fiabilité ». Elle sert à vérifier qu'une décision résiste à la contradiction et que le risque est
+      mesuré. Chaque conclusion est ensuite jugée à 7 et 30 jours sur les cours réels.</p>
+    </div>
+    <h2>Dernières analyses</h2>
+    <div id="analyses" class="cards"></div>
+  </div>
 
-  <h2>Fiabilité mesurée</h2>
-  <div id="reliability" class="strip"></div>
-  <p class="note" id="reliability-note"></p>
+  <div class="panel" data-panel="fiabilite" hidden>
+    <h2>Fiabilité mesurée</h2>
+    <div id="reliability" class="strip"></div>
+    <p class="note" id="reliability-note"></p>
+  </div>
 
-  <section id="api-section" hidden>
-    <h2>Clés de modèles et dépenses</h2>
-    <div id="api-alerts"></div>
-    <div id="api" class="strip"></div>
-    <div id="api-models"></div>
-    <p class="note">Dépenses enregistrées par cet outil à chaque appel de modèle. Le coût est exact pour OpenRouter et
-    estimé d'après les tarifs publics pour l'API Anthropic, dont le solde ne se consulte que dans sa console.
-    Mis à jour à chaque régénération de la page.</p>
-  </section>
+  <div class="panel" data-panel="cles" hidden>
+    <section id="api-section" hidden>
+      <h2>Clés de modèles et dépenses</h2>
+      <div id="api-alerts"></div>
+      <div id="api" class="strip"></div>
+      <div id="api-models"></div>
+      <p class="note">Dépenses enregistrées par cet outil à chaque appel de modèle. Le coût est exact pour OpenRouter et
+      estimé d'après les tarifs publics pour l'API Anthropic, dont le solde ne se consulte que dans sa console.
+      Mis à jour à chaque régénération de la page.</p>
+    </section>
+    <p id="api-empty" class="note">Suivi des dépenses non publié sur cette page.</p>
+  </div>
+
+  <div class="panel" data-panel="apropos" hidden>
+    <h2>Ce que fait cet outil</h2>
+    <div class="card about">
+      <p style="margin-top:0">Outil personnel d'aide à la décision pour les actions, ETF, cryptos et matières premières.
+      Il mesure le risque, annonce jusqu'où un cours peut aller, confronte une thèse à un contradicteur, et
+      <strong>vérifie lui-même, après coup, si ses conclusions étaient bonnes</strong>. Il n'exécute aucun ordre et ne se
+      connecte à aucun courtier.</p>
+      <div class="scroll"><table class="mini">
+        <tr><th>Question</th><th>Ce que la mesure dit</th><th>Conséquence ici</th></tr>
+        <tr><td>Le cours va-t-il monter ?</td><td>De 1 semaine à 12 mois, aucun modèle testé ne bat la simple fréquence historique de hausse de l'actif.</td><td>Aucun pronostic de sens n'est affiché.</td></tr>
+        <tr><td>Jusqu'où peut-il aller ?</td><td>Une fourchette annoncée à 80 % contient le cours 77 à 79 fois sur 100 ; il passe sous la borne basse environ 1 fois sur 10.</td><td>Fourchettes de 1 semaine à 12 mois sur chaque fiche.</td></tr>
+        <tr><td>Les prévisions restent-elles justes ?</td><td>Chaque fourchette émise est jugée à son échéance.</td><td>Onglet « Fiabilité », avec alerte en cas de dérive.</td></tr>
+      </table></div>
+      <h3>Comment la page se met à jour</h3>
+      <ul>
+        <li>Les données sont régénérées par GitHub toutes les trente minutes en semaine, toutes les deux heures sinon ; cette page les recharge seule toutes les cinq minutes.</li>
+        <li>Les cours viennent de Yahoo Finance, différés d'environ quinze minutes : ce n'est pas un flux à la seconde.</li>
+        <li>Chaque soir : jugement des analyses passées, vérification des alertes, enregistrement des fourchettes du jour.</li>
+        <li>Les analyses à plusieurs modèles ne tournent que sur demande, pour maîtriser la dépense.</li>
+      </ul>
+      <h3>Limites à connaître</h3>
+      <ul>
+        <li>Les fourchettes reposent sur le passé : un krach sans précédent en sort.</li>
+        <li>La grille de lecture est une liste de contrôle, pas un signal validé.</li>
+        <li>Cette page est publique : elle ne contient jamais le portefeuille, seulement la liste de suivi.</li>
+        <li>Rien ici n'est un conseil personnalisé.</li>
+      </ul>
+    </div>
+  </div>
 
   <footer>
     Outil personnel d'aide à la décision : aucun ordre n'est exécuté et rien ici n'est un conseil personnalisé.
@@ -280,20 +350,15 @@ function assetCard(asset) {
       li.append(el("strong", "", (c.passed >= 1 ? "✓ " : c.passed > 0 ? "◐ " : "✕ ") + c.label), el("span", "muted", " — " + c.detail)); list.append(li); });
     d.append(list); card.append(d);
   }
+  const last = el("div", "last");
   if (asset.analysis) {
-    const a = asset.analysis, d = el("details");
-    d.append(el("summary", "", "Analyse rédigée du " + a.date));
-    if (a.label) {
-      const vt = VERDICT_TONES[a.verdict] || ["", "●"];
-      const vb = el("div", "badge " + vt[0]);
-      const vi = el("span", "", vt[1]); vi.setAttribute("aria-hidden", "true");
-      vb.append(vi, el("span", "", a.label + (a.confidence !== null && a.confidence !== undefined ? " · confiance " + a.confidence + "/100" : "")));
-      d.append(vb);
-    }
-    const report = el("div", "report");
-    report.innerHTML = a.report_html;  // HTML produit et échappé côté serveur par le convertisseur du projet
-    d.append(report); card.append(d);
+    last.append(el("span", "", "Analyse avancée du " + asset.analysis.date + (asset.analysis.label ? " : " + asset.analysis.label : "")));
+  } else {
+    last.append(el("span", "muted", "Aucune analyse avancée pour cet actif."));
   }
+  const open = el("button", "btn ghost", asset.analysis ? "Lire l'analyse" : "En demander une");
+  open.type = "button"; open.addEventListener("click", () => showTab("analyses"));
+  last.append(open); card.append(last);
   return card;
 }
 
@@ -327,8 +392,53 @@ function render() {
   document.getElementById("reliability-note").textContent = data.calibration_note ||
     "Chaque analyse est jugée à 7 et 30 jours sur les cours réels ; ces taux sont ceux réellement mesurés, pas des promesses.";
   renderApi();
+  renderAnalyses();
   tick();
 }
+
+function verdictBadge(a) {
+  const vt = VERDICT_TONES[a.verdict] || ["", "●"];
+  const badge = el("div", "badge " + vt[0]);
+  const icon = el("span", "", vt[1]); icon.setAttribute("aria-hidden", "true");
+  badge.append(icon, el("span", "", a.label + (a.confidence !== null && a.confidence !== undefined ? " · confiance " + a.confidence + "/100" : "")));
+  return badge;
+}
+
+function renderAnalyses() {
+  const lineup = document.getElementById("lineup"); lineup.replaceChildren();
+  (data.lineup || []).forEach(l => { const li = el("li"); li.append(el("strong", "", l.role + " : "), el("span", "", l.model)); lineup.append(li); });
+  const holder = document.getElementById("launch-holder"); holder.replaceChildren();
+  if (data.analysis_url) {
+    const link = el("a", "btn", "Lancer une analyse avancée"); link.href = data.analysis_url; link.target = "_blank"; link.rel = "noopener";
+    holder.append(link, el("span", "muted", "  Ouvre GitHub : cliquez sur « Run workflow », saisissez le symbole (par exemple MC.PA), validez. "
+      + "Le résultat apparaît ici quelques minutes plus tard. Coût : environ " + (data.analysis_cost || "0,40 $") + " par actif."));
+  } else {
+    holder.append(el("span", "muted", "En local : bouton « Analyse avancée » du tableau de bord, ou python main.py SYMBOLE."));
+  }
+  const box = document.getElementById("analyses"); box.replaceChildren();
+  if (!(data.analyses || []).length) box.append(el("div", "card empty", "Aucune analyse avancée enregistrée pour l'instant."));
+  (data.analyses || []).forEach(a => {
+    const card = el("article", "card");
+    const head = el("div", "card-head"), left = el("div");
+    left.append(el("h3", "", a.name || a.ticker), el("span", "chip", a.ticker));
+    const right = el("div", "price"); right.append(el("div", "when", "séance du " + a.date));
+    head.append(left, right); card.append(head);
+    if (a.label) card.append(verdictBadge(a));
+    const d = el("details"); d.append(el("summary", "", "Lire le rapport complet"));
+    const report = el("div", "report");
+    report.innerHTML = a.report_html;  // HTML produit et échappé côté serveur par le convertisseur du projet
+    d.append(report); card.append(d); box.append(card);
+  });
+}
+
+function showTab(name) {
+  document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  document.querySelectorAll(".panel").forEach(p => { p.hidden = p.dataset.panel !== name; });
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  window.scrollTo({ top: 0 });
+}
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+if (document.querySelector('.panel[data-panel="' + location.hash.slice(1) + '"]')) showTab(location.hash.slice(1));
 
 function money(value, currency) {
   if (value === null || value === undefined) return "—";
@@ -338,6 +448,7 @@ function money(value, currency) {
 function renderApi() {
   const section = document.getElementById("api-section"), api = data.api;
   section.hidden = !api;
+  document.getElementById("api-empty").hidden = !!api;
   if (!api) return;
   const alerts = document.getElementById("api-alerts"); alerts.replaceChildren();
   (api.status.messages || []).forEach(m => alerts.append(el("div", "banner", "▲ " + m)));
