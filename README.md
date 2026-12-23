@@ -227,6 +227,20 @@ fourchette à un mois. Il se trie, se filtre par catégorie et se recherche. Il 
 toutes les trois heures environ (une requête par actif) et réutilisé entre-temps. Pour ajouter
 un actif, complétez `CATEGORIES` dans `catalogue.py`.
 
+**Veille des actualités** (`watcher.py`). À chaque régénération de la page, les titres de presse
+des actifs suivis sont relus ; un modèle peu cher (`claude-haiku-5-5`, environ 0,0003 $ par
+lecture) n'est appelé que si des titres ont réellement été publiés depuis la lecture précédente.
+Il classe la nouveauté en « rien de notable », « à surveiller » ou « important ». Les signalements
+s'affichent en tête de l'onglet Marché ; seuls les « importants » partent sur Telegram
+(`WATCH_NOTIFY_LEVEL=tout` pour tout recevoir). La mémoire du veilleur est le fichier `watch.json`
+publié avec la page. Réglages : `WATCH=0` pour l'arrêter, `WATCH_MONTHLY_BUDGET_USD` pour son
+plafond (5 $ par défaut). Limites : il ne lit que des titres, pas les articles, et se trompe parfois.
+
+**Telegram.** Créez un bot avec @BotFather (commande `/newbot`), envoyez-lui un premier message,
+puis relevez votre identifiant de conversation (par exemple auprès de @userinfobot). Fournissez
+les deux, soit dans les secrets `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID`, soit en ajoutant au
+secret unique `API` le jeton du bot et une ligne « chat id : 123456789 ».
+
 Un actif de la liste de suivi coté depuis moins de quinze mois (Anthropic, `ANT`, par exemple)
 est affiché en **suivi simple** : cours et variation seulement, sans fourchette ni analyse.
 
@@ -328,6 +342,9 @@ pour le couper).
 ├── forecasting.py             moteur de prévision : volatilité, régimes, fourchettes
 ├── forecast_journal.py        journal des fourchettes émises, contrôle, dérive
 ├── usage_log.py               coût de chaque appel de modèle, paliers d'alerte
+├── watcher.py                 veille des actualités (titres nouveaux, signalements)
+├── catalogue.py               catalogue de 320 actifs
+├── preflight.py               contrôle avant paiement (clés, comptes, solde)
 ├── engine_reference.json      référence multi-actifs mesurée par le laboratoire
 ├── opportunity.py             fiche d'un actif, grille de lecture, scénarios d'entrée
 ├── site_builder.py · site/    page web publiée (gabarit + données)

@@ -88,6 +88,7 @@ summary { cursor:pointer; font-weight:650; color:var(--accent-text); font-size:.
 ul.plain { list-style:none; padding:0; margin:0; } ul.plain li { padding:8px 0; border-bottom:1px solid var(--line); font-size:.93rem; }
 ul.plain li:last-child { border-bottom:0; } .muted { color:var(--muted); }
 .note { color:var(--muted); font-size:.84rem; margin:6px 0 0; }
+.note a { color:var(--accent-text); }
 footer { color:var(--muted); font-size:.84rem; margin-top:34px; border-top:1px solid var(--line); padding-top:16px; }
 .empty { padding:26px; text-align:center; color:var(--muted); }
 .tabs { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 20px; border-bottom:1px solid var(--line); }
@@ -144,6 +145,10 @@ table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-al
 
   <div class="panel" data-panel="marche">
     <section aria-label="Repères de marché"><div id="markets" class="strip"></div></section>
+    <section id="watch-section" hidden>
+      <h2>Veille des actualités</h2>
+      <div class="card"><ul id="watch" class="plain"></ul><p class="note" id="watch-note" style="margin-bottom:0"></p></div>
+    </section>
     <section id="alerts-section" hidden><h2>Alertes récentes</h2><div class="card"><ul id="alerts" class="plain"></ul></div></section>
     <h2>Actifs suivis</h2>
     <div id="assets" class="cards"><div class="card empty">Chargement…</div></div>
@@ -429,6 +434,7 @@ function render() {
   data.alerts.forEach(a => { const li = el("li"); li.append(el("strong", "", a.ticker + " "), el("span", "", a.message),
                                                            el("span", "muted", " — séance du " + a.bar_date)); alertList.append(li); });
 
+  renderWatch();
   const assets = document.getElementById("assets"); assets.replaceChildren();
   if (!data.assets.length) assets.append(el("div", "card empty", "Aucun actif n'a pu être calculé."));
   data.assets.forEach(a => assets.append(assetCard(a)));
@@ -585,6 +591,34 @@ function showTab(name) {
 document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 if (document.querySelector('.panel[data-panel="' + location.hash.slice(1) + '"]')) showTab(location.hash.slice(1));
 
+function renderWatch() {
+  const section = document.getElementById("watch-section"), list = document.getElementById("watch"), w = data.watch;
+  section.hidden = !w; list.replaceChildren();
+  if (!w) return;
+  const tones = { "important": ["serious", "▼"], "à surveiller": ["warning", "▲"] };
+  (w.signals || []).forEach(s => {
+    const li = el("li"), tone = tones[s.niveau] || ["", "●"], badge = el("span", "badge " + tone[0]);
+    badge.style.margin = "0 8px 4px 0"; badge.style.padding = "2px 10px 2px 8px"; badge.style.fontSize = ".82rem";
+    const icon = el("span", "", tone[1]); icon.setAttribute("aria-hidden", "true");
+    badge.append(icon, el("span", "", s.niveau));
+    li.append(badge, el("strong", "", s.name + " "), el("span", "muted", "· " + hour(s.at)), el("div", "", s.resume));
+    (s.titres || []).forEach(t => {
+      const line = el("div", "note");
+      if (t.link) { const a = el("a", "", t.title); a.href = t.link; a.target = "_blank"; a.rel = "noopener noreferrer"; line.append(a); }
+      else line.append(el("span", "", t.title));
+      line.append(el("span", "", " — " + t.source)); li.append(line);
+    });
+    list.append(li);
+  });
+  if (!(w.signals || []).length) list.append(el("li", "muted", "Aucun événement notable détecté pour l'instant sur les actifs suivis."));
+  const usage = (data.api && data.api.watch) || null;
+  document.getElementById("watch-note").textContent = "Dernière lecture des titres à " + hour(w.checked_at)
+    + ". Un modèle ne lit que les titres nouveaux ; il ne voit pas les articles et peut se tromper."
+    + (usage ? " Ce mois-ci : " + usage.calls + " lecture(s), " + num(usage.cost_usd, 3) + " $." : "")
+    + (w.telegram ? " Les signalements sont aussi envoyés sur Telegram." : " Telegram n'est pas configuré : les signalements n'apparaissent qu'ici.")
+    + ((w.notes || []).length ? " " + w.notes.join(" ") : "");
+}
+
 function money(value, currency) {
   if (value === null || value === undefined) return "—";
   return num(value, 2) + (currency === "EUR" ? " €" : " $");
@@ -616,6 +650,9 @@ function renderApi() {
                   "30 jours · " + or.calls + " appel(s) · aujourd'hui " + money(or.today, "USD")));
   box.append(tile("Anthropic — dépensé par l'outil", money(an.days_30, "USD"),
                   "30 jours, estimation · " + an.calls + " appel(s) · aujourd'hui " + money(an.today, "USD")));
+  if (api.watch) box.append(tile("Veille des actualités — ce mois", num(api.watch.cost_usd, 3) + " $",
+                  api.watch.calls + " lecture(s)" + (api.watch.budget_usd > 0 ? " · plafond " + num(api.watch.budget_usd, 2) + " $" : "")
+                  + (api.watch.model ? " · " + api.watch.model : "")));
   const holder = document.getElementById("api-models"); holder.replaceChildren();
   if (api.models && api.models.length) {
     const wrap = el("div", "card scroll"), table = el("table", "mini"), head = el("tr");

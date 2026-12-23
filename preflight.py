@@ -73,6 +73,22 @@ def anthropic_problem(settings: Settings) -> str | None:
     return problem
 
 
+def prefer_anthropic(settings: Settings | None = None) -> bool:
+    """Règle le service des modèles Claude pour l'exécution en cours et dit si c'est l'API Anthropic.
+
+    L'API Anthropic est retenue quand le compte répond et a du crédit (crédits d'abonnement, par
+    exemple) ; sinon OpenRouter si une clé existe. Un choix explicite (LLM_PROVIDER) est respecté.
+    """
+    settings = settings or get_settings()
+    forced = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    if forced in ("anthropic", "openrouter") and os.environ.get("LLM_PROVIDER_AUTO") != "1":
+        return forced == "anthropic"
+    ready = settings.anthropic_key_available("cio") and anthropic_problem(settings) is None
+    if ready or settings.openrouter_key_for("cio"):
+        os.environ["LLM_PROVIDER"], os.environ["LLM_PROVIDER_AUTO"] = ("anthropic" if ready else "openrouter"), "1"
+    return bool(ready)
+
+
 def openrouter_catalogue(timeout: int = 20) -> dict[str, tuple[float, float]] | None:
     """Catalogue public d'OpenRouter : identifiant -> (prix d'un jeton lu, prix d'un jeton écrit), en dollars.
     None si la liste est illisible."""

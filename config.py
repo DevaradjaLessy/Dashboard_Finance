@@ -23,7 +23,14 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 # Secret unique : les deux clés peuvent être collées ensemble, avec ou sans texte autour, dans une
 # seule variable nommée API (ou API_KEYS). Chaque clé est reconnue à son préfixe.
 COMBINED_KEY_VARIABLES = ("API", "API_KEYS")
-KEY_PATTERNS = {"OPENROUTER_API_KEY": r"sk-or-[A-Za-z0-9_-]{20,}", "ANTHROPIC_API_KEY": r"sk-ant-[A-Za-z0-9_-]{20,}"}
+KEY_PATTERNS = {
+    "OPENROUTER_API_KEY": r"sk-or-[A-Za-z0-9_-]{20,}",
+    "ANTHROPIC_API_KEY": r"sk-ant-[A-Za-z0-9_-]{20,}",
+    "TELEGRAM_BOT_TOKEN": r"(?<!\d)\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])",  # jeton donné par BotFather
+}
+# Identifiant de conversation Telegram : un nombre, reconnu seulement s'il est annoncé comme tel
+# (« chat id : 123456789 », « TELEGRAM_CHAT_ID=123456789 », « identifiant Telegram 123456789 »).
+CHAT_ID_PATTERN = r"(?i)(?:chat[ _-]?id|identifiant(?: de conversation)?(?: telegram)?|id telegram)\D{0,25}?(-?\d{5,15})(?!\d)"
 
 
 def load_combined_keys() -> list[str]:
@@ -46,6 +53,11 @@ def load_combined_keys() -> list[str]:
             if os.getenv("GITHUB_ACTIONS") == "true":
                 # Demande à GitHub de masquer cette clé si elle apparaissait un jour dans un journal.
                 print(f"::add-mask::{found.group(0)}")
+    if not os.getenv("TELEGRAM_CHAT_ID", "").strip():
+        found = re.search(CHAT_ID_PATTERN, text)
+        if found:
+            os.environ["TELEGRAM_CHAT_ID"] = found.group(1)
+            filled.append("TELEGRAM_CHAT_ID")
     return filled
 
 
@@ -65,8 +77,9 @@ DEFAULT_MODELS = {
     "risk": "claude-opus-5-6",
     "cio": "claude-opus-5-6",
     "assistant": "claude-opus-5-6",  # assistant à questions libres (hors chaîne d'analyse)
+    "veille": "claude-haiku-5-5",  # veilleur d'actualités : lectures fréquentes et courtes, modèle le moins cher
 }
-DEFAULT_EFFORTS = {"news": "medium", "risk": "high", "cio": "high", "assistant": "medium"}
+DEFAULT_EFFORTS = {"news": "medium", "risk": "high", "cio": "high", "assistant": "medium", "veille": "low"}
 # Répartition par défaut quand une clé OpenRouter est fournie (voir README, « Modèles »).
 # Trois éditeurs différents, pour que les angles morts de l'un ne soient pas ceux des autres :
 # - news : modèle rapide et peu cher, suffisant pour lire et classer des titres (≈ 0,01 $ par analyse) ;
@@ -185,6 +198,11 @@ class Settings:
     monthly_budget_eur: float = field(default_factory=lambda: _env_float("MONTHLY_BUDGET_EUR", 0.0, 0.0, 100_000.0))
     # Délai minimal, en jours, entre deux analyses rédigées automatiques d'un même actif (1 = chaque jour).
     analysis_every_days: int = field(default_factory=lambda: _env_int("ANALYSIS_EVERY_DAYS", 1))
+
+    # Plafond mensuel du veilleur d'actualités, en dollars (0 = aucun plafond).
+    watch_monthly_budget_usd: float = field(default_factory=lambda: _env_float("WATCH_MONTHLY_BUDGET_USD", 5.0, 0.0, 10_000.0))
+    # Signalements envoyés sur le téléphone : "important" (défaut) ou "tout" (aussi les « à surveiller »).
+    watch_notify_level: str = field(default_factory=lambda: _env("WATCH_NOTIFY_LEVEL", "important").lower())
 
     # --- LLM ---
     # "auto" : active le repli automatique côté serveur quand le modèle le prend en charge.

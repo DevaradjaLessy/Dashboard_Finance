@@ -136,3 +136,14 @@ def _no_catalogue_network(monkeypatch):
 
     monkeypatch.setattr(catalogue, "load_or_build", lambda url=None, **kwargs: {
         "generated_at": "2026-12-23T08:00:00Z", "categories": [], "assets": [], "failed": []})
+
+
+@pytest.fixture(autouse=True)
+def _no_watcher_network(monkeypatch):
+    """Le veilleur lit des flux d'actualités et appelle un modèle : neutralisé hors de ses tests."""
+    import preflight
+    import watcher
+
+    monkeypatch.setattr(watcher, "published", lambda url, timeout=20: None)
+    monkeypatch.setattr(watcher, "asset_titles", lambda ticker, settings, now=None: (ticker, []))
+    monkeypatch.setattr(preflight, "prefer_anthropic", lambda settings=None: False)

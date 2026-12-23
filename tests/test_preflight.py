@@ -225,22 +225,25 @@ def test_toute_panne_anthropic_declenche_le_repli(monkeypatch, sent):  # noqa: F
     request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
     seen = []
 
-    def client_raising(status, error_class):
+    def client_raising(status, error_class, message="erreur du service"):
         class Messages:
             @staticmethod
             def parse(**kwargs):
                 seen.append("betas" in kwargs)
-                raise error_class("Your credit balance is too low", response=httpx.Response(status, request=request), body=None)
+                raise error_class(message, response=httpx.Response(status, request=request), body=None)
         return type("Client", (), {"messages": Messages, "beta": type("Beta", (), {"messages": Messages})})
 
-    for status, error_class in ((400, anthropic.BadRequestError), (404, anthropic.NotFoundError),
-                                (429, anthropic.RateLimitError), (500, anthropic.InternalServerError)):
+    cases = ((400, anthropic.BadRequestError, "Your credit balance is too low", [True]),  # sans crédit : inutile d'insister
+             (400, anthropic.BadRequestError, "output_config: effort is not supported", [True, False, False]),
+             (404, anthropic.NotFoundError, "modèle inconnu", [True]), (429, anthropic.RateLimitError, "quota", [True]),
+             (500, anthropic.InternalServerError, "panne", [True]))
+    for status, error_class, message, expected in cases:
         seen.clear()
         monkeypatch.setenv("LLM_PROVIDER", "anthropic")  # chaque panne bascule le reste de l'exécution sur OpenRouter
-        monkeypatch.setattr(llm_client, "_client", lambda key, s=status, e=error_class: client_raising(s, e))
+        monkeypatch.setattr(llm_client, "_client", lambda key, s=status, e=error_class, m=message: client_raising(s, e, m))
         queue.append(FakeResponse(answer(json.dumps({"resume": "ok", "note": status}))))
         assert llm_client.call_structured("cio", "s", "u", Avis).note == status
-        # Une requête refusée (400) est d'abord réessayée sans l'option de repli côté serveur.
-        assert seen == ([True, False] if status == 400 else [True])
+        # Une requête refusée (400) est réessayée avec moins d'options avant le repli, sauf si le compte est sans crédit.
+        assert seen == expected
     incident = database.recent_incidents()[0]
     assert incident["subject"] == "cio" and "API Anthropic en échec" in incident["message"] and "sk-" not in incident["message"]

@@ -135,13 +135,18 @@ def call_structured(
                     response = client.beta.messages.parse(betas=[FALLBACK_BETA], fallbacks="default", **request)
                 else:
                     response = client.messages.parse(**request)
-            except anthropic.BadRequestError:
-                if not use_beta:
+            except anthropic.BadRequestError as first_refusal:
+                if "credit balance" in str(first_refusal).lower() or (not use_beta and "output_config" not in request):
                     raise
-                # L'option de repli côté serveur peut être refusée pour ce compte : on réessaie sans elle.
-                log.warning("agent %s : requête refusée avec l'option de repli, nouvel essai sans elle", role)
+                # Une option peut être refusée pour ce compte ou ce modèle : on réessaie sans le repli
+                # côté serveur, puis sans le réglage d'effort.
+                log.warning("agent %s : requête refusée, nouvel essai avec moins d'options", role)
                 use_beta = False
-                response = client.messages.parse(**request)
+                try:
+                    response = client.messages.parse(**request)
+                except anthropic.BadRequestError:
+                    request.pop("output_config", None)
+                    response = client.messages.parse(**request)
         except (pydantic.ValidationError, ValueError) as exc:
             # JSON tronqué ou invalide : le SDK le signale à la lecture de la réponse.
             last_problem = f"sortie non conforme au schéma ({type(exc).__name__})"

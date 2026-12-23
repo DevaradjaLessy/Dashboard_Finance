@@ -26,6 +26,7 @@ import os
 import alerts
 import catalogue
 import database
+import watcher
 import forecast_journal
 import usage_log
 import opportunity
@@ -77,7 +78,7 @@ def _analysis(row: dict, display_mode: str) -> dict:
     }
 
 
-def _api_usage(settings: Settings) -> dict | None:
+def _api_usage(settings: Settings, watch: dict | None = None) -> dict | None:
     """Consommation des clés de modèles : montants seulement, jamais un identifiant de clé.
 
     La page étant publique, cette section se retire avec PUBLISH_API_USAGE=0.
@@ -87,7 +88,9 @@ def _api_usage(settings: Settings) -> dict | None:
     try:
         account = usage_log.openrouter_account(settings.openrouter_key_for("cio"))
         rate = usage_log.eur_per_usd()
-        status = usage_log.spend_status(settings.db_path, settings, rate, account)
+        watch_usage = (watch or {}).get("usage", {})
+        status = usage_log.spend_status(settings.db_path, settings, rate, account,
+                                        extra_usd=float(watch_usage.get("cost_usd") or 0.0))
         summary = usage_log.summary(settings.db_path)
     except Exception as exc:
         log.warning("suivi des dépenses illisible : %s", exc)
@@ -101,11 +104,13 @@ def _api_usage(settings: Settings) -> dict | None:
         "openrouter": {**summary["providers"]["openrouter"], "account": account},
         "anthropic": summary["providers"]["anthropic"],
         "models": summary["models"][:12],
+        "watch": {"calls": watch_usage.get("calls", 0), "cost_usd": watch_usage.get("cost_usd", 0.0),
+                  "budget_usd": settings.watch_monthly_budget_usd, "model": (watch or {}).get("model")},
         "eur_per_usd": rate,
     }
 
 
-def build_data(settings: Settings | None = None, now: datetime | None = None) -> dict:
+def build_data(settings: Settings | None = None, now: datetime | None = None, watch: dict | None = None) -> dict:
     """Assemble toutes les données affichées par la page."""
     settings = settings or get_settings()
     now = now or datetime.now(timezone.utc)
@@ -194,7 +199,10 @@ def build_data(settings: Settings | None = None, now: datetime | None = None) ->
     )
 
     return _clean({
-        "api": _api_usage(settings),
+        "api": _api_usage(settings, watch),
+        "watch": None if watch is None else {
+            "checked_at": watch.get("generated_at"), "signals": watch.get("signals", [])[:12], "notes": watch.get("notes", [])[:4],
+            "telegram": bool(settings.telegram_bot_token and settings.telegram_chat_id)},
         "analyses": analyses[:12],
         "incidents": database.recent_incidents(8, settings.db_path),
         "lineup": lineup,
@@ -237,7 +245,20 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
     """Écrit le gabarit et les données dans `out_dir`. Renvoie le chemin de `data.json`."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    data = build_data(settings)
+    settings = settings or get_settings()
+    watch = None
+    if os.environ.get("WATCH", "").strip() != "0":
+        try:  # la veille est facultative : sa panne ne doit jamais empêcher la publication de la page
+            import preflight
+
+            preflight.prefer_anthropic(settings)
+            base = _catalogue_url()
+            watch = watcher.run(settings, previous=watcher.published(base.replace("catalogue.json", "watch.json") if base else None))
+            (out / "watch.json").write_text(json.dumps(_clean(watch), ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+                                            encoding="utf-8")
+        except Exception as exc:
+            log.warning("veille des actualités interrompue : %s", exc)
+    data = build_data(settings, watch=watch)
     (out / "index.html").write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
     (out / ".nojekyll").write_text("", encoding="utf-8")  # GitHub Pages sert les fichiers tels quels
     try:  # le catalogue est facultatif : son absence ne doit jamais empêcher la publication de la page

@@ -182,7 +182,7 @@ def eur_per_usd() -> float | None:
 
 
 def spend_status(db_path: Path | str | None = None, settings=None, rate: float | None = None,
-                 account: dict | None = None, now: datetime | None = None) -> dict:
+                 account: dict | None = None, now: datetime | None = None, extra_usd: float = 0.0) -> dict:
     """Dépense du mois en cours face aux paliers d'alerte et au plafond.
 
     Args:
@@ -203,6 +203,8 @@ def spend_status(db_path: Path | str | None = None, settings=None, rate: float |
             (month,),
         ).fetchall()
     by_provider = {r["provider"]: round(float(r["cost"]), 4) for r in rows}
+    if extra_usd:  # dépense suivie hors de la base (veille des actualités)
+        by_provider["veille"] = round(float(extra_usd), 4)
     usd = round(sum(by_provider.values()), 4)
     amount, currency = (round(usd * rate, 2), "EUR") if rate else (round(usd, 2), "USD")
     step = settings.spend_alert_step_eur
