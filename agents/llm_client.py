@@ -15,6 +15,7 @@ sa propre clé API : voir config.py.
 from __future__ import annotations
 
 import logging
+import os
 import re
 from functools import lru_cache
 from typing import TypeVar
@@ -114,6 +115,8 @@ def call_structured(
         detail = re.sub(r"sk-[A-Za-z0-9_-]+", "[clé]", f"{type(exc).__name__} : {exc}")[:300]
         log.warning("agent %s : API Anthropic en échec (%s), repli sur OpenRouter", role, detail)
         database.record_incident(role, f"API Anthropic en échec, modèle servi par OpenRouter à la place — {detail}", settings.db_path)
+        # Inutile de réessayer l'API Anthropic à chaque agent de cette exécution.
+        os.environ["LLM_PROVIDER"] = "openrouter"
         try:
             return openrouter_client.structured(
                 model, settings.effort_for(role), settings.openrouter_key_for(role), system, user, schema,

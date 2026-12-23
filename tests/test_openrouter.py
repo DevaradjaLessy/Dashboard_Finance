@@ -92,16 +92,17 @@ def test_erreurs_lisibles(sent, status, body, expected):
         orc.structured("claude-opus-5-6", "high", "k", "s", "u", Avis, "agent risk")
 
 
-def test_solde_insuffisant_nouvelle_tentative_a_plafond_reduit(sent):
+def test_solde_insuffisant_plafond_abaisse_par_paliers(sent):
     calls, queue = sent
-    refused = FakeResponse({"error": {"message": "This request's maximum cost exceeds your available credits.", "code": 402}}, 402)
-    queue += [refused, FakeResponse(answer(json.dumps({"resume": "ok", "note": 2})))]
+    refused = lambda: FakeResponse({"error": {"message": "This request's maximum cost exceeds your available credits.", "code": 402}}, 402)  # noqa: E731
+    queue += [refused(), refused(), FakeResponse(answer(json.dumps({"resume": "ok", "note": 2})))]
     assert orc.structured("openai/gpt-6.3-astra", "high", "k", "s", "u", Avis, "agent risk").note == 2
-    assert [c["payload"]["max_tokens"] for c in calls] == [orc.MAX_TOKENS, orc.REDUCED_MAX_TOKENS]
-    queue += [refused, refused]  # même le plafond réduit ne passe pas : erreur claire, sans troisième essai
+    assert [c["payload"]["max_tokens"] for c in calls] == [32000, 12000, 8000]
+    calls.clear()
+    queue += [refused() for _ in range(4)]  # même le dernier palier ne passe pas : erreur claire, sans essai de plus
     with pytest.raises(orc.BudgetError, match="crédit OpenRouter insuffisant pour openai/gpt-6.3-astra"):
         orc.structured("openai/gpt-6.3-astra", "high", "k", "s", "u", Avis, "agent risk")
-    assert len(calls) == 4
+    assert [c["payload"]["max_tokens"] for c in calls] == [32000, 12000, 8000, 6000]
 
 
 def test_cle_absente_reponse_coupee_et_refus(sent):
@@ -168,11 +169,11 @@ def test_choix_du_fournisseur_et_du_modele(monkeypatch):
     assert lineup() == {"news": ("google/gemini-3.8-flash", "openrouter"), "risk": ("openai/gpt-6.3-astra", "openrouter"),
                         "cio": ("claude-opus-5-6", "openrouter")}
     assert get_settings().has_llm_key("cio") and get_settings().has_llm_key("news")
-    # Les deux clés : Claude passe par l'API Anthropic, les autres éditeurs restent chez OpenRouter.
+    # Les deux clés : tout reste chez OpenRouter (une seule facture), sauf demande explicite.
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    assert lineup()["cio"] == ("claude-opus-5-6", "anthropic") and lineup()["risk"] == ("openai/gpt-6.3-astra", "openrouter")
-    monkeypatch.setenv("LLM_PROVIDER", "openrouter")
-    assert lineup()["cio"][1] == "openrouter"
+    assert lineup()["cio"] == ("claude-opus-5-6", "openrouter") and lineup()["risk"] == ("openai/gpt-6.3-astra", "openrouter")
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    assert lineup()["cio"][1] == "anthropic" and lineup()["risk"][1] == "openrouter"  # un modèle d'un autre éditeur ne change pas
     # Clé Anthropic seule : tout Claude. Un modèle d'un autre éditeur exigerait la clé OpenRouter.
     monkeypatch.delenv("OPENROUTER_API_KEY"); monkeypatch.delenv("LLM_PROVIDER")
     assert lineup()["news"] == ("claude-sonnet-5-6", "anthropic") and get_settings().has_llm_key("news")
@@ -209,6 +210,7 @@ def test_cle_anthropic_refusee_repli_sur_openrouter(monkeypatch, sent):
     clear_keys(monkeypatch)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-refusee")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
     httpx = anthropic._exceptions.httpx2
     refusal = anthropic.AuthenticationError(
         "invalid x-api-key", response=httpx.Response(401, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages")), body=None)
@@ -225,7 +227,10 @@ def test_cle_anthropic_refusee_repli_sur_openrouter(monkeypatch, sent):
     assert get_settings().provider_for("cio") == "anthropic"
     assert llm_client.call_structured("cio", "s", "u", Avis).note == 5
     assert calls[-1]["payload"]["model"] == "anthropic/claude-opus-5.6"
+    # Après une panne, le reste de l'exécution passe directement par OpenRouter.
+    assert get_settings().provider_for("cio") == "openrouter"
     # Sans clé OpenRouter, l'erreur reste claire.
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
     monkeypatch.delenv("OPENROUTER_API_KEY")
     with pytest.raises(llm_client.LLMError, match="clé API refusée"):
         llm_client.call_structured("cio", "s", "u", Avis)

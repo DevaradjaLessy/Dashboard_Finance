@@ -23,9 +23,8 @@ on:
   workflow_dispatch:
     inputs:
       tickers:
-        description: "Analyse avancée — symboles séparés par des virgules, ex. MC.PA,NVDA (vide = liste de suivi)"
-        required: false
-        default: ""
+        description: "Analyse avancée (payante, environ 0,40 $ par symbole) — symbole(s), ex. MC.PA ou MC.PA,NVDA"
+        required: true
 
 permissions:
   contents: read

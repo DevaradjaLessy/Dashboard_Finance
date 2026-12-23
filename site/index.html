@@ -415,7 +415,7 @@ function renderAnalyses() {
   const holder = document.getElementById("launch-holder"); holder.replaceChildren();
   if (data.analysis_url) {
     const link = el("a", "btn", "Lancer une analyse avancée"); link.href = data.analysis_url; link.target = "_blank"; link.rel = "noopener";
-    holder.append(link, el("span", "muted", "  Ouvre GitHub : cliquez sur « Run workflow », saisissez le symbole (par exemple MC.PA), validez. "
+    holder.append(link, el("span", "muted", "  Ouvre GitHub : cliquez sur « Run workflow », saisissez le symbole dans le champ (obligatoire, par exemple MC.PA), validez. "
       + "Le résultat apparaît ici quelques minutes plus tard. Coût : environ " + (data.analysis_cost || "0,40 $") + " par actif."));
   } else {
     holder.append(el("span", "muted", "En local : bouton « Analyse avancée » du tableau de bord, ou python main.py SYMBOLE."));

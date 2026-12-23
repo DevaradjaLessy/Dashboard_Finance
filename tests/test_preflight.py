@@ -21,7 +21,9 @@ class Avis(BaseModel):
     note: int
 
 
-CATALOGUE = {"google/gemini-3.8-flash", "openai/gpt-6.3-astra", "anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6"}
+# Tarifs par jeton (lu, écrit), comme dans le catalogue public.
+CATALOGUE = {"google/gemini-3.8-flash": (0.83e-6, 4.12e-6), "openai/gpt-6.3-astra": (8e-6, 40e-6),
+             "anthropic/claude-opus-5.6": (4e-6, 20e-6), "anthropic/claude-sonnet-5.6": (2e-6, 10e-6)}
 
 
 @pytest.fixture
@@ -41,21 +43,26 @@ def test_tout_va_bien_avec_les_deux_cles(world, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     report = real_check(1)
     assert report["ok"] and report["blocking"] == []
+    # Avec une clé OpenRouter, tout passe par elle, Claude compris.
     assert report["served_by"] == {"news": ("google/gemini-3.8-flash", "openrouter"),
-                                   "risk": ("openai/gpt-6.3-astra", "openrouter"), "cio": ("claude-opus-5-6", "anthropic")}
-    assert "besoin estimé : 0,76 $" in report["notes"][0].replace(".", ",")  # actualités + avocat du diable + marge
+                                   "risk": ("openai/gpt-6.3-astra", "openrouter"), "cio": ("claude-opus-5-6", "openrouter")}
+    # Moment le plus exigeant : l'avocat du diable. 0,01 $ déjà dépensé + 3,5 × 0,288 $ (coût maximal au plafond bas).
+    assert "besoin estimé : 1,02 $" in report["notes"][0].replace(".", ",")
+    assert preflight.required_balance(report["served_by"], CATALOGUE, 1) == pytest.approx(0.01 + 3.5 * (6000 * 8e-6 + 6000 * 40e-6))
 
 
 def test_cle_anthropic_inutilisable_bascule_sur_openrouter(world, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-refusee")
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")  # l'utilisateur a demandé l'API Anthropic directe
     world["anthropic"] = "clé refusée par Anthropic"
     report = real_check(1)
     assert report["ok"] and report["served_by"]["cio"] == ("claude-opus-5-6", "openrouter")
     assert "passent par OpenRouter" in report["notes"][0] and get_settings().provider_for("cio") == "openrouter"
-    monkeypatch.delenv("LLM_PROVIDER")
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
     # Sans clé OpenRouter pour prendre le relais : arrêt avant toute dépense.
     monkeypatch.delenv("OPENROUTER_API_KEY")
+    monkeypatch.setenv("MODEL_NEWS", "claude-sonnet-5-6"); monkeypatch.setenv("MODEL_RISK", "claude-opus-5-6")
     report = real_check(1)
     assert not report["ok"] and "aucune clé OpenRouter pour prendre le relais" in report["blocking"][0]
 
@@ -63,29 +70,41 @@ def test_cle_anthropic_inutilisable_bascule_sur_openrouter(world, monkeypatch):
 def test_solde_insuffisant_modele_absent_cle_refusee(world, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     world["account"] = {"balance": 0.60}
-    report = real_check(2)  # deux actifs, tout par OpenRouter : 2 × 0,41 + 0,50 de marge
-    assert not report["ok"] and "Solde OpenRouter insuffisant : 0.60 $ pour environ 1.32 $" in report["blocking"][0]
+    report = real_check(2)  # deux actifs : 0,41 $ pour le premier, puis 1,02 $ exigés au moment le plus cher du second
+    assert not report["ok"] and "Solde OpenRouter insuffisant : 0.60 $ pour environ 1.43 $" in report["blocking"][0]
+    world["account"] = {"balance": 1.40}  # le solde réel du 2026-12-23 : un actif passe, deux non
+    assert real_check(1)["ok"] and not real_check(2)["ok"]
     world["account"] = {"balance": 5.0}
-    world["catalogue"] = CATALOGUE - {"openai/gpt-6.3-astra"}
+    world["catalogue"] = {k: v for k, v in CATALOGUE.items() if k != "openai/gpt-6.3-astra"}
     assert "absent(s) du catalogue OpenRouter : openai/gpt-6.3-astra" in real_check(1)["blocking"][0]
     world["catalogue"], world["account"] = None, None  # catalogue et solde illisibles : on n'empêche pas l'analyse
     report = real_check(1)
     assert report["ok"] and "illisible" in report["notes"][0]
+    world["account"] = {"balance": 0.80}  # tarifs illisibles : dépense attendue + marge fixe (0,41 + 0,50)
+    assert "pour environ 0.91 $" in real_check(1)["blocking"][0]
     world["account"] = {"error": "clé OpenRouter refusée"}
     assert real_check(1)["blocking"] == ["Clé OpenRouter refusée."]
 
 
-def test_controle_bloque_avant_toute_depense(monkeypatch, capsys):
+def test_controle_refait_avant_chaque_actif(monkeypatch, capsys):
+    """Le solde baisse au fil des analyses : le deuxième actif est arrêté avant d'être payé à moitié."""
     import main
 
-    monkeypatch.setattr(preflight, "check", lambda n, settings=None: {
-        "ok": False, "notes": [], "blocking": ["Solde OpenRouter insuffisant."], "served_by": {}})
+    answers = iter([{"ok": True, "notes": ["Solde OpenRouter : 1.40 $ (besoin estimé : 1.32 $)."], "blocking": [], "served_by": {}},
+                    {"ok": False, "notes": [], "blocking": ["Solde OpenRouter insuffisant."], "served_by": {}}])
+    monkeypatch.setattr(preflight, "check", lambda n, settings=None: next(answers))
     called = []
-    monkeypatch.setattr(main, "run_analysis", lambda ticker, **kwargs: called.append(ticker))
+
+    def fake_run(ticker, **kwargs):
+        called.append(ticker)
+        raise main.LLMError("arrêt du test")
+
+    monkeypatch.setattr(main, "run_analysis", fake_run)
     args = main.argparse.Namespace(force=False, no_save=False, telegram=False)
-    assert main.analyse_tickers(["AAA", "BBB"], args) == ([], 2) and called == []
-    assert "Analyse non lancée — Solde OpenRouter insuffisant." in capsys.readouterr().out
-    assert "Analyse non lancée" in database.recent_incidents()[0]["message"]
+    results, failures = main.analyse_tickers(["AAA", "BBB"], args)
+    assert called == ["AAA"] and failures == 2  # AAA a échoué dans ce test, BBB n'a pas été lancé
+    assert "Analyse non lancée pour BBB — Solde OpenRouter insuffisant." in capsys.readouterr().out
+    assert database.recent_incidents()[0]["subject"] == "BBB"
 
 
 def test_incidents_et_reserve_d_etapes(tmp_path):
@@ -144,6 +163,7 @@ def test_toute_panne_anthropic_declenche_le_repli(monkeypatch, sent):  # noqa: F
     clear_keys(monkeypatch)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
     httpx = anthropic._exceptions.httpx2
     request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
     seen = []
@@ -159,6 +179,7 @@ def test_toute_panne_anthropic_declenche_le_repli(monkeypatch, sent):  # noqa: F
     for status, error_class in ((400, anthropic.BadRequestError), (404, anthropic.NotFoundError),
                                 (429, anthropic.RateLimitError), (500, anthropic.InternalServerError)):
         seen.clear()
+        monkeypatch.setenv("LLM_PROVIDER", "anthropic")  # chaque panne bascule le reste de l'exécution sur OpenRouter
         monkeypatch.setattr(llm_client, "_client", lambda key, s=status, e=error_class: client_raising(s, e))
         queue.append(FakeResponse(answer(json.dumps({"resume": "ok", "note": status}))))
         assert llm_client.call_structured("cio", "s", "u", Avis).note == status

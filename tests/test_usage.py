@@ -152,7 +152,7 @@ def test_secret_unique_contenant_les_deux_cles(monkeypatch, capsys):
     assert config.load_combined_keys() == ["OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"]
     settings = get_settings()
     assert settings.openrouter_key_for("risk") == or_key and settings.anthropic_key_available("cio")
-    assert settings.provider_for("cio") == "anthropic" and settings.provider_for("risk") == "openrouter"
+    assert settings.provider_for("cio") == "openrouter" and settings.provider_for("risk") == "openrouter"
     assert capsys.readouterr().out == ""  # hors de GitHub, rien n'est écrit
 
     # Une clé déjà fournie sous son propre nom n'est pas remplacée ; dans GitHub, la clé extraite est masquée.

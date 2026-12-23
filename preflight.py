@@ -27,8 +27,12 @@ log = logging.getLogger(__name__)
 ROLES = ("news", "risk", "cio")
 # Coût mesuré d'un appel par rôle, en dollars, quand il passe par OpenRouter (2026-12-23).
 ROLE_COST_USD = {"news": 0.01, "risk": 0.25, "cio": 0.15}
-# OpenRouter refuse une requête dont le coût MAXIMAL dépasse le solde : marge pour le plafond réduit.
-RESERVE_USD = 0.50
+# OpenRouter refuse une requête dont le coût MAXIMAL dépasse une fraction du solde. Constaté le
+# 2026-12-23 : refus avec un solde de 2,9 fois ce coût, accord avec 4,4 fois. On exige 3,5 fois le
+# coût maximal de la requête la plus chère, à son plafond de réponse le plus bas.
+BALANCE_MULTIPLE = 3.5
+RESERVE_USD = 0.50  # marge utilisée quand les tarifs du catalogue sont illisibles
+INPUT_TOKENS = {"news": 5000, "risk": 6000, "cio": 16000}  # taille prudente de la requête de chaque agent
 
 
 def anthropic_problem(settings: Settings) -> str | None:
@@ -48,13 +52,40 @@ def anthropic_problem(settings: Settings) -> str | None:
         return f"API Anthropic injoignable ({type(exc).__name__})"
 
 
-def openrouter_catalogue(timeout: int = 20) -> set[str] | None:
-    """Identifiants des modèles proposés par OpenRouter (liste publique), ou None si elle est illisible."""
+def openrouter_catalogue(timeout: int = 20) -> dict[str, tuple[float, float]] | None:
+    """Catalogue public d'OpenRouter : identifiant -> (prix d'un jeton lu, prix d'un jeton écrit), en dollars.
+    None si la liste est illisible."""
     try:
         response = requests.get("https://openrouter.ai/api/v1/models", timeout=timeout)
-        return {m["id"] for m in response.json().get("data", [])} if response.status_code == 200 else None
-    except (requests.RequestException, ValueError):
+        if response.status_code != 200:
+            return None
+        return {m["id"]: (float(m.get("pricing", {}).get("prompt") or 0), float(m.get("pricing", {}).get("completion") or 0))
+                for m in response.json().get("data", [])}
+    except (requests.RequestException, ValueError, TypeError):
         return None
+
+
+def required_balance(served: dict[str, tuple[str, str]], catalogue: dict[str, tuple[float, float]] | None,
+                     n_assets: int) -> float:
+    """Solde nécessaire pour que chaque requête soit acceptée au moment où elle part.
+
+    Les agents s'enchaînent (actualités, avocat du diable, décision). Pour chacun, le solde
+    restant doit valoir BALANCE_MULTIPLE fois le coût maximal de sa requête, à son plafond de
+    réponse le plus bas. Le besoin est le plus exigeant de ces moments, pour le dernier actif.
+    """
+    from agents.openrouter_client import REDUCED_CEILINGS, model_id
+
+    roles = [r for r in ROLES if served[r][1] == "openrouter"]
+    per_asset = sum(ROLE_COST_USD[r] for r in roles)
+    if not catalogue or any(model_id(served[r][0]) not in catalogue for r in roles):
+        return n_assets * per_asset + RESERVE_USD
+    need, spent = 0.0, (n_assets - 1) * per_asset
+    for role in roles:
+        price_in, price_out = catalogue[model_id(served[role][0])]
+        worst = INPUT_TOKENS[role] * price_in + REDUCED_CEILINGS[-1] * price_out
+        need = max(need, spent + BALANCE_MULTIPLE * worst)
+        spent += ROLE_COST_USD[role]
+    return need
 
 
 def check(n_assets: int, settings: Settings | None = None) -> dict:
@@ -87,23 +118,25 @@ def check(n_assets: int, settings: Settings | None = None) -> dict:
             blocking.append("Aucune clé OpenRouter, alors que des modèles sont servis par OpenRouter : "
                             + ", ".join(served[r][0] for r in via_openrouter) + ".")
         else:
+            catalogue = openrouter_catalogue()
+            models = [served[r][0] for r in via_openrouter]
+            if catalogue is not None:
+                missing = [m for m in models if model_id(m) not in catalogue]
+                if missing:
+                    blocking.append("Modèle(s) absent(s) du catalogue OpenRouter : " + ", ".join(missing) + ".")
             account = usage_log.openrouter_account(openrouter_key)
             if account and account.get("error"):
                 blocking.append("Clé OpenRouter refusée.")
-            elif account and isinstance(account.get("balance"), (int, float)):
-                needed = n_assets * sum(ROLE_COST_USD[r] for r in via_openrouter) + RESERVE_USD
+            elif account and isinstance(account.get("balance"), (int, float)) and not blocking:
+                needed = required_balance(served, catalogue, n_assets)
                 if account["balance"] < needed:
                     blocking.append(
                         f"Solde OpenRouter insuffisant : {account['balance']:.2f} $ pour environ {needed:.2f} $ nécessaires "
-                        f"({n_assets} actif(s), marge comprise). Rechargez le compte ou analysez moins d'actifs."
+                        f"({n_assets} actif(s) ; OpenRouter exige une marge de plusieurs fois le coût d'une requête). "
+                        "Rechargez le compte, ou choisissez un modèle moins cher pour l'avocat du diable (MODEL_RISK)."
                     )
                 else:
                     notes.append(f"Solde OpenRouter : {account['balance']:.2f} $ (besoin estimé : {needed:.2f} $).")
-            else:
+            elif not blocking:
                 notes.append("Solde OpenRouter illisible : l'analyse part sans cette vérification.")
-            catalogue = openrouter_catalogue()
-            if catalogue is not None:
-                missing = [served[r][0] for r in via_openrouter if model_id(served[r][0]) not in catalogue]
-                if missing:
-                    blocking.append("Modèle(s) absent(s) du catalogue OpenRouter : " + ", ".join(missing) + ".")
     return {"ok": not blocking, "notes": notes, "blocking": blocking, "served_by": served}

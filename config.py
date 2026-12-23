@@ -214,21 +214,19 @@ class Settings:
         return bool(self.api_key_for(role) or _env("ANTHROPIC_API_KEY", ""))
 
     def provider_for(self, role: str) -> str:
-        """Service qui sert le modèle du rôle : "anthropic" (API directe) ou "openrouter".
+        """Service qui sert le modèle du rôle : "openrouter" ou "anthropic" (API directe).
 
         - Un identifiant avec éditeur (« openai/… », « google/… », « anthropic/… ») ne
           peut passer que par OpenRouter.
-        - Un modèle Claude sans éditeur (« claude-opus-5-6 ») passe par l'API Anthropic
-          si une clé Anthropic existe, sinon par OpenRouter.
         - LLM_PROVIDER=anthropic ou openrouter force le choix pour les modèles Claude.
+        - Sinon : OpenRouter dès qu'une clé OpenRouter existe (une seule facture, un seul
+          solde à surveiller) ; l'API Anthropic seulement quand elle est la seule clé fournie.
         """
         if "/" in self.model_for(role):
             return "openrouter"
         forced = _env("LLM_PROVIDER", "auto").lower()
         if forced in ("anthropic", "openrouter"):
             return forced
-        if self.anthropic_key_available(role):
-            return "anthropic"
         return "openrouter" if self.openrouter_key_for(role) else "anthropic"
 
     def has_llm_key(self, role: str = "cio") -> bool:

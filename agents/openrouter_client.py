@@ -35,9 +35,12 @@ TIMEOUT_SECONDS = 600
 # La réflexion du modèle est prélevée sur ce budget (jusqu'à 80 % en effort « high ») :
 # il doit rester assez de place pour la réponse elle-même.
 MAX_TOKENS = 32000
-# OpenRouter refuse une requête dont le coût MAXIMAL (plafond de réponse compris) dépasse
-# le crédit restant. On retente alors une fois avec un plafond réduit.
-REDUCED_MAX_TOKENS = 12000
+# OpenRouter refuse une requête dont le coût MAXIMAL (plafond de réponse compris) dépasse une
+# fraction du solde : constaté le 2026-12-23, il faut un solde de trois à quatre fois ce coût.
+# Un refus ne coûte rien : on redescend donc le plafond par paliers. En dessous du dernier,
+# la réponse d'un agent (3 000 à 4 500 jetons, réflexion comprise) risquerait d'être coupée.
+REDUCED_CEILINGS = (12000, 8000, 6000)
+REDUCED_MAX_TOKENS = REDUCED_CEILINGS[0]
 TITLE = "Copilote d'investissement"
 
 
@@ -116,16 +119,18 @@ def _post(payload: dict, api_key: str | None, who: str, role: str = "") -> dict:
 
 
 def _post_within_budget(payload: dict, api_key: str | None, who: str, role: str = "") -> dict:
-    """Comme `_post`, avec une seconde tentative à plafond réduit si le solde ne couvre pas le plafond normal."""
-    try:
-        return _post(payload, api_key, who, role)
-    except BudgetError:
-        if payload.get("max_tokens", 0) <= REDUCED_MAX_TOKENS:
-            raise
-        log.warning("%s : solde OpenRouter trop bas pour le plafond habituel, nouvelle tentative à %d jetons",
-                    who, REDUCED_MAX_TOKENS)
-        payload["max_tokens"] = REDUCED_MAX_TOKENS
-        return _post(payload, api_key, who, role)
+    """Comme `_post`, en abaissant le plafond de réponse par paliers tant que le solde ne le couvre pas."""
+    ceilings = [payload.get("max_tokens", MAX_TOKENS)] + [c for c in REDUCED_CEILINGS if c < payload.get("max_tokens", MAX_TOKENS)]
+    for position, ceiling in enumerate(ceilings):
+        payload["max_tokens"] = ceiling
+        try:
+            return _post(payload, api_key, who, role)
+        except BudgetError:
+            if position == len(ceilings) - 1:
+                raise
+            log.warning("%s : solde OpenRouter trop bas pour un plafond de %d jetons, nouvel essai à %d",
+                        who, ceiling, ceilings[position + 1])
+    raise AssertionError("inatteignable")
 
 
 def structured(model: str, effort: str, api_key: str | None, system: str, user: str, schema: type[T], who: str,

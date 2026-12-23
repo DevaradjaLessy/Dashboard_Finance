@@ -239,15 +239,21 @@ un stockage durable, absent aujourd'hui.
 | Clés fournies | Actualités | Avocat du diable | Décision et assistant | Coût mesuré d'une analyse |
 |---|---|---|---|---|
 | OpenRouter seule | `google/gemini-3.8-flash` | `openai/gpt-6.3-astra` | `claude-opus-5-6` par OpenRouter | environ 0,37 $ |
-| OpenRouter + Anthropic | `google/gemini-3.8-flash` | `openai/gpt-6.3-astra` | `claude-opus-5-6` par l'API Anthropic | environ 0,37 $ |
+| OpenRouter + Anthropic | `google/gemini-3.8-flash` | `openai/gpt-6.3-astra` | `claude-opus-5-6` par OpenRouter (API Anthropic avec `LLM_PROVIDER=anthropic`) | environ 0,37 $ |
 | Anthropic seule | `claude-sonnet-5-6` | `claude-opus-5-6` | `claude-opus-5-6` | environ 0,31 $ |
 
 Pourquoi trois éditeurs : la lecture de titres ne demande pas un modèle cher ; l'avocat du
 diable est plus utile s'il ne partage pas les angles morts du décideur ; la décision finale
 reste au modèle le plus rigoureux sur les consignes. Chaque rôle se règle avec `MODEL_NEWS`,
 `MODEL_RISK`, `MODEL_CIO`, `MODEL_ASSISTANT` ; un identifiant avec éditeur (`openai/…`) passe
-par OpenRouter. OpenRouter refuse une requête dont le coût maximal dépasse le solde du
-compte : gardez quelques dollars d'avance.
+par OpenRouter. Dès qu'une clé OpenRouter existe, tout passe par elle : un seul solde à
+surveiller. Les deux clés peuvent être fournies dans un seul secret nommé `API`.
+
+Avant chaque analyse, un contrôle gratuit (`python main.py --check`) vérifie les clés, la
+présence des modèles au catalogue et le solde. OpenRouter refuse une requête dont le coût
+maximal dépasse une fraction du solde : il faut environ 1 $ de solde pour une analyse avec
+GPT-6.3 Astra. Si l'API Anthropic échoue, le même modèle Claude est servi par OpenRouter ; les
+étapes déjà payées sont réutilisées lors d'une relance ; pannes et replis s'affichent sur la page.
 
 ## Configuration
 

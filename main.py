@@ -214,23 +214,28 @@ def analyse_tickers(tickers: list[str], args: argparse.Namespace) -> tuple[list[
             print(f"\nPlafond mensuel de {settings.monthly_budget_eur:.0f} EUR atteint : aucune analyse rédigée "
                   "n'est lancée (--force pour passer outre, MONTHLY_BUDGET_EUR pour le modifier).")
             return results, failures
-    # Contrôle gratuit avant de payer quoi que ce soit : clés, modèles, solde.
     import preflight
 
-    report = preflight.check(len(tickers), settings)
-    for note in report["notes"]:
-        print(f"Contrôle : {note}")
-        if "inutilisable" in note:
-            database.record_incident("contrôle", note)
-    if not report["ok"]:
-        for reason in report["blocking"]:
-            print(f"\nAnalyse non lancée — {reason}")
-            database.record_incident("contrôle", f"Analyse non lancée — {reason}")
-        return results, len(tickers)
-    settings = get_settings()  # le contrôle a pu basculer les modèles Claude vers OpenRouter
-    print("Modèles : " + " ; ".join(f"{role} = {model} ({provider})" for role, (model, provider) in report["served_by"].items()))
-
-    for ticker in tickers:
+    shown: set[str] = set()
+    for position, ticker in enumerate(tickers):
+        # Contrôle gratuit avant de payer quoi que ce soit, refait pour chaque actif : le solde baisse
+        # au fil des analyses, et mieux vaut s'arrêter avant un actif que de le payer à moitié.
+        report = preflight.check(1, settings)
+        for note in report["notes"]:
+            if note not in shown and "Solde OpenRouter :" not in note:
+                database.record_incident("contrôle", note)
+            if note not in shown:
+                print(f"Contrôle : {note}")
+            shown.add(note)
+        if not report["ok"]:
+            remaining = tickers[position:]
+            for reason in report["blocking"]:
+                print(f"\nAnalyse non lancée pour {', '.join(remaining)} — {reason}")
+                database.record_incident(", ".join(remaining), f"Analyse non lancée — {reason}")
+            return results, failures + len(remaining)
+        settings = get_settings()  # le contrôle a pu basculer les modèles Claude vers OpenRouter
+        if position == 0:
+            print("Modèles : " + " ; ".join(f"{role} = {model} ({provider})" for role, (model, provider) in report["served_by"].items()))
         if not args.force and settings.analysis_every_days > 1:
             last = database.last_entry_date(ticker)
             age = (datetime.now(timezone.utc).date() - date.fromisoformat(last)).days if last else None
