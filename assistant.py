@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 import anthropic
 from anthropic import beta_tool
 
+import usage_log
 from agents.llm_client import FALLBACK_BETA, LLMError, _client, _use_fallbacks
 from config import Settings, get_settings
 
@@ -336,6 +337,8 @@ def ask(question: str, history: list[tuple[str, str]] | None = None, settings: S
         runner = _client(settings.api_key_for("assistant")).beta.messages.tool_runner(**request)
         for message in runner:
             final = message
+            usage_log.record("anthropic", getattr(message, "model", None) or model, "assistant",
+                             message.usage.input_tokens, message.usage.output_tokens)
             used += [block.name for block in message.content if block.type == "tool_use"]
     except anthropic.AuthenticationError as exc:
         raise LLMError("assistant : clé API refusée. Vérifiez ANTHROPIC_API_KEY.") from exc

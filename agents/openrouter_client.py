@@ -64,7 +64,7 @@ def model_id(model: str) -> str:
     return f"anthropic/{name}-{major}" + (f".{minor}" if minor else "")
 
 
-def _post(payload: dict, api_key: str | None, who: str) -> dict:
+def _post(payload: dict, api_key: str | None, who: str, role: str = "") -> dict:
     """Envoie la requête et renvoie le premier choix de la réponse."""
     if not api_key:
         raise OpenRouterError(
@@ -107,23 +107,29 @@ def _post(payload: dict, api_key: str | None, who: str) -> dict:
     cost = f", coût {usage['cost']:.4f} $" if isinstance(usage.get("cost"), (int, float)) else ""
     log.info("%s (%s) : %s jetons en entrée, %s en sortie%s", who, body.get("model"),
              usage.get("prompt_tokens"), usage.get("completion_tokens"), cost)
+    import usage_log
+
+    usage_log.record("openrouter", str(body.get("model") or payload.get("model")), role or who,
+                     usage.get("prompt_tokens"), usage.get("completion_tokens"),
+                     usage["cost"] if isinstance(usage.get("cost"), (int, float)) else None)
     return choices[0]
 
 
-def _post_within_budget(payload: dict, api_key: str | None, who: str) -> dict:
+def _post_within_budget(payload: dict, api_key: str | None, who: str, role: str = "") -> dict:
     """Comme `_post`, avec une seconde tentative à plafond réduit si le solde ne couvre pas le plafond normal."""
     try:
-        return _post(payload, api_key, who)
+        return _post(payload, api_key, who, role)
     except BudgetError:
         if payload.get("max_tokens", 0) <= REDUCED_MAX_TOKENS:
             raise
         log.warning("%s : solde OpenRouter trop bas pour le plafond habituel, nouvelle tentative à %d jetons",
                     who, REDUCED_MAX_TOKENS)
         payload["max_tokens"] = REDUCED_MAX_TOKENS
-        return _post(payload, api_key, who)
+        return _post(payload, api_key, who, role)
 
 
-def structured(model: str, effort: str, api_key: str | None, system: str, user: str, schema: type[T], who: str) -> T:
+def structured(model: str, effort: str, api_key: str | None, system: str, user: str, schema: type[T], who: str,
+               role: str = "") -> T:
     """Réponse du modèle validée contre `schema`.
 
     Raises:
@@ -144,7 +150,7 @@ def structured(model: str, effort: str, api_key: str | None, system: str, user: 
     }
     problem = "réponse vide"
     for attempt in (1, 2):  # seconde tentative si la sortie ne respecte pas le schéma
-        choice = _post_within_budget(payload, api_key, who)
+        choice = _post_within_budget(payload, api_key, who, role)
         reason = choice.get("finish_reason")
         content = (choice.get("message") or {}).get("content")
         if reason == "content_filter" or (choice.get("message") or {}).get("refusal"):
@@ -160,7 +166,7 @@ def structured(model: str, effort: str, api_key: str | None, system: str, user: 
 
 
 def tool_loop(model: str, effort: str, api_key: str | None, system: str, user: str, tools: list,
-              max_iterations: int, who: str = "assistant") -> dict:
+              max_iterations: int, who: str = "assistant", role: str = "assistant") -> dict:
     """Conversation où le modèle peut appeler des fonctions locales.
 
     Args:
@@ -183,7 +189,7 @@ def tool_loop(model: str, effort: str, api_key: str | None, system: str, user: s
     }
     used: list[str] = []
     for _ in range(max_iterations):
-        choice = _post_within_budget(payload, api_key, who)
+        choice = _post_within_budget(payload, api_key, who, role)
         message = choice.get("message") or {}
         calls = message.get("tool_calls") or []
         if not calls:

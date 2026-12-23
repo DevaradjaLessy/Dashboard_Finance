@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from datetime import date, datetime, timezone
 
 import database
 import html_report
@@ -143,6 +144,27 @@ def run_journal(tickers: list[str], send: bool = False) -> None:
         telegram_notifier.send_report("Surveillance du moteur\n\n" + "\n".join(f"- {m}" for m in drift))
 
 
+def run_spend(send: bool = False) -> None:
+    """Dépense de modèles du mois, solde OpenRouter, et alerte à chaque nouveau palier franchi."""
+    import usage_log
+
+    settings = get_settings()
+    account = usage_log.openrouter_account(settings.openrouter_key_for("cio"))
+    status = usage_log.spend_status(settings=settings, rate=usage_log.eur_per_usd(), account=account)
+    print(f"\n=== Dépense de modèles, {status['month']} : {status['amount']:.2f} {status['currency']} "
+          f"(prochain palier d'alerte : {status['next_level']:.0f}) ===")
+    for provider, cost in status["by_provider"].items():
+        print(f"  {provider:<11} {cost:.4f} $")
+    if account and "balance" in account:
+        print(f"  solde du compte OpenRouter : {account['balance']:.2f} $")
+    for message in status["messages"]:
+        print(f"  ALERTE — {message}")
+    fresh = usage_log.new_spend_alerts(status)
+    low = [m for m in status["messages"] if m.startswith("Solde OpenRouter bas")]
+    if send and (fresh or low):
+        telegram_notifier.send_report("Dépenses de modèles\n\n" + "\n".join(f"- {m}" for m in fresh + low))
+
+
 def run_scan(tickers: list[str]) -> None:
     import opportunity
 
@@ -184,7 +206,22 @@ def analyse_tickers(tickers: list[str], args: argparse.Namespace) -> tuple[list[
     """Analyse chaque actif ; une panne sur l'un n'empêche pas les autres."""
     results: list[AnalysisResult] = []
     failures = 0
+    settings = get_settings()
+    if not args.force:
+        import usage_log
+
+        if usage_log.spend_status(settings=settings, rate=usage_log.eur_per_usd())["over_budget"]:
+            print(f"\nPlafond mensuel de {settings.monthly_budget_eur:.0f} EUR atteint : aucune analyse rédigée "
+                  "n'est lancée (--force pour passer outre, MONTHLY_BUDGET_EUR pour le modifier).")
+            return results, failures
     for ticker in tickers:
+        if not args.force and settings.analysis_every_days > 1:
+            last = database.last_entry_date(ticker)
+            age = (datetime.now(timezone.utc).date() - date.fromisoformat(last)).days if last else None
+            if age is not None and age < settings.analysis_every_days:
+                print(f"\n{ticker} : dernière analyse il y a {age} jour(s) ; la prochaine est prévue après "
+                      f"{settings.analysis_every_days} jours (ANALYSIS_EVERY_DAYS). Aucun appel de modèle.")
+                continue
         try:
             result = run_analysis(
                 ticker,
@@ -239,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-save", action="store_true", help="n'enregistre pas la recommandation")
     parser.add_argument("--journal", action="store_true",
                         help="enregistre les fourchettes du jour et juge celles arrivées à échéance (sans LLM)")
+    parser.add_argument("--spend", action="store_true",
+                        help="affiche la dépense de modèles du mois et signale les paliers franchis")
     parser.add_argument("--force", action="store_true", help="relance l'analyse même si elle existe déjà")
     parser.add_argument("-v", "--verbose", action="store_true", help="journal détaillé")
     args = parser.parse_args(argv)
@@ -251,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
     # Majuscules et dédoublonnage : « aaa » et « AAA » ne font qu'une analyse.
     requested = list(args.tickers) + (list(get_settings().watchlist) if args.watchlist else [])
     tickers = list(dict.fromkeys(t.strip().upper() for t in requested if t.strip()))
-    if not (tickers or args.evaluate or args.stats or args.html or args.alerts or args.journal):
+    if not (tickers or args.evaluate or args.stats or args.html or args.alerts or args.journal or args.spend):
         parser.print_help()
         return 2
 
@@ -286,6 +325,12 @@ def main(argv: list[str] | None = None) -> int:
                 log.error("%s : %s", ticker, exc)
     elif tickers:
         results, failures = analyse_tickers(tickers, args)
+
+    if args.spend:  # après les analyses, pour compter les appels qui viennent d'avoir lieu
+        try:
+            run_spend(args.telegram)
+        except Exception as exc:
+            log.exception("suivi des dépenses interrompu (%s)", type(exc).__name__)
 
     if args.html:
         # Actifs absents de cet appel (ou en panne aujourd'hui) : on affiche leur

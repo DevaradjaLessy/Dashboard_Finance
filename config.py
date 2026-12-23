@@ -147,6 +147,14 @@ class Settings:
     # Coût annuel de financement d'une position à effet de levier, en %.
     financing_rate_pct: float = field(default_factory=lambda: _env_float("FINANCING_RATE_PCT", 6.0, 0.0, 100.0))
 
+    # --- Dépenses de modèles ---
+    # Alerte à chaque palier de dépense mensuelle franchi (10 € = alerte à 10, 20, 30 €…).
+    spend_alert_step_eur: float = field(default_factory=lambda: _env_float("SPEND_ALERT_STEP_EUR", 10.0, 1.0, 10_000.0))
+    # Plafond mensuel : au-delà, les analyses rédigées automatiques sont suspendues. 0 = pas de plafond.
+    monthly_budget_eur: float = field(default_factory=lambda: _env_float("MONTHLY_BUDGET_EUR", 0.0, 0.0, 100_000.0))
+    # Délai minimal, en jours, entre deux analyses rédigées automatiques d'un même actif (1 = chaque jour).
+    analysis_every_days: int = field(default_factory=lambda: _env_int("ANALYSIS_EVERY_DAYS", 1))
+
     # --- LLM ---
     # "auto" : active le repli automatique côté serveur quand le modèle le prend en charge.
     llm_fallbacks: str = field(default_factory=lambda: _env("ANTHROPIC_FALLBACKS", "auto"))

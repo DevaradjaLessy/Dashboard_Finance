@@ -21,9 +21,12 @@ import math
 from datetime import datetime, timezone
 from pathlib import Path
 
+import os
+
 import alerts
 import database
 import forecast_journal
+import usage_log
 import opportunity
 from config import Settings, get_settings
 from data_provider import fetch_ohlcv, get_metadata, live_quote
@@ -70,6 +73,30 @@ def _analysis(row: dict, display_mode: str) -> dict:
         "invalidation": row.get("invalidation_price"),
         # Le rapport passe par le convertisseur maison, qui échappe tout le HTML.
         "report_html": markdown_to_html(row.get("report_md") or ""),
+    }
+
+
+def _api_usage(settings: Settings) -> dict | None:
+    """Consommation des clés de modèles : montants seulement, jamais un identifiant de clé.
+
+    La page étant publique, cette section se retire avec PUBLISH_API_USAGE=0.
+    """
+    if os.environ.get("PUBLISH_API_USAGE", "").strip() == "0":
+        return None
+    try:
+        account = usage_log.openrouter_account(settings.openrouter_key_for("cio"))
+        rate = usage_log.eur_per_usd()
+        status = usage_log.spend_status(settings.db_path, settings, rate, account)
+        summary = usage_log.summary(settings.db_path)
+    except Exception as exc:
+        log.warning("suivi des dépenses illisible : %s", exc)
+        return None
+    return {
+        "status": status,
+        "openrouter": {**summary["providers"]["openrouter"], "account": account},
+        "anthropic": summary["providers"]["anthropic"],
+        "models": summary["models"][:12],
+        "eur_per_usd": rate,
     }
 
 
@@ -123,6 +150,7 @@ def build_data(settings: Settings | None = None, now: datetime | None = None) ->
     calibration.sort(key=lambda c: order.index(c["horizon"]) if c["horizon"] in order else 99)
 
     return _clean({
+        "api": _api_usage(settings),
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "refresh_minutes": REFRESH_MINUTES,
         "base_currency": settings.base_currency,

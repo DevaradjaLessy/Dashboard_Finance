@@ -29,8 +29,9 @@ concurrency:
 
 jobs:
   construire:
-    # GitHub Pages ne publie que depuis la branche par défaut.
-    if: github.ref_name == github.event.repository.default_branch
+    # GitHub Pages ne publie que depuis la branche par défaut. Les exécutions planifiées en
+    # partent toujours ; seul un envoi de code sur une autre branche doit être écarté.
+    if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -52,7 +53,14 @@ jobs:
       - name: Installer les dépendances
         run: pip install -r requirements.txt
 
+      # La clé OpenRouter ne sert ici qu'à lire le solde du compte, affiché sur la page.
+      # Elle n'est donnée qu'à cette étape et n'est jamais écrite dans les fichiers publiés.
       - name: Générer la page et ses données
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SPEND_ALERT_STEP_EUR: ${{ vars.SPEND_ALERT_STEP_EUR }}
+          MONTHLY_BUDGET_EUR: ${{ vars.MONTHLY_BUDGET_EUR }}
+          PUBLISH_API_USAGE: ${{ vars.PUBLISH_API_USAGE }}
         run: python site_builder.py --out _site -v
 
       - name: Préparer GitHub Pages

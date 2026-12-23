@@ -90,6 +90,13 @@ ul.plain li:last-child { border-bottom:0; } .muted { color:var(--muted); }
 .note { color:var(--muted); font-size:.84rem; margin:6px 0 0; }
 footer { color:var(--muted); font-size:.84rem; margin-top:34px; border-top:1px solid var(--line); padding-top:16px; }
 .empty { padding:26px; text-align:center; color:var(--muted); }
+#api { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); } #api .tile .label { white-space:normal; }
+.banner { border-radius:12px; padding:10px 14px; margin:0 0 10px; font-weight:600; font-size:.93rem;
+  background:var(--warning-soft); border:1px solid var(--warning); color:var(--warning-text); }
+table.mini { border-collapse:collapse; width:100%; font-size:.88rem; margin-top:12px; }
+table.mini th, table.mini td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); }
+table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-align:right; font-variant-numeric:tabular-nums; }
+.scroll { overflow-x:auto; }
 </style>
 </head>
 <body>
@@ -114,6 +121,16 @@ footer { color:var(--muted); font-size:.84rem; margin-top:34px; border-top:1px s
   <h2>Fiabilité mesurée</h2>
   <div id="reliability" class="strip"></div>
   <p class="note" id="reliability-note"></p>
+
+  <section id="api-section" hidden>
+    <h2>Clés de modèles et dépenses</h2>
+    <div id="api-alerts"></div>
+    <div id="api" class="strip"></div>
+    <div id="api-models"></div>
+    <p class="note">Dépenses enregistrées par cet outil à chaque appel de modèle. Le coût est exact pour OpenRouter et
+    estimé d'après les tarifs publics pour l'API Anthropic, dont le solde ne se consulte que dans sa console.
+    Mis à jour à chaque régénération de la page.</p>
+  </section>
 
   <footer>
     Outil personnel d'aide à la décision : aucun ordre n'est exécuté et rien ici n'est un conseil personnalisé.
@@ -309,7 +326,43 @@ function render() {
   (data.calibration || []).forEach(c => rel.append(tile("Fourchettes · " + c.horizon, c.coverage_pct !== null ? num(c.coverage_pct, 1) + " %" : "—", c.hint)));
   document.getElementById("reliability-note").textContent = data.calibration_note ||
     "Chaque analyse est jugée à 7 et 30 jours sur les cours réels ; ces taux sont ceux réellement mesurés, pas des promesses.";
+  renderApi();
   tick();
+}
+
+function money(value, currency) {
+  if (value === null || value === undefined) return "—";
+  return num(value, 2) + (currency === "EUR" ? " €" : " $");
+}
+
+function renderApi() {
+  const section = document.getElementById("api-section"), api = data.api;
+  section.hidden = !api;
+  if (!api) return;
+  const alerts = document.getElementById("api-alerts"); alerts.replaceChildren();
+  (api.status.messages || []).forEach(m => alerts.append(el("div", "banner", "▲ " + m)));
+  const box = document.getElementById("api"); box.replaceChildren();
+  const st = api.status, or = api.openrouter, an = api.anthropic, account = or.account || {};
+  box.append(tile("Dépense du mois (les deux clés)", money(st.amount, st.currency),
+                  "prochaine alerte à " + num(st.next_level, 0) + (st.currency === "EUR" ? " €" : " $")
+                  + (st.budget > 0 ? " · plafond " + num(st.budget, 0) + " €" : "")));
+  box.append(tile("OpenRouter — solde du compte", account.balance !== undefined ? money(account.balance, "USD") : "—",
+                  account.balance !== undefined ? "lu en direct chez OpenRouter" : "clé absente ou solde illisible"));
+  box.append(tile("OpenRouter — dépensé par l'outil", money(or.days_30, "USD"),
+                  "30 jours · " + or.calls + " appel(s) · aujourd'hui " + money(or.today, "USD")));
+  box.append(tile("Anthropic — dépensé par l'outil", money(an.days_30, "USD"),
+                  "30 jours, estimation · " + an.calls + " appel(s) · aujourd'hui " + money(an.today, "USD")));
+  const holder = document.getElementById("api-models"); holder.replaceChildren();
+  if (api.models && api.models.length) {
+    const wrap = el("div", "card scroll"), table = el("table", "mini"), head = el("tr");
+    ["Service", "Modèle", "Rôle", "Appels", "Jetons lus", "Jetons écrits", "Coût ($)"].forEach(h => head.append(el("th", "", h)));
+    table.append(head);
+    api.models.forEach(m => { const tr = el("tr");
+      [m.provider, m.model, m.role].forEach(v => tr.append(el("td", "", v)));
+      [m.calls, m.tokens_in, m.tokens_out].forEach(v => tr.append(el("td", "n", v.toLocaleString("fr-FR"))));
+      tr.append(el("td", "n", num(m.cost_usd, 4))); table.append(tr); });
+    wrap.append(table); holder.append(wrap);
+  }
 }
 
 function tick() {

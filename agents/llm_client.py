@@ -89,7 +89,7 @@ def call_structured(
         try:
             return openrouter_client.structured(
                 model, settings.effort_for(role), settings.openrouter_key_for(role), system, user, schema,
-                who=f"agent {role}",
+                who=f"agent {role}", role=role,
             )
         except openrouter_client.OpenRouterError as exc:
             raise LLMError(str(exc)) from exc
@@ -143,6 +143,9 @@ def call_structured(
                 "OPENROUTER_API_KEY (fichier .env en local, secret du dépôt sur GitHub)."
             ) from exc
 
+        import usage_log
+
+        usage_log.record("anthropic", response.model or model, role, response.usage.input_tokens, response.usage.output_tokens)
         if response.stop_reason == "end_turn" and response.parsed_output is not None:
             usage = response.usage
             log.info(

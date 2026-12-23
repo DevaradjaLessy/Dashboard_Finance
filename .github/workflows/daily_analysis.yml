@@ -7,7 +7,8 @@
 #               reste fonctionne et seule l'analyse rédigée est sautée),
 #               TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (facultatifs : alertes sur le téléphone)
 #   Variables : WATCHLIST (ex. "SPY,BTC-USD,GC=F"), MODEL_NEWS, MODEL_RISK, MODEL_CIO,
-#               DISPLAY_MODE, BASE_CURRENCY
+#               DISPLAY_MODE, BASE_CURRENCY, SPEND_ALERT_STEP_EUR (10), MONTHLY_BUDGET_EUR (0 = aucun),
+#               ANALYSIS_EVERY_DAYS (1)
 #
 # Le workflow planifié ne s'exécute que depuis la branche par défaut du dépôt.
 name: Analyse quotidienne
@@ -47,6 +48,10 @@ jobs:
       MODEL_CIO: ${{ vars.MODEL_CIO }}
       DISPLAY_MODE: ${{ vars.DISPLAY_MODE }}
       BASE_CURRENCY: ${{ vars.BASE_CURRENCY }}
+      # Maîtrise des dépenses : palier d'alerte, plafond mensuel, délai entre deux analyses d'un actif.
+      SPEND_ALERT_STEP_EUR: ${{ vars.SPEND_ALERT_STEP_EUR }}
+      MONTHLY_BUDGET_EUR: ${{ vars.MONTHLY_BUDGET_EUR }}
+      ANALYSIS_EVERY_DAYS: ${{ vars.ANALYSIS_EVERY_DAYS }}
       # Seule l'existence d'une clé est exposée ici, jamais sa valeur.
       CLE_DISPONIBLE: ${{ secrets.OPENROUTER_API_KEY != '' || secrets.ANTHROPIC_API_KEY != '' }}
     steps:
@@ -94,6 +99,15 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py --watchlist --telegram -v
 
+      # Dépense du mois et alerte à chaque palier franchi (10 € par défaut).
+      - name: Suivre les dépenses de modèles
+        if: always()
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python main.py --spend --telegram
+
       # « always » : si une étape précédente échoue en cours de route, ce qui a déjà
       # été écrit dans la base est quand même sauvegardé.
       - name: Enregistrer la base dans le dépôt
@@ -120,3 +134,4 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/site.yml
+    secrets: inherit

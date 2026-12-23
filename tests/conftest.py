@@ -102,3 +102,16 @@ def fake_news_items() -> list[NewsItem]:
             link="https://example.com/a",
         )
     ]
+
+
+@pytest.fixture(autouse=True)
+def _isolation(tmp_path, monkeypatch):
+    """Aucun test n'écrit dans les bases du dépôt ni n'appelle le réseau pour un taux de change.
+
+    Un test qui a besoin d'une base précise redéfinit DB_PATH lui-même.
+    """
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "predictions_test.db"))
+    monkeypatch.setenv("PORTFOLIO_DB_PATH", str(tmp_path / "portfolio_test.db"))
+    import usage_log
+
+    monkeypatch.setattr(usage_log, "eur_per_usd", lambda: None)

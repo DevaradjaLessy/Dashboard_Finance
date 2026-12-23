@@ -340,6 +340,13 @@ def get_prediction(prediction_id: int, db_path: Path | str | None = None) -> dic
     return dict(row) if row else None
 
 
+def last_entry_date(ticker: str, db_path: Path | str | None = None) -> str | None:
+    """Séance de la dernière analyse enregistrée pour cet actif, ou None."""
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT MAX(entry_date) AS d FROM predictions WHERE ticker = ?", (ticker.upper(),)).fetchone()
+    return row["d"] if row else None
+
+
 def latest_per_ticker(db_path: Path | str | None = None) -> list[dict]:
     """Dernière recommandation complète de chaque actif (pour la page HTML)."""
     with connect(db_path) as conn:
