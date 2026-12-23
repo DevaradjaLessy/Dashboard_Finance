@@ -32,3 +32,6 @@ portfolio.db-*
 
 # Cache des cours du laboratoire (téléchargeable à nouveau)
 research/cache/
+
+# Mémoire du veilleur d'actualités (conservée par le cache de GitHub Actions, jamais dans le dépôt)
+.state/

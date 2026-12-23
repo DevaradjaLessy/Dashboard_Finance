@@ -76,6 +76,7 @@ jobs:
       ANALYSIS_EVERY_DAYS: ${{ vars.ANALYSIS_EVERY_DAYS }}
       # Seule l'existence d'une clé est exposée ici, jamais sa valeur.
       CLE_DISPONIBLE: ${{ secrets.OPENROUTER_API_KEY != '' || secrets.ANTHROPIC_API_KEY != '' || secrets.API != '' }}
+      PYTHONUNBUFFERED: "1"  # le masquage des clés atteint le journal avant toute autre ligne
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v7
@@ -87,7 +88,7 @@ jobs:
           cache: pip
 
       - name: Installer les dépendances
-        run: pip install -r requirements.txt
+        run: pip install --require-hashes -r requirements.lock
 
       # Les étapes sans clé passent en premier : un secret manquant ne les bloque pas.
       - name: Évaluer les analyses arrivées à échéance (7 j et 30 j)
@@ -129,6 +130,7 @@ jobs:
           ANTHROPIC_API_KEY_CIO: ${{ secrets.ANTHROPIC_API_KEY_CIO }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        timeout-minutes: 20  # un modèle qui ne répond pas ne doit pas empêcher la sauvegarde de la base
         run: python main.py --watchlist --telegram -v
 
       # Dépense du mois et alerte à chaque palier franchi (10 € par défaut).
@@ -141,6 +143,16 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py --spend --telegram
 
+      # Copie de secours de la base, gardée 30 jours : si l'enregistrement dans le dépôt échoue,
+      # une analyse déjà payée n'est pas perdue.
+      - name: Garder une copie de secours de la base
+        if: always() && hashFiles('predictions_log.db') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: base-${{ github.run_id }}-${{ github.run_attempt }}
+          path: predictions_log.db
+          retention-days: 30
+
       # « always » : si une étape précédente échoue en cours de route, ce qui a déjà
       # été écrit dans la base est quand même sauvegardé.
       - name: Enregistrer la base dans le dépôt
@@ -151,12 +163,20 @@ jobs:
           if [ -f predictions_log.db ]; then git add predictions_log.db; fi
           if git diff --cached --quiet; then
             echo "Rien de nouveau à enregistrer."
-          else
-            git commit -m "Analyse quotidienne du $(date -u +%Y-%m-%d)"
-            # Si le dépôt a reçu d'autres commits entre-temps, on se replace dessus.
-            git pull --rebase
-            git push
+            exit 0
           fi
+          git commit -m "Analyse quotidienne du $(date -u +%Y-%m-%d)"
+          # Le dépôt peut recevoir d'autres commits entre-temps : on se replace dessus et on réessaie.
+          for essai in 1 2 3 4; do
+            if git pull --rebase && git push; then
+              echo "Base enregistrée (essai $essai)."
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((essai * 10))
+          done
+          echo "::error::La base n'a pas pu être enregistrée dans le dépôt. Une copie de secours est jointe à cette exécution."
+          exit 1
 
   # La page est republiée avec la base à jour, même si l'analyse a échoué en route.
   page:

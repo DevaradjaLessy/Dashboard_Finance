@@ -10,6 +10,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import os
+
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -118,6 +120,25 @@ def _isolation(tmp_path, monkeypatch):
     import usage_log
 
     monkeypatch.setattr(usage_log, "eur_per_usd", lambda: None)
+
+
+class ReseauInterdit(RuntimeError):
+    """Un test a tenté d'ouvrir une connexion réseau : il doit simuler sa source."""
+
+
+@pytest.fixture(autouse=True)
+def _ni_reseau_ni_cles(monkeypatch):
+    """Aucun test n'ouvre de connexion ni ne voit une vraie clé (fichier .env local compris)."""
+    import socket
+
+    def refuse(self, address, *args, **kwargs):
+        raise ReseauInterdit(f"connexion réseau tentée pendant un test : {address!r}")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+    for name in list(os.environ):
+        if name in ("API", "API_KEYS", "WATCH_STATE_PATH", "SITE_URL") or "API_KEY" in name or name.startswith("TELEGRAM_"):
+            monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(autouse=True)

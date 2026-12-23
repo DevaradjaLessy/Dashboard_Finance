@@ -1,5 +1,8 @@
-# Bornes hautes : une nouvelle version majeure d'une bibliothèque ne peut pas
-# casser le workflow quotidien sans que vous l'ayez décidé.
+# Ce que le projet demande. Les automatisations GitHub installent requirements.lock : les versions
+# exactes, vérifiées par empreinte, avec lesquelles les tests ont passé. Pour le mettre à jour :
+#   uv pip compile requirements.txt --python-version 3.12 --python-platform x86_64-unknown-linux-gnu \
+#       --generate-hashes --no-header -o requirements.lock
+# puis lancer les tests avant d'envoyer.
 
 # --- LLM (agents news / risque / CIO) ---
 anthropic>=2.0,<3

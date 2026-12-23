@@ -77,6 +77,20 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float | 
     return (input_tokens * price[0] + output_tokens * price[1]) / 1_000_000
 
 
+def prudent_cost(model: str, input_tokens: int, output_tokens: int) -> float:
+    """Coût à retenir pour les plafonds : le tarif connu, sinon le plus cher des tarifs connus.
+
+    Un modèle sans tarif enregistré ne doit jamais compter pour zéro : les plafonds et les alertes de
+    dépense ne se déclencheraient plus.
+    """
+    known = estimate_cost(model, input_tokens, output_tokens)
+    if known is not None:
+        return known
+    dearest = max(PRICES.values(), key=lambda price: price[1])
+    log.warning("tarif inconnu pour %s : coût compté au tarif le plus élevé connu", model)
+    return (input_tokens * dearest[0] + output_tokens * dearest[1]) / 1_000_000
+
+
 def record(provider: str, model: str, role: str, input_tokens: int | None, output_tokens: int | None,
            cost_usd: float | None = None, db_path: Path | str | None = None) -> None:
     """Enregistre un appel. Ne lève jamais d'erreur : le suivi ne doit pas faire échouer une analyse."""
@@ -84,7 +98,7 @@ def record(provider: str, model: str, role: str, input_tokens: int | None, outpu
         tokens_in, tokens_out = int(input_tokens or 0), int(output_tokens or 0)
         estimated = cost_usd is None
         if estimated:
-            cost_usd = estimate_cost(model, tokens_in, tokens_out)
+            cost_usd = prudent_cost(model, tokens_in, tokens_out)
         with _connect(db_path) as conn:
             conn.execute(
                 "INSERT INTO llm_usage (created_at, provider, model, role, input_tokens, output_tokens, cost_usd, estimated) "

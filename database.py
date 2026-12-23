@@ -403,6 +403,30 @@ def cache_put(ticker: str, entry_date: str, role: str, model: str, payload: str,
         log.warning("étape non mise en réserve (%s)", exc)
 
 
+CACHE_KEEP_DAYS = 3  # une réserve plus ancienne ne sert plus : la séance est passée
+
+
+def cache_clear(ticker: str, entry_date: str, db_path: Path | str | None = None) -> None:
+    """Vide la réserve d'une analyse enregistrée (son contenu est désormais dans `predictions`) et les
+    réserves périmées, puis rend au disque la place libérée. La base est versionnée dans le dépôt :
+    sans cela chaque analyse y laisserait deux fois ses textes, pour toujours. Ne lève jamais d'erreur."""
+    try:
+        limit = (datetime.now(timezone.utc) - timedelta(days=CACHE_KEEP_DAYS)).isoformat(timespec="seconds")
+        with connect(db_path) as conn:
+            conn.executescript(EXTRA_SCHEMA)
+            conn.execute("DELETE FROM agent_cache WHERE (ticker = ? AND entry_date = ?) OR created_at < ?",
+                         (ticker.upper(), entry_date, limit))
+            free = conn.execute("PRAGMA freelist_count").fetchone()[0] * conn.execute("PRAGMA page_size").fetchone()[0]
+        if free > 64 * 1024:
+            conn = sqlite3.connect(Path(db_path or get_settings().db_path))
+            try:
+                conn.execute("VACUUM")
+            finally:
+                conn.close()
+    except Exception as exc:
+        log.warning("réserve non vidée (%s)", exc)
+
+
 def last_entry_date(ticker: str, db_path: Path | str | None = None) -> str | None:
     """Séance de la dernière analyse enregistrée pour cet actif, ou None."""
     with connect(db_path) as conn:

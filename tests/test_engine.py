@@ -415,3 +415,48 @@ def test_fiche_de_synthese_d_une_analyse():
     # Une ligne sans décision lisible ne donne pas de fiche : la page garde alors le rapport seul.
     assert brief.build({"decision_json": "pas du json"}) is None and brief.build({"decision_json": None}) is None
     assert brief.build({**row, "risk_json": None, "news_json": "[]"})["news"]["available"] is False
+
+
+def test_veille_etat_mis_a_l_abri_avant_la_page_et_passe_sautee_si_memoire_illisible(tmp_path, monkeypatch):
+    """Si la construction de la page échoue après la veille, ce qui a été lu et payé reste mémorisé."""
+    import site_builder
+    import watcher
+
+    kept = tmp_path / "etat" / "watch.json"
+    monkeypatch.setenv("WATCH_STATE_PATH", str(kept))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "Proprio/Depot")
+    ran = []
+    monkeypatch.setattr(watcher, "run", lambda settings, previous=None: ran.append(previous) or {
+        "generated_at": "2026-12-23T10:00:00Z", "seen": {"AAA": ["k"]}, "signals": [], "notes": [],
+        "usage": {"month": "2026-12", "calls": 1, "cost_usd": 0.001}, "model": "m", "titles": {"AAA": 1}})
+    monkeypatch.setattr(site_builder, "build_data", lambda settings, watch=None: (_ for _ in ()).throw(SystemExit("aucun actif")))
+    with pytest.raises(SystemExit):
+        site_builder.write_site(tmp_path / "site")
+    assert json.loads(kept.read_text(encoding="utf-8"))["seen"] == {"AAA": ["k"]} and ran == [None]
+
+    # Mémoire momentanément illisible (ni fichier, ni page) : rien n'est lu, rien n'est écrasé.
+    kept.unlink()
+    monkeypatch.setattr(watcher, "load_previous", lambda url, timeout=20, attempts=3: (None, "réponse HTTP 503"))
+    seen = {}
+    monkeypatch.setattr(site_builder, "build_data", lambda settings, watch=None: seen.update(watch=watch) or {"generated_at": "x", "markets": [], "assets": [], "errors": {}})
+    try:
+        site_builder.write_site(tmp_path / "site2")
+    except Exception:
+        pass
+    assert len(ran) == 1 and not kept.exists() and not (tmp_path / "site2" / "watch.json").exists()
+    assert "passe sautée" in seen["watch"]["notes"][0]
+
+
+def test_reserve_videe_apres_enregistrement_et_tarif_inconnu_jamais_nul(tmp_path):
+    import database
+    import usage_log
+
+    db = tmp_path / "reserve.db"
+    database.cache_put("AAA", "2026-12-22", "news", "m", "x" * 5000, db)
+    database.cache_put("BBB", "2026-12-22", "news", "m", "y", db)
+    database.cache_clear("AAA", "2026-12-22", db)
+    assert database.cache_get("AAA", "2026-12-22", "news", db) is None and database.cache_get("BBB", "2026-12-22", "news", db) == "y"
+    # Un modèle sans tarif connu compte au tarif le plus élevé, jamais pour zéro : les plafonds restent actifs.
+    dearest = max(usage_log.PRICES.values(), key=lambda price: price[1])
+    assert usage_log.prudent_cost("modele-inconnu", 1_000_000, 1_000_000) == pytest.approx(dearest[0] + dearest[1])
+    assert usage_log.prudent_cost("claude-haiku-5-5", 1_000_000, 0) == pytest.approx(0.10)

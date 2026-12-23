@@ -17,10 +17,12 @@ vus, derniers signalements, dépense du mois). Aucune écriture dans le dépôt.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Callable, Literal
 from urllib.parse import quote_plus
 
@@ -44,6 +46,10 @@ MAX_SIGNALS = 40
 # n'être référencé qu'avec un peu de retard.
 PUBLICATION_MARGIN = timedelta(minutes=90)
 LEVELS = ("rien de notable", "à surveiller", "important")
+# Un signalement « important » part sur le téléphone : il doit reposer sur au moins deux sources distinctes.
+# Un titre isolé, d'où qu'il vienne, reste « à surveiller » (et un titre hostile ne suffit donc pas à alerter).
+MIN_SOURCES_IMPORTANT = 2
+_LINKS = re.compile(r"(?:https?://|www\.)\S+|\b(?:t\.me|bit\.ly|wa\.me)/\S+|@\w{3,}", re.I)
 
 
 class Veille(BaseModel):
@@ -76,6 +82,50 @@ Règles :
 qui ne font que répéter ou commenter ces événements valent « rien de notable » : ne signale que du nouveau.
 
 Réponds en français."""
+
+
+def plain(text: str, limit: int = 500) -> str:
+    """Texte affichable ou envoyé sur le téléphone : sans adresse ni identifiant de compte à suivre."""
+    return re.sub(r"\s+", " ", _LINKS.sub("", news_agent._clean_text(text or ""))).strip()[:limit]
+
+
+def clean_state(state) -> dict | None:
+    """État relu, ramené à une forme sûre ; None s'il n'a pas de mémoire des titres exploitable."""
+    if not isinstance(state, dict) or not isinstance(state.get("seen"), dict):
+        return None
+    seen = {str(t): [str(k) for k in keys if isinstance(k, str)][:SEEN_PER_ASSET]
+            for t, keys in state["seen"].items() if isinstance(keys, list)}
+    signals = [s for s in state.get("signals") or [] if isinstance(s, dict) and isinstance(s.get("ticker"), str)
+               and isinstance(s.get("resume"), str) and isinstance(s.get("titres"), list) and s.get("niveau") in LEVELS]
+    for signal in signals:
+        signal["titres"] = [t for t in signal["titres"] if isinstance(t, dict) and isinstance(t.get("title"), str)]
+    usage = state.get("usage") if isinstance(state.get("usage"), dict) else {}
+    try:
+        usage = {"month": str(usage.get("month") or ""), "calls": int(usage.get("calls") or 0), "cost_usd": float(usage.get("cost_usd") or 0.0)}
+    except (TypeError, ValueError):
+        usage = {"month": "", "calls": 0, "cost_usd": 0.0}
+    return {"generated_at": state.get("generated_at") if isinstance(state.get("generated_at"), str) else None,
+            "seen": seen, "signals": signals[:MAX_SIGNALS], "usage": usage}
+
+
+def load_state(path: Path | str | None, url: str | None) -> tuple[dict | None, str]:
+    """Mémoire du veilleur : d'abord le fichier conservé d'une passe à l'autre, sinon l'état publié avec la page.
+
+    Le fichier local ne dépend pas de la publication de la page : une passe dont la page n'a pas pu
+    être publiée garde quand même la trace de ce qu'elle a lu, payé et envoyé.
+    """
+    if path:
+        try:
+            state = clean_state(json.loads(Path(path).read_text(encoding="utf-8")))
+            if state:
+                return state, "relue (mémoire conservée)"
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as exc:
+            log.warning("veille : mémoire conservée illisible (%s)", type(exc).__name__)
+    state, detail = load_previous(url)
+    state = clean_state(state) if state else None
+    return state, (detail + " (page publiée)" if state else detail)
 
 
 def title_key(title: str) -> str:
@@ -128,7 +178,7 @@ def load_previous(url: str | None, timeout: int = 20, attempts: int = 3) -> tupl
                 except ValueError:
                     reason = "état publié illisible"
                 else:
-                    if isinstance(data, dict) and isinstance(data.get("seen"), dict):
+                    if clean_state(data):
                         return data, "relue"
                     reason = "état publié sans mémoire des titres"
         if attempt + 1 < attempts:
@@ -150,6 +200,7 @@ def run(settings: Settings | None = None, previous: dict | None = None, now: dat
     """
     settings = settings or get_settings()
     now = now or datetime.now(timezone.utc)
+    previous = clean_state(previous) if previous else None
     fetch, ask = fetch or asset_titles, ask or call_structured
     notify = notify or (lambda text: telegram_notifier.send_report(text, settings))
     month = now.strftime("%Y-%m")
@@ -199,28 +250,32 @@ def run(settings: Settings | None = None, previous: dict | None = None, now: dat
                 "Ces titres viennent d'apparaître. Y a-t-il un événement notable et nouveau pour cet actif ?")
         try:
             verdict: Veille = ask("veille", SYSTEM_PROMPT, user, Veille, settings)
-        except LLMError as exc:
-            state["notes"].append(f"{ticker} : lecture impossible ({str(exc)[:160]}).")
-            state["seen"][ticker] = list(known)  # ces titres seront relus à la prochaine passe
+        except Exception as exc:  # panne de modèle ou toute autre : la passe continue, ces titres seront relus
+            detail = str(exc)[:160] if isinstance(exc, LLMError) else type(exc).__name__
+            state["notes"].append(f"{ticker} : lecture impossible ({detail}).")
+            state["seen"][ticker] = list(known)
             continue
         state["usage"]["calls"] += 1
         if verdict.niveau == "rien de notable":
             continue
         cited = [batch[n - 1] for n in verdict.titres if 1 <= n <= len(batch)] or batch[:3]
+        level, sources = verdict.niveau, {item.source.strip().lower() for item in cited if item.source}
+        if level == "important" and len(sources) < MIN_SOURCES_IMPORTANT:
+            level = "à surveiller"  # un seul média : pas d'alerte sur le téléphone tant que rien ne recoupe
         cited_before = {t["title"] for sig in state["signals"] if sig["ticker"] == ticker for t in sig["titres"]}
-        if all(item.title in cited_before for item in cited):
+        if all(plain(item.title, 220) in cited_before for item in cited):
             continue  # mêmes titres qu'un signalement précédent : pas de doublon
         signal = {
-            "at": state["generated_at"], "ticker": ticker, "name": name, "niveau": verdict.niveau,
-            "resume": news_agent._clean_text(verdict.resume)[:500],
-            "titres": [{"title": i.title, "source": i.source, "published": i.published, "link": i.link} for i in cited[:4]],
+            "at": state["generated_at"], "ticker": ticker, "name": name, "niveau": level,
+            "resume": plain(verdict.resume) + (" (Un seul média, non recoupé.)" if level != verdict.niveau else ""),
+            "titres": [{"title": plain(i.title, 220), "source": plain(i.source, 80), "published": i.published, "link": i.link} for i in cited[:4]],
         }
         state["signals"].insert(0, signal)
-        lines = [f"Veille — {name} ({ticker}) : {verdict.niveau}", "", signal["resume"], ""]
+        lines = [f"Veille — {name} ({ticker}) : {level}", "", signal["resume"], ""]
         lines += [f"- {t['title']} ({t['source']})" for t in signal["titres"]]
         # Sur le téléphone, seuls les événements « importants » par défaut : trop d'alertes et on ne les lit plus.
         signal["notified"] = False
-        if verdict.niveau == "important" or settings.watch_notify_level == "tout":
+        if level == "important" or settings.watch_notify_level == "tout":
             try:
                 signal["notified"] = bool(notify("\n".join(lines)))
             except Exception:

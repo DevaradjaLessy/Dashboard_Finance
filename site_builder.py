@@ -263,15 +263,25 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
         try:  # la veille est facultative : sa panne ne doit jamais empêcher la publication de la page
             import preflight
 
-            preflight.prefer_anthropic(settings)
             base = _catalogue_url()
-            previous, memory = watcher.load_previous(base.replace("catalogue.json", "watch.json") if base else None)
-            watch = watcher.run(settings, previous=previous)
-            watch["memory"] = {"loaded": previous is not None, "detail": memory, "from": (previous or {}).get("generated_at")}
-            if previous is None and "première passe" not in memory:
-                watch["notes"].append(f"Mémoire du veilleur non retrouvée ({memory}) : titres mémorisés sans être lus à cette passe.")
-            (out / "watch.json").write_text(json.dumps(_clean(watch), ensure_ascii=False, allow_nan=False, separators=(",", ":")),
-                                            encoding="utf-8")
+            state_path = os.environ.get("WATCH_STATE_PATH", "").strip() or None
+            previous, memory = watcher.load_state(state_path, base.replace("catalogue.json", "watch.json") if base else None)
+            if previous is None and "première passe" not in memory and "inconnue" not in memory:
+                # Mémoire momentanément illisible : ne rien lire ni publier d'état vierge, qui effacerait
+                # les signalements et le compteur de dépense. La passe suivante réessaiera.
+                watch = {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "signals": [], "usage": {},
+                         "notes": [f"Mémoire du veilleur momentanément illisible ({memory}) : passe sautée, rien n'a été lu ni dépensé."]}
+            else:
+                preflight.prefer_anthropic(settings)
+                watch = watcher.run(settings, previous=previous)
+                watch["memory"] = {"loaded": previous is not None, "detail": memory, "from": (previous or {}).get("generated_at")}
+                text = json.dumps(_clean(watch), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+                # L'état est mis à l'abri tout de suite : si la suite échoue (cours indisponibles, publication
+                # refusée), ce qui vient d'être lu, payé et envoyé n'est ni relu ni renvoyé à la passe suivante.
+                if state_path:
+                    Path(state_path).parent.mkdir(parents=True, exist_ok=True)
+                    Path(state_path).write_text(text, encoding="utf-8")
+                (out / "watch.json").write_text(text, encoding="utf-8")
         except Exception as exc:
             log.warning("veille des actualités interrompue : %s", exc)
     data = build_data(settings, watch=watch)

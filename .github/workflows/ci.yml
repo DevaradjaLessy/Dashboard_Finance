@@ -29,7 +29,7 @@ jobs:
           cache: pip
 
       - name: Installer les dépendances
-        run: pip install -r requirements.txt pytest
+        run: pip install --require-hashes -r requirements.lock  # les mêmes versions qu'en production
 
       - name: Lancer les tests
         run: python -m pytest tests -q

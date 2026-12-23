@@ -52,12 +52,14 @@ def load_combined_keys() -> list[str]:
             filled.append(variable)
             if os.getenv("GITHUB_ACTIONS") == "true":
                 # Demande à GitHub de masquer cette clé si elle apparaissait un jour dans un journal.
-                print(f"::add-mask::{found.group(0)}")
+                print(f"::add-mask::{found.group(0)}", flush=True)  # tout de suite : avant toute autre ligne de journal
     if not os.getenv("TELEGRAM_CHAT_ID", "").strip():
         found = re.search(CHAT_ID_PATTERN, text)
         if found:
             os.environ["TELEGRAM_CHAT_ID"] = found.group(1)
             filled.append("TELEGRAM_CHAT_ID")
+            if os.getenv("GITHUB_ACTIONS") == "true":
+                print(f"::add-mask::{found.group(1)}", flush=True)
     return filled
 
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from datetime import date, datetime, timezone
 
@@ -116,7 +117,7 @@ def run_journal(tickers: list[str], send: bool = False) -> None:
     def closes(ticker: str):
         return fetch_closed_ohlcv(ticker, start=datetime(2000, 1, 1))[0]["Close"]
 
-    added = 0
+    added, missed = 0, []
     for ticker in dict.fromkeys(t.strip().upper() for t in tickers if t.strip()):
         try:
             close = closes(ticker)
@@ -132,6 +133,9 @@ def run_journal(tickers: list[str], send: bool = False) -> None:
                     )
         except Exception as exc:
             log.warning("journal : %s indisponible (%s)", ticker, exc)
+            missed.append(ticker)
+    if missed:
+        _step_failed("journal", "Fourchettes du jour non enregistrées", detail="cours indisponibles pour " + ", ".join(missed))
     judged, errors = forecast_journal.evaluate_due(closes)
     for ticker, error in errors.items():
         log.warning("journal : %s non jugé (%s)", ticker, error)
@@ -145,6 +149,18 @@ def run_journal(tickers: list[str], send: bool = False) -> None:
         print(f"  ALERTE — {message}")
     if drift and send:
         telegram_notifier.send_report("Surveillance du moteur\n\n" + "\n".join(f"- {m}" for m in drift))
+
+
+def _step_failed(subject: str, what: str, exc: Exception | None = None, detail: str = "") -> None:
+    """Rend visible la panne d'une étape gratuite : incident affiché sur la page et avertissement dans GitHub.
+
+    L'exécution continue (les autres étapes et la sauvegarde de la base doivent passer), mais une
+    panne ne doit plus ressembler à une soirée normale.
+    """
+    message = what + (f" ({type(exc).__name__})" if exc is not None else "") + (f" : {detail}" if detail else "") + ". Nouvelle tentative à la prochaine exécution."
+    database.record_incident(subject, message)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::warning::{message}", flush=True)
 
 
 def run_spend(send: bool = False) -> None:
@@ -341,18 +357,21 @@ def main(argv: list[str] | None = None) -> int:
             run_evaluation()
         except Exception as exc:  # l'évaluation sera retentée à la prochaine exécution
             log.exception("évaluation interrompue (%s)", type(exc).__name__)
+            _step_failed("évaluation", "Jugement des analyses passées interrompu", exc)
 
     if args.alerts:
         try:
             run_alerts(args.telegram)
         except Exception as exc:
             log.exception("vérification des alertes interrompue (%s)", type(exc).__name__)
+            _step_failed("alertes", "Vérification des alertes interrompue", exc)
 
     if args.journal:
         try:
             run_journal(list(get_settings().watchlist), args.telegram)
         except Exception as exc:
             log.exception("journal des prévisions interrompu (%s)", type(exc).__name__)
+            _step_failed("journal", "Journal des prévisions interrompu", exc)
 
     failures = 0
     results: list[AnalysisResult] = []

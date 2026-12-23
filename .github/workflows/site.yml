@@ -38,6 +38,7 @@ jobs:
       WATCHLIST: ${{ vars.WATCHLIST || 'SPY,BTC-USD,ANT' }}
       DISPLAY_MODE: ${{ vars.DISPLAY_MODE }}
       BASE_CURRENCY: ${{ vars.BASE_CURRENCY }}
+      PYTHONUNBUFFERED: "1"  # le masquage des clés atteint le journal avant toute autre ligne
     steps:
       - name: Récupérer le dépôt (dernier état de la branche)
         uses: actions/checkout@v7
@@ -50,8 +51,19 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      # Versions figées et vérifiées par empreinte : une bibliothèque mise à jour (ou piégée) chez son
+      # éditeur n'arrive pas ici sans être passée par les tests.
       - name: Installer les dépendances
-        run: pip install -r requirements.txt
+        run: pip install --require-hashes -r requirements.lock
+
+      # Mémoire du veilleur d'actualités : conservée d'une exécution à l'autre, indépendamment de la
+      # publication de la page (l'état publié avec la page ne sert plus que de secours).
+      - name: Retrouver la mémoire du veilleur
+        uses: actions/cache/restore@v6
+        with:
+          path: .state
+          key: veille-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: veille-
 
       # La clé OpenRouter ne sert ici qu'à lire le solde du compte, affiché sur la page.
       # Elle n'est donnée qu'à cette étape et n'est jamais écrite dans les fichiers publiés.
@@ -63,6 +75,8 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           # Veille des actualités : WATCH=0 pour l'arrêter, WATCH_MONTHLY_BUDGET_USD pour son plafond (5 $ par défaut).
           WATCH: ${{ vars.WATCH }}
+          WATCH_STATE_PATH: .state/watch.json
+          SITE_URL: ${{ vars.SITE_URL }}  # seulement si la page a une adresse personnalisée
           WATCH_MONTHLY_BUDGET_USD: ${{ vars.WATCH_MONTHLY_BUDGET_USD }}
           # Présence d'une clé Anthropic nommée (vrai ou faux, jamais sa valeur), pour le diagnostic affiché.
           CLE_ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY != '' }}
@@ -70,6 +84,14 @@ jobs:
           MONTHLY_BUDGET_EUR: ${{ vars.MONTHLY_BUDGET_EUR }}
           PUBLISH_API_USAGE: ${{ vars.PUBLISH_API_USAGE }}
         run: python site_builder.py --out _site -v
+
+      # Même si la suite échoue : ce que le veilleur vient de lire, payer et envoyer n'est pas refait.
+      - name: Conserver la mémoire du veilleur
+        if: always() && hashFiles('.state/watch.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .state
+          key: veille-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Préparer GitHub Pages
         uses: actions/configure-pages@v6

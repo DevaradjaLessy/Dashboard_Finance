@@ -179,6 +179,8 @@ def run_analysis(
                 "%s : une recommandation existait déjà pour la séance du %s, elle est conservée",
                 ticker, quant.as_of,
             )
+        # L'analyse est enregistrée : la réserve des étapes payées n'a plus d'utilité.
+        database.cache_clear(ticker, quant.as_of, settings.db_path)
     return result
 
 
