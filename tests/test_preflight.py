@@ -321,3 +321,10 @@ def test_budget_demande_libre_bornee_par_le_code(monkeypatch):
     assert kept == {"actifs": [], "niveau": "standard", "question": "Que penser de LVMH ?", "raison": "demande gardée telle quelle", "interpreted": False}
     assert budget.interpret("   ")["question"] == ""
     assert len(budget.clean_question("x" * 1000)) == budget.MAX_QUESTION
+
+
+def test_budget_nombre_d_analyses_possibles():
+    import budget
+
+    assert budget._count(1.0, 0.18, False) == 5 and budget._count(1.03, 0.20, True) == 2  # OpenRouter : les derniers dollars ne servent pas
+    assert budget._count(0.3, 0.20, True) == 0 and budget._count(5.0, 0.0, False) == 0

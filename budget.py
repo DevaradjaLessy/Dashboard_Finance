@@ -230,6 +230,14 @@ def apply(plan: dict) -> None:
         os.environ[f"EFFORT_{role.upper()}"] = plan["efforts"][role]
 
 
+def _count(left: float, cost: float, openrouter: bool) -> int:
+    """Nombre d'appels finançables. OpenRouter exige un solde de plusieurs fois le coût de chaque requête :
+    les derniers dollars du solde ne sont donc pas utilisables."""
+    if cost <= 0:
+        return 0
+    return max(int(left / cost - (OPENROUTER_MULTIPLE - 1)), 0) if openrouter else int(left // cost)
+
+
 def snapshot(settings: Settings | None = None, account: dict | None = None, watch_usd: float = 0.0,
              anthropic_ready: bool | None = None, now: datetime | None = None) -> dict:
     """Tableau de bord du budget, pour la page : restes, réserve, et ce que chaque niveau permet."""
@@ -240,10 +248,12 @@ def snapshot(settings: Settings | None = None, account: dict | None = None, watc
     for level in LEVELS:
         ok, cost, why = _fits(level, wallet, measured, wallet.claude_left)
         claude_cost = cost["anthropic"] if wallet.claude_via == "anthropic" else cost["total"]
-        possible = int(wallet.claude_left // claude_cost) if ok and claude_cost > 0 and wallet.claude_left is not None else 0
+        possible = 0
+        if ok and claude_cost > 0 and wallet.claude_left is not None:
+            possible = _count(wallet.claude_left, claude_cost, wallet.claude_via == "openrouter")
         if ok and cost["other_family"] and cost["openrouter"] > 0 and wallet.claude_via == "anthropic":
             # Le contradicteur externe est payé sur l'autre portefeuille : c'est lui qui limite.
-            possible = min(possible, int((wallet.openrouter_left or 0.0) // cost["openrouter"]))
+            possible = min(possible, _count(wallet.openrouter_left or 0.0, cost["openrouter"], True))
         levels.append({"level": level, "cost_usd": cost["total"], "available": ok, "why": why, "possible": possible,
                        "models": cost["models"], "other_family": cost["other_family"]})
     auto = decide("standard", manual=False, wallet=wallet, measured=measured)
