@@ -48,6 +48,8 @@ h2 { font-size:1.15rem; font-weight:700; margin:30px 0 12px; }
 .tile .label { color:var(--muted); font-size:.8rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .tile .value { font-size:1.25rem; font-weight:700; font-variant-numeric:tabular-nums; }
 .tile .hint { color:var(--muted); font-size:.78rem; }
+#reliability { grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); }
+#reliability .tile .label { white-space:normal; }
 .change { font-size:.88rem; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .up { color:var(--good-text); } .down { color:var(--critical-text); } .flat { color:var(--muted); }
 .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr)); gap:16px; }
@@ -298,13 +300,13 @@ function render() {
 
   const rel = document.getElementById("reliability"); rel.replaceChildren();
   const perf = data.performance || { global: {} };
-  [["7", "Analyses rédigées : réussite à 7 jours"], ["30", "Analyses rédigées : réussite à 30 jours"]].forEach(([key, label]) => {
+  [["7", "Analyses : réussite à 7 jours"], ["30", "Analyses : réussite à 30 jours"]].forEach(([key, label]) => {
     const p = perf.global[key];
     rel.append(tile(label, p && p.taux_reussite_pct !== null ? num(p.taux_reussite_pct, 1) + " %" : "—",
                     p ? p.gagnantes + " sur " + p.n + " évaluées" : "aucune évaluation échue"));
   });
   rel.append(tile("Évaluations en attente", String(perf.en_attente || 0), "échéance non atteinte"));
-  (data.calibration || []).forEach(c => rel.append(tile("Fourchettes à " + c.horizon, c.coverage_pct !== null ? num(c.coverage_pct, 1) + " %" : "—", c.hint)));
+  (data.calibration || []).forEach(c => rel.append(tile("Fourchettes · " + c.horizon, c.coverage_pct !== null ? num(c.coverage_pct, 1) + " %" : "—", c.hint)));
   document.getElementById("reliability-note").textContent = data.calibration_note ||
     "Chaque analyse est jugée à 7 et 30 jours sur les cours réels ; ces taux sont ceux réellement mesurés, pas des promesses.";
   tick();
