@@ -116,3 +116,21 @@ Règles de fonctionnement :
 - **Données fondamentales historiques** : les comptes « tels que connus à la date » sont une donnée payante ; sans elle, la phase D risque de regarder le futur.
 - **Régimes inédits** : toute calibration repose sur le passé ; un krach sans précédent sort des fourchettes.
 - **Intrajournalier** : hors de portée des données gratuites, et sans intérêt pour des décisions à plusieurs semaines.
+
+## 8. Bilan d'exécution (2026-12-23)
+
+Détail chiffré dans `research/RAPPORT_MOTEUR.md`.
+
+| Phase | Résultat | Critère du plan |
+|---|---|---|
+| A. Volatilité et fourchettes | Volatilité avec retour vers l'habituel (gain significatif, sans paramètre à estimer) ; bornes tirées du passé de l'actif et d'une référence multi-actifs ; fourchettes étendues à 6 et 12 mois ; journal des prévisions en service. GJR et EGARCH testés, non retenus. | Approché : couverture de 76,9 à 78,7 % pour 78 à 82 % visés ; borne basse conforme. |
+| B. Régimes | Trois régimes par seuils de volatilité. Les bornes par régime corrigent des fourchettes trop étroites par temps calme et trop larges en crise. | Rempli jusqu'à 3 mois ; non rempli à 6 et 12 mois, où la règle simple est gardée. |
+| C. Risque du portefeuille | Perte à un jour ajustée à la volatilité du moment ; scénarios à −5, −10, −20, −30 %, hausse des taux, choc sectoriel ; parts de risque, repères « risque égal » et « variance minimale ». | Rempli : 4,85 à 5,13 % de dépassements pour 5 % annoncés. |
+| D. Sens du cours | 254 actifs, variables macroéconomiques, 6 et 12 mois : aucun gain significatif sur la cible principale. Univers sans sociétés disparues et sans comptes historiques, faute de source. | Non rempli : pronostic de sens abandonné. |
+| E. Apprentissage profond | Non engagée, la phase D n'ayant pas trouvé de signal. | Sans objet. |
+| F. Surveillance | Journal, contrôle à l'échéance, verdict de dérive, modèles champion et challengers, page « Fiabilité du moteur », calibration sur la page web. La dérive des données d'entrée n'est pas surveillée séparément. | Rempli pour les modèles : une dégradation simulée est détectée (tests). |
+
+Reste ouvert : la piste exploratoire « faire mieux que la médiane de l'univers » à douze mois,
+à confirmer sur des données nouvelles ; un modèle de Markov caché comme alternative aux seuils
+de volatilité ; un univers incluant les sociétés disparues.
+

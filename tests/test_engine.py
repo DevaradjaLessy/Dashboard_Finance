@@ -235,3 +235,65 @@ def test_page_web(monkeypatch, tmp_path):
     html = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     assert 'fetch("data.json?ts="' in html and "<script src=" not in html  # aucune ressource externe
     assert "portfolio" not in json.dumps(payload).lower()  # le portefeuille n'est jamais publié
+
+
+# --- Risque conditionnel du portefeuille ----------------------------------------------------
+def test_var_conditionnelle_suit_la_volatilite_du_moment():
+    import portfolio_risk as pr
+
+    rng = np.random.default_rng(3)
+    calm = pd.Series(rng.normal(0, 0.01, 1500))
+    result = pr.conditional_var(calm)
+    assert result["var"] == pytest.approx(-0.0164, abs=0.004) and result["cvar"] < result["var"] < 0
+    stormy = pd.concat([calm, pd.Series(rng.normal(0, 0.04, 30))], ignore_index=True)  # un mois de tempête
+    after = pr.conditional_var(stormy)
+    assert after["vol_now"] > 2.5 * result["vol_now"] and after["var"] < 2.5 * result["var"]
+    # L'historique brut, lui, n'a presque pas bougé : c'est le défaut que la mesure corrige.
+    assert np.quantile(stormy.iloc[-756:], 0.05) > 1.3 * result["var"]
+    assert pr.conditional_var(calm.iloc[:40]) is None  # historique trop court
+
+
+def test_parts_de_risque_et_reperes_de_repartition():
+    import portfolio_risk as pr
+
+    # Trois actifs : un calme, un agité, un agité et opposé au second.
+    covariance = np.array([[0.01, 0.0, 0.0], [0.0, 0.09, -0.045], [0.0, -0.045, 0.09]])
+    weights = np.array([1 / 3, 1 / 3, 1 / 3])
+    shares = pr.risk_contributions(covariance, weights)
+    assert shares.sum() == pytest.approx(1.0) and shares[1] > 4 * shares[0]  # l'actif agité porte le risque
+    equal = pr.equal_risk_weights(covariance)
+    assert equal.sum() == pytest.approx(1.0) and (equal > 0).all()
+    assert pr.risk_contributions(covariance, equal) == pytest.approx(np.full(3, 1 / 3), abs=1e-4)
+    minimal = pr.min_variance_weights(covariance)
+    assert minimal.sum() == pytest.approx(1.0) and (minimal >= 0).all()
+    variance = lambda w: float(w @ covariance @ w)  # noqa: E731
+    assert variance(minimal) <= min(variance(equal), variance(weights)) + 1e-12
+    # Sans vente à découvert : un actif très risqué et corrélé aux autres reçoit un poids nul.
+    correlated = np.array([[0.01, 0.018, 0.0], [0.018, 0.09, 0.0], [0.0, 0.0, 0.01]])
+    assert pr.min_variance_weights(correlated)[1] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_scenarios_et_parts_de_risque_dans_le_rapport():
+    import portfolio as pf
+    import portfolio_risk as pr
+    from config import get_settings
+    from tests.test_portfolio import DATES, market, random_walk, tx
+
+    index_path, wild = random_walk(1), random_walk(2)
+    wild = [100 * (p / wild[0]) ** 3 for p in wild]  # actif trois fois plus agité
+    m = market(AAA=index_path, WILD=wild, **{"IWDA.AS": index_path})
+    journal = [tx(0, "AAA", "ACHAT", 80, index_path[0]), tx(0, "WILD", "ACHAT", 20, wild[0])]
+    summary = pf.summarize(journal, m, {"WILD": {"sector": "Technologie", "asset_class": "Actions"}}, today=DATES[-1].date())
+    rates = pd.Series(4.0 + np.cumsum(np.random.default_rng(5).normal(0, 0.05, len(DATES))), index=DATES)
+    report = pr.assess(summary, m, get_settings(), rates=rates)
+    scenarios = [s.scenario for s in report.stress]
+    assert [s for s in scenarios if s.startswith("L'indice de référence perd")] == [
+        f"L'indice de référence perd {x} %" for x in (5, 10, 20, 30)]
+    assert any("taux américain à 10 ans monte de 1 point" in s for s in scenarios)
+    assert any(s.startswith("Votre premier secteur") for s in scenarios)
+    assert report.var95_1d_now_pct < 0 and report.cvar95_1d_now_pct <= report.var95_1d_now_pct and report.volatility_now_pct > 0
+    shares = {r.ticker: r for r in report.risk_shares}
+    assert sum(r.risk_pct for r in report.risk_shares) == pytest.approx(100, abs=0.3)
+    assert shares["WILD"].risk_pct > shares["WILD"].weight_pct  # pèse plus en risque qu'en capital
+    assert shares["WILD"].equal_risk_pct < shares["AAA"].equal_risk_pct
+    assert pr.assess(summary, m, get_settings()).stress  # sans série de taux : le scénario est simplement omis

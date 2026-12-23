@@ -25,6 +25,7 @@ PAGES = {
     "Piloter": [
         st.Page("views/portefeuille.py", title="Portefeuille", icon="💼"),
         st.Page("views/etf_simulateur.py", title="ETF et simulateur", icon="🧮"),
+        st.Page("views/fiabilite.py", title="Fiabilité du moteur", icon="🎯"),
     ],
 }
 # Menu construit à la main (marque en haut, rubriques, page active mise en avant).

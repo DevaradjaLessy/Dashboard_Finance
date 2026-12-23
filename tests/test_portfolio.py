@@ -158,7 +158,7 @@ def test_risque_concentration_et_correlation():
     assert report.effective_positions < 2.5 and report.top_weight_pct > 60
     assert report.max_drawdown_pct <= 0 and report.cvar95_1d_pct <= report.var95_1d_pct <= 0
     assert report.beta == pytest.approx(0.89, abs=0.12)  # AAA et CCC suivent l'indice, DDD non
-    crash = next(s for s in report.stress if "indice de référence" in s.scenario)
+    crash = next(s for s in report.stress if "indice de référence perd 20" in s.scenario)
     assert crash.loss_pct == pytest.approx(report.beta * -20, abs=0.11)
 
 

@@ -370,7 +370,7 @@ def range_figure(ranges: list, price: float, currency: str = "", theme: str = "l
                        font={"color": p["muted"], "size": 11})
     fig.update_layout(showlegend=False, hovermode="closest")
     fig.update_xaxes(range=[min(lows) - span * 0.26, max(highs) + span * 0.26], showticklabels=False)
-    fig = _layout(fig, theme, "Où le cours peut aller — fourchettes à 80 %", 300)
+    fig = _layout(fig, theme, "Où le cours peut aller — fourchettes à 80 %", 140 + 54 * len(labels))
     fig.update_layout(margin={"l": 10, "r": 10, "t": 78, "b": 18})
     fig.update_yaxes(gridcolor="rgba(0,0,0,0)", tickfont={"color": p["text"], "size": 13})
     return fig

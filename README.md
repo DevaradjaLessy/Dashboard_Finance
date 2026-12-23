@@ -9,14 +9,16 @@ Il n'exécute aucun ordre et ne se connecte à aucun courtier.
 
 ## Ce que l'outil sait faire, et ce qu'il ne sait pas faire
 
-Un laboratoire intégré (`research/`) a comparé plusieurs familles de modèles sur
-des cours réels depuis 2000, avec des tests hors échantillon de 2010 à 2026. Ses résultats (`research/RAPPORT_VALIDATION.md`) fixent
-ce que l'outil affiche :
+Deux laboratoires (`research/`) ont testé les méthodes sur des cours réels depuis 2000,
+hors échantillon de 2010 à 2026, sur 254 actifs. Leurs rapports
+(`research/RAPPORT_VALIDATION.md`, `research/RAPPORT_MOTEUR.md`) fixent ce que l'outil affiche :
 
 | Question | Ce que la mesure dit | Conséquence dans l'outil |
 |---|---|---|
-| Le cours va-t-il monter ? | De 1 semaine à 3 mois, aucun modèle testé (tendance, régression, gradient boosting, configurations similaires) ne bat le simple taux de base de l'actif. À 6 et 12 mois, le test n'est pas concluant. | Aucune « probabilité de hausse » maison : seul le taux de base historique est affiché, et la confiance est plafonnée. |
-| Jusqu'où peut-il aller ? | La volatilité se prévoit. Une fourchette annoncée à 80 %, calibrée sur le passé de l'actif, contient le cours 79 % du temps à 1 semaine et 1 mois, 78 % à 3 mois ; le cours passe sous la borne basse environ 1 fois sur 10, comme annoncé. La couverture varie selon l'actif (de 72 à 85 %). | Fourchettes de cours, risque de perte, taille de position : c'est le cœur de l'outil. |
+| Le cours va-t-il monter ? | De 1 semaine à 12 mois, aucun modèle testé (tendance, régression, gradient boosting, configurations similaires, variables macroéconomiques) ne bat le simple taux de base de l'actif. | Aucune « probabilité de hausse » maison : seul le taux de base historique est affiché, et la confiance est plafonnée. |
+| Jusqu'où peut-il aller ? | La volatilité se prévoit. Une fourchette annoncée à 80 % contient le cours 77 à 79 fois sur 100, de 1 semaine à 12 mois ; le cours passe sous la borne basse environ 1 fois sur 10. La couverture varie de plusieurs points selon l'actif. | Fourchettes de cours de 1 semaine à 12 mois, régime de volatilité, risque de perte, taille de position : c'est le cœur de l'outil. |
+| Combien le portefeuille peut-il perdre en un jour ? | La perte « dépassée 1 jour sur 20 », ajustée à la volatilité du moment, l'est réellement 4,9 à 5,1 % du temps sur cinq portefeuilles testés. | Mesure affichée dans l'onglet « Risque », avec scénarios et répartition du risque par position. |
+| Les prévisions restent-elles justes ? | Chaque fourchette émise est jugée à son échéance. | Page « Fiabilité du moteur » et alerte de dérive. |
 
 L'outil est donc d'abord un instrument de discipline (risque, diversification,
 frais, contradiction, journal vérifiable), pas un générateur de signaux.
@@ -33,6 +35,7 @@ Lancement : `streamlit run app.py`
 | Décider | Assistant | Questions libres ; les réponses s'appuient sur les données de l'outil |
 | Piloter | Portefeuille | Positions, performance face à un indice, risque, taille de position |
 | Piloter | ETF et simulateur | Comparaison d'ETF, projection d'épargne, stratégies d'entrée, Monte-Carlo |
+| Piloter | Fiabilité du moteur | Couverture réelle des fourchettes émises, résultats de validation, modèles en service et en observation |
 
 ## Architecture
 
@@ -165,20 +168,58 @@ Chaque recommandation est enregistrée, puis jugée 7 et 30 jours calendaires pl
 - La bougie d'une séance en cours est écartée (heure de clôture réelle de l'actif) : le cours d'entrée est toujours une clôture définitive.
 - Un taux de réussite sur quelques conseils ne signifie rien : comptez plusieurs dizaines d'évaluations.
 
-## Workflow GitHub Actions
+## Automatisation sur GitHub
 
-`.github/workflows/daily_analysis.yml`, chaque jour à 21 h 37 UTC : évaluation des
-conseils échus, alertes, analyse de la liste de suivi, page HTML, puis
-enregistrement de la base et de la page. Il ne s'exécute que depuis la branche par
-défaut du dépôt.
+Trois workflows, dans `.github/workflows/`. Ils ne s'exécutent en mode planifié que depuis la
+branche par défaut du dépôt.
+
+| Workflow | Quand | Ce qu'il fait | Clé nécessaire |
+|---|---|---|---|
+| `ci.yml` — Tests | à chaque envoi de code | lance toute la suite de tests | aucune |
+| `site.yml` — Page en direct | toutes les 30 minutes en semaine (6 h–21 h UTC), toutes les 2 heures sinon | régénère les données et publie la page sur GitHub Pages | aucune |
+| `daily_analysis.yml` — Analyse quotidienne | chaque jour à 21 h 37 UTC | juge les analyses échues, vérifie les alertes, tient le journal des prévisions, rédige les analyses, enregistre la base, republie la page | une clé de modèle pour l'analyse rédigée seulement |
+
+**À faire une fois** dans le dépôt :
+
+1. *Settings → Pages → Source* : choisir **GitHub Actions**. La page est alors publiée à l'adresse indiquée sur cet écran.
+2. *Settings → Secrets and variables → Actions → New repository secret* : ajouter `OPENROUTER_API_KEY` ou `ANTHROPIC_API_KEY` (le nom ne contient que des lettres majuscules et des `_`, la clé va dans le champ « Secret »). Sans clé, tout fonctionne sauf l'analyse rédigée.
 
 | Type | Nom | Rôle |
 |---|---|---|
-| Secret | `ANTHROPIC_API_KEY` | obligatoire pour l'analyse ; l'évaluation et les alertes s'en passent |
-| Secret | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | facultatifs |
-| Secret | `ANTHROPIC_API_KEY_NEWS`, `_RISK`, `_CIO` | facultatifs : une clé par agent |
+| Secret | `OPENROUTER_API_KEY` et/ou `ANTHROPIC_API_KEY` | analyse rédigée par les agents |
+| Secret | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | facultatifs : alertes sur le téléphone |
 | Variable | `WATCHLIST` | par exemple `SPY,BTC-USD,GC=F` |
-| Variable | `MODEL_NEWS`, `MODEL_RISK`, `MODEL_CIO`, `DISPLAY_MODE` | facultatives |
+| Variable | `MODEL_NEWS`, `MODEL_RISK`, `MODEL_CIO`, `DISPLAY_MODE`, `BASE_CURRENCY` | facultatives |
+
+### La page web
+
+`site/index.html` est un gabarit fixe ; `site_builder.py` produit `data.json` (cours du
+moment, fiches, fourchettes, alertes, fiabilité mesurée, dernières analyses rédigées). La
+page recharge ses données toutes les cinq minutes, sans intervention. Les cours viennent de
+Yahoo Finance, différés d'environ quinze minutes : c'est une page qui se met à jour seule,
+pas un flux à la seconde. Essai en local : `python site_builder.py --out _site`, puis
+`python -m http.server -d _site`.
+
+Une page GitHub Pages est **publique**, même avec un dépôt privé (sauf offre Entreprise) :
+elle ne contient donc jamais le portefeuille, seulement la liste de suivi. Pour un tableau de
+bord complet et privé accessible en ligne, l'application Streamlit peut être hébergée sur
+Streamlit Community Cloud avec une liste d'adresses autorisées ; le portefeuille y demanderait
+un stockage durable, absent aujourd'hui.
+
+## Modèles
+
+| Clés fournies | Actualités | Avocat du diable | Décision et assistant | Coût mesuré d'une analyse |
+|---|---|---|---|---|
+| OpenRouter seule | `google/gemini-3.8-flash` | `openai/gpt-6.3-astra` | `claude-opus-5-6` par OpenRouter | environ 0,37 $ |
+| OpenRouter + Anthropic | `google/gemini-3.8-flash` | `openai/gpt-6.3-astra` | `claude-opus-5-6` par l'API Anthropic | environ 0,37 $ |
+| Anthropic seule | `claude-sonnet-5-6` | `claude-opus-5-6` | `claude-opus-5-6` | environ 0,31 $ |
+
+Pourquoi trois éditeurs : la lecture de titres ne demande pas un modèle cher ; l'avocat du
+diable est plus utile s'il ne partage pas les angles morts du décideur ; la décision finale
+reste au modèle le plus rigoureux sur les consignes. Chaque rôle se règle avec `MODEL_NEWS`,
+`MODEL_RISK`, `MODEL_CIO`, `MODEL_ASSISTANT` ; un identifiant avec éditeur (`openai/…`) passe
+par OpenRouter. OpenRouter refuse une requête dont le coût maximal dépasse le solde du
+compte : gardez quelques dollars d'avance.
 
 ## Configuration
 
@@ -186,7 +227,8 @@ Tout se règle dans `.env` (liste complète dans `.env.example`).
 
 | Variable | Défaut | Effet |
 |---|---|---|
-| `MODEL_NEWS` / `MODEL_RISK` / `MODEL_CIO` / `MODEL_ASSISTANT` | `claude-sonnet-5-6` / `claude-opus-5-6` / `claude-opus-5-6` / `claude-opus-5-6` | modèle de chaque rôle |
+| `MODEL_NEWS` / `MODEL_RISK` / `MODEL_CIO` / `MODEL_ASSISTANT` | voir « Modèles » | modèle de chaque rôle |
+| `LLM_PROVIDER` | `auto` | `anthropic` ou `openrouter` pour forcer le service des modèles Claude |
 | `DISPLAY_MODE` | `verdict` | `neutre` remplace le verdict par un scénario central, sans recommandation |
 | `BASE_CURRENCY` | `EUR` | devise de valorisation du portefeuille |
 | `BENCHMARK` | `IWDA.AS` | indice de référence (« et si j'avais simplement acheté cet ETF ? ») |
@@ -218,7 +260,7 @@ pour le couper).
 ```
 .
 ├── app.py                     point d'entrée Streamlit (navigation)
-├── views/                     les six pages
+├── views/                     les sept pages
 ├── main.py                    ligne de commande
 ├── agents/
 │   ├── quant_agent.py         statistiques, niveaux, plafond de confiance
@@ -227,10 +269,15 @@ pour le couper).
 │   ├── news_agent.py          actualités (LLM)
 │   ├── risk_agent.py          avocat du diable (LLM)
 │   ├── cio_agent.py           verdict et garde-fous (LLM)
-│   └── llm_client.py          appel Anthropic, sorties structurées
+│   ├── llm_client.py          appel des modèles, sorties structurées
+│   └── openrouter_client.py   accès par OpenRouter (GPT, Gemini, Claude)
 ├── orchestrator.py            enchaînement des agents
 ├── assistant.py               assistant à questions libres (boucle d'outils)
-├── opportunity.py             fourchettes, grille de lecture, scénarios d'entrée
+├── forecasting.py             moteur de prévision : volatilité, régimes, fourchettes
+├── forecast_journal.py        journal des fourchettes émises, contrôle, dérive
+├── engine_reference.json      référence multi-actifs mesurée par le laboratoire
+├── opportunity.py             fiche d'un actif, grille de lecture, scénarios d'entrée
+├── site_builder.py · site/    page web publiée (gabarit + données)
 ├── fundamentals.py            comptes et ratios
 ├── portfolio.py               journal, positions, performance
 ├── portfolio_risk.py          risque du portefeuille, taille de position
@@ -243,10 +290,13 @@ pour le couper).
 ├── data_provider.py           cours (yfinance, ccxt), cache, séances en cours
 ├── config.py                  paramètres (.env)
 ├── research/
-│   ├── lab.py                 laboratoire : validation glissante des modèles
-│   └── RAPPORT_VALIDATION.md  rapport de validation
+│   ├── lab.py                 premier laboratoire : sens du cours, volatilité
+│   ├── engine_lab.py          laboratoire du moteur : fourchettes, régimes, risque, sens
+│   ├── universe.py            univers de 254 actifs
+│   ├── RAPPORT_VALIDATION.md · RAPPORT_MOTEUR.md
+│   └── PLAN_MOTEUR_PREDICTIF.md
 ├── tests/                     tests sans réseau
-├── .github/workflows/daily_analysis.yml
+├── .github/workflows/         ci.yml · site.yml · daily_analysis.yml
 ├── requirements.txt · requirements-research.txt
 └── .env.example
 ```

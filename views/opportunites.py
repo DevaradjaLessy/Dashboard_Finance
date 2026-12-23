@@ -33,6 +33,9 @@ def pct(value: float, signed: bool = True) -> str:
     return (f"{value:+.1f} %" if signed else f"{value:.1f} %").replace(".", ",")
 
 
+REGIME_TONES = {"calme": "good", "tendu": "warning", "crise": "serious"}
+
+
 def show_card(card: op.AssetCard) -> None:
     """Fiche lisible d'un coup d'œil ; le détail est replié."""
     ui.asset_hero(
@@ -47,6 +50,8 @@ def show_card(card: op.AssetCard) -> None:
          "hint": f"volatilité prévue : {card.volatility_pct:.1f} % par an".replace(".", ",")},
         {"label": "Fourchette à 1 mois", "value": f"{pct(month.low_pct)} à {pct(month.high_pct)}",
          "hint": f"de {fmt_price(month.low)} à {fmt_price(month.high)}"},
+        {"label": "Régime de volatilité", "value": card.regime or "—", "tone": REGIME_TONES.get(card.regime),
+         "hint": card.regime_detail},
         {"label": "Seuil d'invalidation", "value": fmt_price(card.invalidation) if card.invalidation else "—",
          "hint": "2 ATR sous le cours"},
     ])
@@ -55,8 +60,9 @@ def show_card(card: op.AssetCard) -> None:
     with left:
         show(charts.range_figure(card.ranges, card.price, card.currency, theme()))
         st.caption(
-            "Testées de 2010 à 2026, ces fourchettes ont contenu le cours environ 4 fois sur 5. Elles disent jusqu'où "
-            "il peut aller, pas dans quel sens : à moins de trois mois, aucun modèle testé ne prévoit le sens mieux que le taux de base."
+            "Testées de 2010 à 2026 sur 254 actifs, ces fourchettes ont contenu le cours 77 à 79 fois sur 100, et il est "
+            "passé sous la borne basse environ 1 fois sur 10. Elles disent jusqu'où le cours peut aller, pas dans quel "
+            "sens : aucun modèle testé ne prévoit le sens mieux que le taux de base, de 1 semaine à 12 mois."
         )
     with right:
         ui.section("Critères remplis par thème")
@@ -71,6 +77,7 @@ def show_card(card: op.AssetCard) -> None:
                     "En %": f"{pct(r.low_pct)} à {pct(r.high_pct)}",
                     "Hausse dans le passé": pct(r.base_rate_up_pct, False),
                     "Risque de perdre 10 % ou plus": pct(r.prob_loss_10_pct, False),
+                    "Appui": "passé de l'actif" if r.calibrated else "surtout la référence multi-actifs",
                 }
                 for r in card.ranges
             ]

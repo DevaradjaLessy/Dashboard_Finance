@@ -1869,5 +1869,283 @@
    "biais_points": 1.58,
    "t_face_à_ewma": 2.09
   }
- ]
+ ],
+ "var": [
+  {
+   "portefeuille": "60 % actions, 40 % obligations",
+   "méthode": "Historique brut (3 ans)",
+   "n": 4268,
+   "dépassements_pct": 4.78,
+   "p_kupiec": 0.5061,
+   "conforme": true,
+   "dépassement_après_dépassement_pct": 15.7,
+   "pire_mois_nb_dépassements": 8,
+   "perte_moyenne_un_jour_de_dépassement_pct": -1.44
+  },
+  {
+   "portefeuille": "60 % actions, 40 % obligations",
+   "méthode": "Ajustée à la volatilité du moment",
+   "n": 4268,
+   "dépassements_pct": 4.99,
+   "p_kupiec": 0.9776,
+   "conforme": true,
+   "dépassement_après_dépassement_pct": 9.4,
+   "pire_mois_nb_dépassements": 5,
+   "perte_moyenne_un_jour_de_dépassement_pct": -1.32
+  },
+  {
+   "portefeuille": "Technologie américaine",
+   "méthode": "Historique brut (3 ans)",
+   "n": 4268,
+   "dépassements_pct": 4.69,
+   "p_kupiec": 0.3418,
+   "conforme": true,
+   "dépassement_après_dépassement_pct": 8.0,
+   "pire_mois_nb_dépassements": 9,
+   "perte_moyenne_un_jour_de_dépassement_pct": -3.56
+  },
+  {
+   "portefeuille": "Technologie américaine",
+   "méthode": "Ajustée à la volatilité du moment",
+   "n": 4268,
+   "dépassements_pct": 5.13,
+   "p_kupiec": 0.6953,
+   "conforme": true,
+   "dépassement_après_dépassement_pct": 5.5,
+   "pire_mois_nb_dépassements": 5,
+   "perte_moyenne_un_jour_de_dépassement_pct": -3.14
+  },
+  {
+   "portefeuille": "Grandes valeurs françaises",
+   "méthode": "Historique brut (3 ans)",
+   "n": 4344,
+   "dépassements_pct": 4.51,
+   "p_kupiec": 0.1337,
+   "conforme": true,
+   "dépassement_après_dépassement_pct": 15.3,
+   "pire_mois_nb_dépassements": 8,
+   "perte_moyenne_un_jour_de_dépassement_pct": -3.15
+  },
+  {
+   "portefeuille": "Grandes valeurs françaises",
+   "méthode": "Ajustée à la volatilité du moment",
+   "n": 4344,
+   "dépassements_pct": 5.06,
+   "p_kupiec": 0.8458,
+   "conforme": true,
+   "dépassement_après_dépassement_pct": 12.7,
+   "pire_mois_nb_dépassements": 5,
+   "perte_moyenne_un_jour_de_dépassement_pct": -2.72
+  },
+  {
+   "portefeuille": "Diversifié mondial",
+   "méthode": "Historique brut (3 ans)",
+   "n": 4268,
+   "dépassements_pct": 4.29,
+   "p_kupiec": 0.0288,
+   "conforme": true,
+   "dépassement_après_dépassement_pct": 12.0,
+   "pire_mois_nb_dépassements": 8,
+   "perte_moyenne_un_jour_de_dépassement_pct": -1.72
+  },
+  {
+   "portefeuille": "Diversifié mondial",
+   "méthode": "Ajustée à la volatilité du moment",
+   "n": 4268,
+   "dépassements_pct": 5.01,
+   "p_kupiec": 0.9664,
+   "conforme": true,
+   "dépassement_après_dépassement_pct": 7.5,
+   "pire_mois_nb_dépassements": 5,
+   "perte_moyenne_un_jour_de_dépassement_pct": -1.53
+  },
+  {
+   "portefeuille": "Vingt actions au hasard",
+   "méthode": "Historique brut (3 ans)",
+   "n": 4103,
+   "dépassements_pct": 4.17,
+   "p_kupiec": 0.0119,
+   "conforme": true,
+   "dépassement_après_dépassement_pct": 16.4,
+   "pire_mois_nb_dépassements": 9,
+   "perte_moyenne_un_jour_de_dépassement_pct": -2.56
+  },
+  {
+   "portefeuille": "Vingt actions au hasard",
+   "méthode": "Ajustée à la volatilité du moment",
+   "n": 4103,
+   "dépassements_pct": 4.85,
+   "p_kupiec": 0.658,
+   "conforme": true,
+   "dépassement_après_dépassement_pct": 10.6,
+   "pire_mois_nb_dépassements": 5,
+   "perte_moyenne_un_jour_de_dépassement_pct": -2.23
+  }
+ ],
+ "sens": {
+  "6 mois — Hausse du cours (principal)": [
+   {
+    "modèle": "Taux de base de l'actif (étalon)",
+    "n": 49565,
+    "actifs": 254,
+    "blocs": 34,
+    "brier": 0.2272,
+    "gain_vs_étalon_pct": 0.0,
+    "t": 0.0,
+    "blocs_gagnants": 0,
+    "significatif": false,
+    "bon_sens_pct": 65.5,
+    "taux_de_hausse_pct": 66.3
+   },
+   {
+    "modèle": "Régression logistique, cours seuls",
+    "n": 49565,
+    "actifs": 254,
+    "blocs": 34,
+    "brier": 0.2271,
+    "gain_vs_étalon_pct": 0.02,
+    "t": -0.11,
+    "blocs_gagnants": 17,
+    "significatif": false,
+    "bon_sens_pct": 65.9,
+    "taux_de_hausse_pct": 66.3
+   },
+   {
+    "modèle": "Régression logistique, cours + macro",
+    "n": 49565,
+    "actifs": 254,
+    "blocs": 34,
+    "brier": 0.2313,
+    "gain_vs_étalon_pct": -1.82,
+    "t": -1.39,
+    "blocs_gagnants": 16,
+    "significatif": false,
+    "bon_sens_pct": 63.9,
+    "taux_de_hausse_pct": 66.3
+   }
+  ],
+  "6 mois — Mieux que la médiane (exploratoire)": [
+   {
+    "modèle": "Taux de base de l'actif (étalon)",
+    "n": 49565,
+    "actifs": 254,
+    "blocs": 34,
+    "brier": 0.252,
+    "gain_vs_étalon_pct": 0.0,
+    "t": 0.0,
+    "blocs_gagnants": 0,
+    "significatif": false,
+    "bon_sens_pct": 51.8,
+    "taux_de_hausse_pct": 49.9
+   },
+   {
+    "modèle": "Régression logistique, cours seuls",
+    "n": 49565,
+    "actifs": 254,
+    "blocs": 34,
+    "brier": 0.2491,
+    "gain_vs_étalon_pct": 1.16,
+    "t": 1.95,
+    "blocs_gagnants": 19,
+    "significatif": false,
+    "bon_sens_pct": 52.5,
+    "taux_de_hausse_pct": 49.9
+   },
+   {
+    "modèle": "Régression logistique, cours + macro",
+    "n": 49565,
+    "actifs": 254,
+    "blocs": 34,
+    "brier": 0.2489,
+    "gain_vs_étalon_pct": 1.23,
+    "t": 1.98,
+    "blocs_gagnants": 19,
+    "significatif": false,
+    "bon_sens_pct": 52.7,
+    "taux_de_hausse_pct": 49.9
+   }
+  ],
+  "12 mois — Hausse du cours (principal)": [
+   {
+    "modèle": "Taux de base de l'actif (étalon)",
+    "n": 48041,
+    "actifs": 254,
+    "blocs": 17,
+    "brier": 0.2138,
+    "gain_vs_étalon_pct": 0.0,
+    "t": 0.0,
+    "blocs_gagnants": 0,
+    "significatif": false,
+    "bon_sens_pct": 69.7,
+    "taux_de_hausse_pct": 70.8
+   },
+   {
+    "modèle": "Régression logistique, cours seuls",
+    "n": 48041,
+    "actifs": 254,
+    "blocs": 17,
+    "brier": 0.2105,
+    "gain_vs_étalon_pct": 1.57,
+    "t": 1.46,
+    "blocs_gagnants": 11,
+    "significatif": false,
+    "bon_sens_pct": 70.7,
+    "taux_de_hausse_pct": 70.8
+   },
+   {
+    "modèle": "Régression logistique, cours + macro",
+    "n": 48041,
+    "actifs": 254,
+    "blocs": 17,
+    "brier": 0.2153,
+    "gain_vs_étalon_pct": -0.7,
+    "t": 0.41,
+    "blocs_gagnants": 9,
+    "significatif": false,
+    "bon_sens_pct": 69.4,
+    "taux_de_hausse_pct": 70.8
+   }
+  ],
+  "12 mois — Mieux que la médiane (exploratoire)": [
+   {
+    "modèle": "Taux de base de l'actif (étalon)",
+    "n": 48041,
+    "actifs": 254,
+    "blocs": 17,
+    "brier": 0.2569,
+    "gain_vs_étalon_pct": 0.0,
+    "t": 0.0,
+    "blocs_gagnants": 0,
+    "significatif": false,
+    "bon_sens_pct": 51.8,
+    "taux_de_hausse_pct": 49.9
+   },
+   {
+    "modèle": "Régression logistique, cours seuls",
+    "n": 48041,
+    "actifs": 254,
+    "blocs": 17,
+    "brier": 0.2487,
+    "gain_vs_étalon_pct": 3.19,
+    "t": 2.5,
+    "blocs_gagnants": 12,
+    "significatif": false,
+    "bon_sens_pct": 53.4,
+    "taux_de_hausse_pct": 49.9
+   },
+   {
+    "modèle": "Régression logistique, cours + macro",
+    "n": 48041,
+    "actifs": 254,
+    "blocs": 17,
+    "brier": 0.2486,
+    "gain_vs_étalon_pct": 3.23,
+    "t": 2.53,
+    "blocs_gagnants": 12,
+    "significatif": true,
+    "bon_sens_pct": 53.2,
+    "taux_de_hausse_pct": 49.9
+   }
+  ]
+ }
 }

@@ -22,6 +22,12 @@ from portfolio import MarketData, PortfolioSummary, to_base
 MIN_HISTORY = 60  # séances communes nécessaires pour mesurer quoi que ce soit
 FUND_CLASSES = ("ETF", "Fonds")  # déjà diversifiés : exclus du plafond par position
 CRASH_PCT = -20.0
+MARKET_SHOCKS = (-5.0, -10.0, -20.0, -30.0)  # scénarios de baisse de l'indice de référence
+SECTOR_SHOCK_PCT = -20.0
+RATE_SHOCK_POINTS = 1.0  # hausse d'un point du taux américain à 10 ans
+RATE_TICKER = "^TNX"
+EWMA_ALPHA = 0.06
+VAR_WINDOW = 756  # trois ans de séances pour la forme de la distribution
 FX_SHOCK_PCT = -10.0
 
 
@@ -30,6 +36,14 @@ class StressLine(BaseModel):
     loss_base: float  # négatif = perte
     loss_pct: float
     method: str
+
+
+class RiskShare(BaseModel):
+    ticker: str
+    weight_pct: float  # part du capital
+    risk_pct: float  # part du risque (variance) du portefeuille
+    equal_risk_pct: float  # repère : poids qui donnerait à chaque position la même part de risque
+    min_variance_pct: float  # repère : poids du portefeuille le moins volatil sur la période
 
 
 class RiskReport(BaseModel):
@@ -42,8 +56,13 @@ class RiskReport(BaseModel):
     effective_positions: float = 0.0  # nombre de positions « équivalentes » (1 / somme des poids²)
     volatility_pct: float | None = None  # annualisée
     max_drawdown_pct: float | None = None
-    var95_1d_pct: float | None = None  # perte quotidienne dépassée un jour sur vingt
+    var95_1d_pct: float | None = None  # perte quotidienne dépassée un jour sur vingt (historique brut)
     cvar95_1d_pct: float | None = None  # perte moyenne ces jours-là
+    # Mêmes mesures, ajustées à la volatilité du moment (méthode validée par le laboratoire).
+    var95_1d_now_pct: float | None = None
+    cvar95_1d_now_pct: float | None = None
+    volatility_now_pct: float | None = None  # volatilité du moment, annualisée
+    risk_shares: list[RiskShare] = []  # d'où vient le risque, position par position
     worst_30d_pct: float | None = None
     beta: float | None = None  # sensibilité à l'indice de référence
     correlation: dict[str, dict[str, float]] = {}
@@ -63,10 +82,90 @@ class PositionSize(BaseModel):
     warnings: list[str]
 
 
+def load_rates(years: int = 3) -> pd.Series | None:
+    """Taux américain à 10 ans (en points), ou None s'il est indisponible."""
+    from data_provider import fetch_closed_ohlcv
+
+    try:
+        return fetch_closed_ohlcv(RATE_TICKER, years=years)[0]["Close"]
+    except Exception:
+        return None
+
+
+def conditional_var(returns: pd.Series, level: float = 0.05, window: int = VAR_WINDOW) -> dict | None:
+    """Perte à un jour dépassée dans `level` des cas, ajustée à la volatilité du moment.
+
+    Simulation historique filtrée : chaque rendement passé est rapporté à la volatilité
+    prévue la veille (lissage exponentiel), ce qui donne la FORME des mauvaises journées ;
+    on la remet ensuite à l'échelle de la volatilité d'aujourd'hui. Par temps calme la
+    mesure baisse, en période agitée elle monte tout de suite, sans attendre que les
+    mauvaises journées s'accumulent dans l'historique.
+
+    Returns:
+        {"var", "cvar", "vol_now", "vol_usual"} en rendement par séance, ou None si
+        l'historique est trop court.
+    """
+    r = pd.Series(returns).dropna()
+    variance = r.pow(2).ewm(alpha=EWMA_ALPHA, adjust=False).mean()
+    known = np.sqrt(variance.shift(1))  # volatilité connue avant chaque séance
+    z = (r / known).replace([np.inf, -np.inf], np.nan).dropna().iloc[-window:]
+    if len(z) < MIN_HISTORY:
+        return None
+    vol_now = float(np.sqrt(variance.iloc[-1]))
+    quantile = float(np.quantile(z, level))
+    return {"var": quantile * vol_now, "cvar": float(z[z <= quantile].mean()) * vol_now,
+            "vol_now": vol_now, "vol_usual": float(r.iloc[-window:].std(ddof=1))}
+
+
+def risk_contributions(covariance: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """Part de la variance du portefeuille portée par chaque position (somme = 1)."""
+    marginal = covariance @ weights
+    total = float(weights @ marginal)
+    return weights * marginal / total if total > 0 else np.full(len(weights), 1 / len(weights))
+
+
+def equal_risk_weights(covariance: np.ndarray, iterations: int = 500) -> np.ndarray:
+    """Poids (sans vente à découvert) qui donnent à chaque position la même part de risque."""
+    n = len(covariance)
+    w = 1 / np.sqrt(np.diag(covariance))
+    w /= w.sum()
+    for _ in range(iterations):
+        share = risk_contributions(covariance, w)
+        w = w * np.sqrt((1 / n) / np.clip(share, 1e-12, None))
+        w /= w.sum()
+        if np.abs(share - 1 / n).max() < 1e-6:
+            break
+    return w
+
+
+def min_variance_weights(covariance: np.ndarray, iterations: int = 5000) -> np.ndarray:
+    """Portefeuille le moins volatil sans vente à découvert (descente de gradient projetée)."""
+    n = len(covariance)
+    w = np.full(n, 1 / n)
+    step = 1 / max(float(np.linalg.eigvalsh(covariance).max()), 1e-12)
+    for _ in range(iterations):
+        v = w - step * (covariance @ w)
+        # Projection sur l'ensemble des poids positifs de somme 1.
+        u = np.sort(v)[::-1]
+        css = np.cumsum(u) - 1
+        k = np.nonzero(u - css / np.arange(1, n + 1) > 0)[0][-1]
+        new = np.maximum(v - css[k] / (k + 1), 0)
+        if np.abs(new - w).max() < 1e-10:
+            w = new
+            break
+        w = new
+    return w
+
+
 def assess(
-    summary: PortfolioSummary, market: MarketData, settings: Settings | None = None
+    summary: PortfolioSummary, market: MarketData, settings: Settings | None = None, rates: pd.Series | None = None
 ) -> RiskReport:
-    """Mesure le risque de la répartition actuelle du portefeuille."""
+    """Mesure le risque de la répartition actuelle du portefeuille.
+
+    Args:
+        rates: taux américain à 10 ans, en points (série quotidienne), pour le scénario de
+            hausse des taux. Facultatif : sans elle, ce scénario est omis.
+    """
     settings = settings or get_settings()
     held = [p for p in summary.positions if p.quantity > 0 and p.value_base > 0]
     warnings: list[str] = []
@@ -186,16 +285,17 @@ def assess(
             ).dropna()
             if len(joined) >= MIN_HISTORY and joined.iloc[:, 1].var() > 0:
                 beta = float(joined.iloc[:, 0].cov(joined.iloc[:, 1]) / joined.iloc[:, 1].var())
-                loss_pct = beta * CRASH_PCT
-                stress.append(
-                    StressLine(
-                        scenario=f"L'indice de référence perd {abs(CRASH_PCT):.0f} %",
-                        loss_base=round(total * loss_pct / 100, 2),
-                        loss_pct=round(loss_pct, 1),
-                        method=f"estimation par la sensibilité mesurée (bêta {beta:.2f}) ; en krach réel, "
-                               "les actifs chutent souvent plus ensemble que ne le dit ce chiffre",
+                for shock in MARKET_SHOCKS:
+                    loss_pct = beta * shock
+                    stress.append(
+                        StressLine(
+                            scenario=f"L'indice de référence perd {abs(shock):.0f} %",
+                            loss_base=round(total * loss_pct / 100, 2),
+                            loss_pct=round(loss_pct, 1),
+                            method=f"estimation par la sensibilité mesurée (bêta {beta:.2f}) ; en krach réel, "
+                                   "les actifs chutent souvent plus ensemble que ne le dit ce chiffre",
+                        )
                     )
-                )
         except KeyError:
             pass
     if len(rolling):
@@ -216,6 +316,39 @@ def assess(
             method="répartition actuelle appliquée aux cours passés",
         )
     )
+    # Hausse des taux : sensibilité moyenne du portefeuille aux variations du taux à 10 ans.
+    if rates is not None and len(rates) >= MIN_HISTORY:
+        moves = pd.concat([pd.Series(portfolio_returns, index=returns.index), rates.diff()], axis=1, join="inner").dropna()
+        if len(moves) >= MIN_HISTORY and moves.iloc[:, 1].var() > 0:
+            slope = float(moves.iloc[:, 0].cov(moves.iloc[:, 1]) / moves.iloc[:, 1].var())
+            link = float(moves.iloc[:, 0].corr(moves.iloc[:, 1]))
+            loss_pct = slope * RATE_SHOCK_POINTS * 100
+            stress.append(
+                StressLine(
+                    scenario=f"Le taux américain à 10 ans monte de {RATE_SHOCK_POINTS:g} point",
+                    loss_base=round(total * loss_pct / 100, 2),
+                    loss_pct=round(loss_pct, 1),
+                    method=f"relation moyenne entre les variations du taux et celles du portefeuille (corrélation "
+                           f"{link:+.2f}) ; ce lien est faible et change de signe selon les périodes",
+                )
+            )
+    # Choc sectoriel : le premier secteur du portefeuille (hors fonds diversifiés) perd 20 %.
+    sectors: dict[str, float] = {}
+    for p in held:
+        if p.asset_class not in FUND_CLASSES:
+            label = p.sector or p.asset_class or "Non classé"
+            sectors[label] = sectors.get(label, 0.0) + weights_all[p.ticker]
+    if sectors:
+        name, weight = max(sectors.items(), key=lambda item: item[1])
+        loss_pct = weight * SECTOR_SHOCK_PCT
+        stress.append(
+            StressLine(
+                scenario=f"Votre premier secteur ({name}, {weight * 100:.0f} % du portefeuille) perd {abs(SECTOR_SHOCK_PCT):.0f} %",
+                loss_base=round(total * loss_pct / 100, 2),
+                loss_pct=round(loss_pct, 1),
+                method="poids des titres détenus en direct dans ce secteur ; les fonds diversifiés ne sont pas décomposés",
+            )
+        )
     if foreign > 0:
         loss_pct = foreign * FX_SHOCK_PCT / 100
         stress.append(
@@ -228,6 +361,24 @@ def assess(
             )
         )
 
+    conditional = conditional_var(pd.Series(portfolio_returns, index=returns.index))
+    covariance = returns.cov().to_numpy()
+    shares = []
+    if len(weights) > 1 and np.all(np.diag(covariance) > 0):
+        part, equal, minimal = (risk_contributions(covariance, weights), equal_risk_weights(covariance),
+                                min_variance_weights(covariance))
+        shares = [
+            RiskShare(ticker=t, weight_pct=round(float(weights[i]) * 100, 1), risk_pct=round(float(part[i]) * 100, 1),
+                      equal_risk_pct=round(float(equal[i]) * 100, 1), min_variance_pct=round(float(minimal[i]) * 100, 1))
+            for i, t in enumerate(returns.columns)
+        ]
+        heavy = max(shares, key=lambda x: x.risk_pct - x.weight_pct)
+        if heavy.risk_pct >= 1.5 * heavy.weight_pct and heavy.risk_pct >= 25:
+            warnings.append(
+                f"{heavy.ticker} pèse {heavy.weight_pct:.0f} % du capital mais porte {heavy.risk_pct:.0f} % du risque "
+                "du portefeuille."
+            )
+
     return RiskReport(
         available=True,
         n_sessions=len(returns),
@@ -239,6 +390,10 @@ def assess(
         max_drawdown_pct=round(float(drawdown.min()) * 100, 1),
         var95_1d_pct=round(var * 100, 2),
         cvar95_1d_pct=round(float(portfolio_returns[portfolio_returns <= var].mean()) * 100, 2),
+        var95_1d_now_pct=round(conditional["var"] * 100, 2) if conditional else None,
+        cvar95_1d_now_pct=round(conditional["cvar"] * 100, 2) if conditional else None,
+        volatility_now_pct=round(conditional["vol_now"] * math.sqrt(sessions_per_year) * 100, 1) if conditional else None,
+        risk_shares=shares,
         worst_30d_pct=round(float(rolling.min()) * 100, 1) if len(rolling) else None,
         beta=round(beta, 2) if beta is not None else None,
         correlation={a: {b: round(float(correlation.loc[a, b]), 2) for b in correlation.columns} for a in correlation.columns},

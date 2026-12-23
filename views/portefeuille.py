@@ -201,7 +201,7 @@ with tab_risk:
     if summary is None:
         st.info("Aucune position à analyser.")
     else:
-        report = pr.assess(summary, market, settings)
+        report = pr.assess(summary, market, settings, rates=pr.load_rates())
         for warning in report.warnings:
             st.warning(warning)
         c1, c2, c3 = st.columns(3)
@@ -216,8 +216,14 @@ with tab_risk:
             c1, c2, c3, c4 = st.columns(4)
             c1.metric("Volatilité annualisée", f"{report.volatility_pct:.1f} %".replace(".", ","))
             c2.metric("Pire baisse sommet-creux", f"{report.max_drawdown_pct:.1f} %".replace(".", ","))
-            c3.metric("Perte dépassée 1 jour sur 20", f"{report.var95_1d_pct:.2f} %".replace(".", ","),
-                      help=f"Ces jours-là, la perte moyenne a été de {report.cvar95_1d_pct:.2f} %.")
+            if report.var95_1d_now_pct is not None:
+                c3.metric("Perte dépassée 1 jour sur 20", f"{report.var95_1d_now_pct:.2f} %".replace(".", ","),
+                          help=f"Mesure ajustée à la volatilité du moment ({report.volatility_now_pct:.1f} % par an). "
+                               f"Ces jours-là, perte moyenne attendue : {report.cvar95_1d_now_pct:.2f} %. "
+                               f"Sur l'historique brut de la période : {report.var95_1d_pct:.2f} %.".replace(".", ",", 3))
+            else:
+                c3.metric("Perte dépassée 1 jour sur 20", f"{report.var95_1d_pct:.2f} %".replace(".", ","),
+                          help=f"Ces jours-là, la perte moyenne a été de {report.cvar95_1d_pct:.2f} %.")
             c4.metric("Sensibilité à l'indice", "—" if report.beta is None else f"{report.beta:.2f}".replace(".", ","),
                       help="1 = bouge comme l'indice de référence ; 1,5 = amplifie ses mouvements de moitié.")
             st.subheader("Scénarios de crise")
@@ -228,6 +234,21 @@ with tab_risk:
                 ),
                 hide_index=True, width="stretch",
             )
+            if report.risk_shares:
+                st.subheader("D'où vient le risque")
+                st.dataframe(
+                    pd.DataFrame(
+                        [{"Actif": r.ticker, "Part du capital (%)": r.weight_pct, "Part du risque (%)": r.risk_pct,
+                          "Repère : risque égal (%)": r.equal_risk_pct, "Repère : variance minimale (%)": r.min_variance_pct}
+                         for r in report.risk_shares]
+                    ),
+                    hide_index=True, width="stretch",
+                )
+                st.caption(
+                    "Une position peut peser peu en capital et beaucoup en risque. Les deux colonnes « repère » montrent "
+                    "ce que donneraient deux règles de répartition qui n'exigent aucune prévision de rendement. Ce sont "
+                    "des points de comparaison calculés sur le passé, pas une répartition conseillée."
+                )
             if len(report.correlation) > 1:
                 show(charts.correlation_figure(report.correlation, THEME))
             st.caption(
