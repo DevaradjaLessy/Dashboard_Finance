@@ -58,6 +58,9 @@ jobs:
       - name: Générer la page et ses données
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          # Présence des clés (vrai ou faux, jamais leur valeur) : affichée sur la page pour le diagnostic.
+          CLE_OPENROUTER: ${{ secrets.OPENROUTER_API_KEY != '' }}
+          CLE_ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY != '' }}
           SPEND_ALERT_STEP_EUR: ${{ vars.SPEND_ALERT_STEP_EUR }}
           MONTHLY_BUDGET_EUR: ${{ vars.MONTHLY_BUDGET_EUR }}
           PUBLISH_API_USAGE: ${{ vars.PUBLISH_API_USAGE }}

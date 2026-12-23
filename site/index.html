@@ -452,6 +452,14 @@ function renderApi() {
   if (!api) return;
   const alerts = document.getElementById("api-alerts"); alerts.replaceChildren();
   (api.status.messages || []).forEach(m => alerts.append(el("div", "banner", "▲ " + m)));
+  if (api.keys) {
+    [["openrouter", "Clé OpenRouter", "OPENROUTER_API_KEY"], ["anthropic", "Clé Anthropic", "ANTHROPIC_API_KEY"]].forEach(([id, label, secret]) => {
+      const ok = api.keys[id], badge = el("div", "badge " + (ok ? "good" : ""));
+      const icon = el("span", "", ok ? "✓" : "✕"); icon.setAttribute("aria-hidden", "true");
+      badge.append(icon, el("span", "", label + (ok ? " détectée" : " absente : aucun secret nommé " + secret)));
+      badge.style.marginRight = "8px"; alerts.append(badge);
+    });
+  }
   const box = document.getElementById("api"); box.replaceChildren();
   const st = api.status, or = api.openrouter, an = api.anthropic, account = or.account || {};
   box.append(tile("Dépense du mois (les deux clés)", money(st.amount, st.currency),
