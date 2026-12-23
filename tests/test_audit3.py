@@ -181,3 +181,32 @@ def test_valorisation_masquee_si_devise_differente_ou_invraisemblable():
 
     same = F.build("MC.PA", income, balance, cashflow, prices=usd_prices, currency="EUR", today=TODAY, statements_currency="EUR")
     assert same.valuation_reliable and same.per == 25.0
+
+
+# --- Dernière séance publiée sans clôture -----------------------------------------------------
+def test_cloture_manquante_completee_par_la_fiche_de_l_actif():
+    import data_provider as dp
+
+    index = pd.DatetimeIndex(["2026-12-18", "2026-12-21", "2026-12-22"]).tz_localize("America/New_York")
+    frame = pd.DataFrame({"Open": [716.97, 731.34, 728.90], "High": [728.45, 733.45, 729.05], "Low": [714.69, 728.35, 724.55],
+                          "Close": [727.39, 731.48, np.nan], "Volume": [1e8, 5e7, 4e7]}, index=index)
+
+    class Ticker:
+        def __init__(self, meta):
+            self.meta = meta
+
+        def get_history_metadata(self):
+            return self.meta
+
+    close_time = pd.Timestamp("2026-12-22 16:00", tz="America/New_York")
+    filled = dp._fill_last_close(frame, Ticker({"regularMarketPrice": 728.7, "regularMarketTime": close_time}), "SPY")
+    assert filled["Close"].iloc[-1] == 728.7 and filled["Open"].iloc[-1] == 728.90  # le reste de la ligne n'est pas touché
+    assert pd.isna(frame["Close"].iloc[-1])  # l'original n'est pas modifié
+    # Horodatage en secondes, comme le renvoie parfois la source.
+    assert dp._fill_last_close(frame, Ticker({"regularMarketPrice": 728.7, "regularMarketTime": int(close_time.timestamp())}))["Close"].iloc[-1] == 728.7
+    # Cours daté d'un autre jour, ou fiche vide : la ligne incomplète reste telle quelle (elle sera écartée).
+    stale = Ticker({"regularMarketPrice": 731.48, "regularMarketTime": pd.Timestamp("2026-12-21 16:00", tz="America/New_York")})
+    assert pd.isna(dp._fill_last_close(frame, stale)["Close"].iloc[-1])
+    assert pd.isna(dp._fill_last_close(frame, Ticker({}))["Close"].iloc[-1])
+    complete = frame.iloc[:-1]
+    assert dp._fill_last_close(complete, stale) is complete  # rien à faire quand la clôture est là

@@ -98,6 +98,41 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
     return out.astype(float)
 
 
+def _fill_last_close(df: pd.DataFrame, ticker_object, ticker: str = "") -> pd.DataFrame:
+    """Complète la clôture de la dernière séance quand l'historique de la source la laisse vide.
+
+    Yahoo publie parfois la ligne de la dernière séance terminée avec son ouverture, son plus
+    haut, son plus bas et son volume, mais sans clôture, pendant plusieurs heures. La clôture
+    officielle figure pourtant dans la fiche de l'actif (dernier cours de séance, daté). Sans
+    cette correction, la séance serait écartée et tout l'outil travaillerait avec un jour de
+    retard. La valeur n'est reprise que si elle est datée du même jour que la ligne incomplète.
+    """
+    if df is None or df.empty or "Close" not in df.columns or not pd.isna(df["Close"].iloc[-1]):
+        return df
+    try:
+        meta = ticker_object.get_history_metadata() or {}
+        price, stamp = meta.get("regularMarketPrice"), meta.get("regularMarketTime")
+        if price is None or stamp is None:
+            return df
+        when = pd.Timestamp(stamp, unit="s", tz="UTC") if isinstance(stamp, (int, float)) else pd.Timestamp(stamp)
+        last = df.index[-1]
+        if when.tzinfo is not None and getattr(last, "tzinfo", None) is not None:
+            when = when.tz_convert(last.tzinfo)
+        if when.date() != last.date():
+            return df
+        df = df.copy()
+        for column in ("Close", "Adj Close"):
+            if column in df.columns and pd.isna(df[column].iloc[-1]):
+                df.iloc[-1, df.columns.get_loc(column)] = float(price)
+        for column, key in (("Open", None), ("High", "regularMarketDayHigh"), ("Low", "regularMarketDayLow")):
+            if column in df.columns and pd.isna(df[column].iloc[-1]):
+                df.iloc[-1, df.columns.get_loc(column)] = float(meta.get(key) or price) if key else float(price)
+        log.info("%s : clôture du %s complétée d'après la fiche de l'actif (%s)", ticker, last.date(), price)
+    except Exception as exc:  # correction de confort : en cas de doute, la ligne incomplète reste écartée
+        log.info("%s : dernière clôture non complétée (%s)", ticker, exc)
+    return df
+
+
 def _fetch_yfinance(ticker: str, start: datetime, adjusted: bool = True) -> pd.DataFrame:
     """Historique quotidien via Yahoo Finance.
 
@@ -111,8 +146,9 @@ def _fetch_yfinance(ticker: str, start: datetime, adjusted: bool = True) -> pd.D
         try:
             ticker_object = yf.Ticker(ticker)
             df = ticker_object.history(
-                start=start.strftime("%Y-%m-%d"), interval="1d", auto_adjust=adjusted
+                start=start.strftime("%Y-%m-%d"), interval="1d", auto_adjust=adjusted, keepna=True
             )
+            df = _fill_last_close(df, ticker_object, ticker)
             if df is None or df.empty:
                 # Réponse vide : symbole inconnu ou radié. Réessayer n'y changerait rien.
                 raise DataError(f"Yahoo Finance ne connaît pas {ticker} (symbole inconnu ou radié)")

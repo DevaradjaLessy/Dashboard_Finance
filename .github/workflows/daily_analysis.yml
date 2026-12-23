@@ -22,9 +22,28 @@ on:
     - cron: "37 21 * * *"
   workflow_dispatch:
     inputs:
-      tickers:
-        description: "Analyse avancée (payante, environ 0,40 $ par symbole) — symbole(s), ex. MC.PA ou MC.PA,NVDA"
+      actif:
+        description: "Analyse avancée (payante, environ 0,40 $) — actif à analyser"
+        type: choice
         required: true
+        default: "SPY"
+        options:
+          - "SPY"
+          - "BTC-USD"
+          - "MC.PA"
+          - "NVDA"
+          - "AAPL"
+          - "MSFT"
+          - "AIR.PA"
+          - "TTE.PA"
+          - "GC=F"
+          - "ETH-USD"
+          - "AUTRE"
+      autre:
+        description: "Seulement si vous avez choisi AUTRE : symbole Yahoo (ex. SAN.PA)"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -42,7 +61,10 @@ jobs:
       contents: write  # enregistrer la base SQLite dans le dépôt
     # Réglages non secrets, visibles de toutes les étapes.
     env:
-      WATCHLIST: ${{ inputs.tickers || vars.WATCHLIST || 'SPY,BTC-USD' }}
+      # Lancement manuel : l'actif choisi (ou le symbole saisi avec AUTRE). Exécution planifiée : la liste de suivi.
+      WATCHLIST: ${{ inputs.autre || (inputs.actif != 'AUTRE' && inputs.actif) || vars.WATCHLIST || 'SPY,BTC-USD' }}
+      # AUTRE sans symbole : rien de payant ne doit partir.
+      SYMBOLE_MANQUANT: ${{ inputs.actif == 'AUTRE' && inputs.autre == '' }}
       MODEL_NEWS: ${{ vars.MODEL_NEWS }}
       MODEL_RISK: ${{ vars.MODEL_RISK }}
       MODEL_CIO: ${{ vars.MODEL_CIO }}
@@ -85,6 +107,11 @@ jobs:
         run: |
           echo "::notice::Aucune clé de modèle (OPENROUTER_API_KEY ou ANTHROPIC_API_KEY) : l'analyse rédigée est sautée. Le reste est à jour."
 
+      - name: Signaler un symbole manquant
+        if: env.SYMBOLE_MANQUANT == 'true'
+        run: |
+          echo "::warning::Vous avez choisi AUTRE sans saisir de symbole : aucune analyse avancée n'est lancée."
+
       # L'analyse à plusieurs modèles est la seule étape payante. Elle ne tourne que sur demande
       # (bouton « Run workflow », ou bouton « Lancer une analyse avancée » de la page), sauf si la
       # variable AUTO_ANALYSIS vaut 1 : elle est alors rédigée chaque soir pour la liste de suivi.
@@ -92,7 +119,7 @@ jobs:
       # Les secrets ne sont donnés qu'à l'étape qui en a besoin : l'installation des
       # dépendances (code tiers) ne les voit jamais.
       - name: Rédiger les analyses avancées
-        if: env.CLE_DISPONIBLE == 'true' && (github.event_name == 'workflow_dispatch' || vars.AUTO_ANALYSIS == '1')
+        if: env.CLE_DISPONIBLE == 'true' && env.SYMBOLE_MANQUANT != 'true' && (github.event_name == 'workflow_dispatch' || vars.AUTO_ANALYSIS == '1')
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
