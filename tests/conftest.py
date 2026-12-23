@@ -112,6 +112,9 @@ def _isolation(tmp_path, monkeypatch):
     """
     monkeypatch.setenv("DB_PATH", str(tmp_path / "predictions_test.db"))
     monkeypatch.setenv("PORTFOLIO_DB_PATH", str(tmp_path / "portfolio_test.db"))
+    # Variables que le code règle lui-même pendant une exécution : remises à zéro après chaque test.
+    for name in ("LLM_PROVIDER", "LLM_PROVIDER_AUTO", "MODEL_NEWS", "MODEL_RISK", "MODEL_CIO", "MODEL_ASSISTANT"):
+        monkeypatch.delenv(name, raising=False)
     import usage_log
 
     monkeypatch.setattr(usage_log, "eur_per_usd", lambda: None)

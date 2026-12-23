@@ -32,24 +32,45 @@ ROLE_COST_USD = {"news": 0.01, "risk": 0.25, "cio": 0.15}
 # coût maximal de la requête la plus chère, à son plafond de réponse le plus bas.
 BALANCE_MULTIPLE = 3.5
 RESERVE_USD = 0.50  # marge utilisée quand les tarifs du catalogue sont illisibles
+PROBE_MODEL = "claude-haiku-5-5"  # modèle le moins cher, pour la requête d'un jeton qui vérifie le crédit
 INPUT_TOKENS = {"news": 5000, "risk": 6000, "cio": 16000}  # taille prudente de la requête de chaque agent
 
 
+_anthropic_cache: dict[str, str | None] = {}  # résultat du contrôle Anthropic, par clé, pour l'exécution en cours
+NO_CREDIT = "compte Anthropic sans crédit"
+
+
 def anthropic_problem(settings: Settings) -> str | None:
-    """None si la clé Anthropic est acceptée, sinon la raison (appel gratuit à la liste des modèles)."""
+    """None si le compte Anthropic peut réellement servir une requête, sinon la raison.
+
+    Deux vérifications : la liste des modèles (gratuite, valide la clé), puis une requête
+    d'un seul jeton au modèle le moins cher (quelques millièmes de centime), seule façon de
+    savoir si le compte a du crédit. Le résultat est gardé pour l'exécution en cours.
+    """
     import anthropic
 
     from agents.llm_client import _client
 
+    key = settings.api_key_for("cio") or os.environ.get("ANTHROPIC_API_KEY", "")
+    if key in _anthropic_cache:
+        return _anthropic_cache[key]
     try:
-        _client(settings.api_key_for("cio")).models.list(limit=1)
-        return None
+        client = _client(settings.api_key_for("cio"))
+        client.models.list(limit=1)
+        probe = client.messages.create(model=PROBE_MODEL, max_tokens=1, messages=[{"role": "user", "content": "ok"}])
+        usage_log.record("anthropic", PROBE_MODEL, "contrôle", probe.usage.input_tokens, probe.usage.output_tokens,
+                         db_path=settings.db_path)
+        problem = None
     except anthropic.AuthenticationError:
-        return "clé refusée par Anthropic (invalide, révoquée ou d'un autre type qu'une clé d'API)"
+        problem = "clé refusée par Anthropic (invalide, révoquée ou d'un autre type qu'une clé d'API)"
+    except anthropic.BadRequestError as exc:
+        problem = NO_CREDIT if "credit balance" in str(exc).lower() else f"requête refusée par Anthropic ({str(exc)[:120]})"
     except anthropic.PermissionDeniedError as exc:
-        return f"accès refusé par Anthropic ({str(exc)[:120]})"
+        problem = f"accès refusé par Anthropic ({str(exc)[:120]})"
     except Exception as exc:  # réseau, clé absente, service indisponible…
-        return f"API Anthropic injoignable ({type(exc).__name__})"
+        problem = f"API Anthropic injoignable ({type(exc).__name__})"
+    _anthropic_cache[key] = problem
+    return problem
 
 
 def openrouter_catalogue(timeout: int = 20) -> dict[str, tuple[float, float]] | None:
@@ -89,54 +110,84 @@ def required_balance(served: dict[str, tuple[str, str]], catalogue: dict[str, tu
 
 
 def check(n_assets: int, settings: Settings | None = None) -> dict:
-    """Décide si l'analyse peut partir.
+    """Décide si l'analyse peut partir, et par quel service chaque modèle sera servi.
+
+    Sauf choix explicite de l'utilisateur (LLM_PROVIDER), le service des modèles Claude est
+    choisi d'après ce qui fonctionne réellement : l'API Anthropic si le compte répond et a du
+    crédit (crédits inclus dans un abonnement, par exemple), sinon OpenRouter. Si le solde
+    OpenRouter ne couvre pas les modèles d'autres éditeurs et que le compte Anthropic
+    fonctionne, ces rôles sont confiés à Claude pour cette exécution.
 
     Returns:
         {"ok": bool, "notes": [phrases à afficher], "blocking": [raisons d'arrêt],
-         "served_by": {rôle: (modèle, service)}}. Quand la clé Anthropic est inutilisable et
-        qu'une clé OpenRouter existe, LLM_PROVIDER est réglé sur "openrouter" pour cette exécution.
+         "served_by": {rôle: (modèle, service)}}. Les choix sont appliqués par des variables
+        d'environnement valables pour l'exécution en cours.
     """
     from agents.openrouter_client import model_id
+    from config import DEFAULT_MODELS
 
     settings = settings or get_settings()
     notes: list[str] = []
     blocking: list[str] = []
     openrouter_key = settings.openrouter_key_for("cio")
+    chosen_by_user = os.environ.get("LLM_PROVIDER", "").strip().lower() in ("anthropic", "openrouter") \
+        and os.environ.get("LLM_PROVIDER_AUTO") != "1"
+    user_wants_openrouter = chosen_by_user and os.environ["LLM_PROVIDER"].strip().lower() == "openrouter"
 
-    if any(settings.provider_for(role) == "anthropic" for role in ROLES):
+    anthropic_ready = False
+    if settings.anthropic_key_available("cio") and not user_wants_openrouter:
         problem = anthropic_problem(settings)
-        if problem and openrouter_key:
-            os.environ["LLM_PROVIDER"] = "openrouter"
-            notes.append(f"Clé Anthropic inutilisable ({problem}) : les modèles Claude passent par OpenRouter pour cette exécution.")
-        elif problem:
-            blocking.append(f"Clé Anthropic inutilisable ({problem}) et aucune clé OpenRouter pour prendre le relais.")
+        anthropic_ready = problem is None
+        if anthropic_ready:
+            os.environ["LLM_PROVIDER"], os.environ["LLM_PROVIDER_AUTO"] = "anthropic", "1"
+            notes.append("Compte Anthropic opérationnel : les modèles Claude utilisent vos crédits Anthropic.")
+        elif openrouter_key:
+            os.environ["LLM_PROVIDER"], os.environ["LLM_PROVIDER_AUTO"] = "openrouter", "1"
+            notes.append("Compte Anthropic sans crédit : les modèles Claude passent par OpenRouter pour cette exécution."
+                         if problem == NO_CREDIT else
+                         f"Clé Anthropic inutilisable ({problem}) : les modèles Claude passent par OpenRouter pour cette exécution.")
+        else:
+            blocking.append(f"Compte Anthropic inutilisable ({problem}) et aucune clé OpenRouter pour prendre le relais.")
 
-    served = {role: (settings.model_for(role), settings.provider_for(role)) for role in ROLES}
-    via_openrouter = [role for role in ROLES if served[role][1] == "openrouter"]
+    def lineup() -> tuple[dict, list[str]]:
+        served = {role: (settings.model_for(role), settings.provider_for(role)) for role in ROLES}
+        return served, [role for role in ROLES if served[role][1] == "openrouter"]
+
+    served, via_openrouter = lineup()
     if via_openrouter and not blocking:
         if not openrouter_key:
             blocking.append("Aucune clé OpenRouter, alors que des modèles sont servis par OpenRouter : "
                             + ", ".join(served[r][0] for r in via_openrouter) + ".")
         else:
             catalogue = openrouter_catalogue()
-            models = [served[r][0] for r in via_openrouter]
-            if catalogue is not None:
-                missing = [m for m in models if model_id(m) not in catalogue]
-                if missing:
-                    blocking.append("Modèle(s) absent(s) du catalogue OpenRouter : " + ", ".join(missing) + ".")
             account = usage_log.openrouter_account(openrouter_key)
+            balance = account.get("balance") if account and not account.get("error") else None
             if account and account.get("error"):
                 blocking.append("Clé OpenRouter refusée.")
-            elif account and isinstance(account.get("balance"), (int, float)) and not blocking:
-                needed = required_balance(served, catalogue, n_assets)
-                if account["balance"] < needed:
-                    blocking.append(
-                        f"Solde OpenRouter insuffisant : {account['balance']:.2f} $ pour environ {needed:.2f} $ nécessaires "
-                        f"({n_assets} actif(s) ; OpenRouter exige une marge de plusieurs fois le coût d'une requête). "
-                        "Rechargez le compte, ou choisissez un modèle moins cher pour l'avocat du diable (MODEL_RISK)."
-                    )
-                else:
-                    notes.append(f"Solde OpenRouter : {account['balance']:.2f} $ (besoin estimé : {needed:.2f} $).")
-            elif not blocking:
-                notes.append("Solde OpenRouter illisible : l'analyse part sans cette vérification.")
+            if isinstance(balance, (int, float)) and balance < required_balance(served, catalogue, n_assets) and anthropic_ready:
+                # Le compte Anthropic fonctionne : les rôles confiés à d'autres éditeurs reviennent à Claude.
+                moved = [role for role in via_openrouter if "/" in served[role][0]]
+                for role in moved:
+                    os.environ[f"MODEL_{role.upper()}"] = DEFAULT_MODELS[role]
+                if moved:
+                    notes.append(f"Solde OpenRouter insuffisant ({balance:.2f} $) pour " + ", ".join(served[r][0] for r in moved)
+                                 + " : ces rôles sont confiés à Claude, sur vos crédits Anthropic, pour cette exécution.")
+                    served, via_openrouter = lineup()
+            if via_openrouter and not blocking:
+                if catalogue is not None:
+                    missing = [served[r][0] for r in via_openrouter if model_id(served[r][0]) not in catalogue]
+                    if missing:
+                        blocking.append("Modèle(s) absent(s) du catalogue OpenRouter : " + ", ".join(missing) + ".")
+                if isinstance(balance, (int, float)) and not blocking:
+                    needed = required_balance(served, catalogue, n_assets)
+                    if balance < needed:
+                        blocking.append(
+                            f"Solde OpenRouter insuffisant : {balance:.2f} $ pour environ {needed:.2f} $ nécessaires "
+                            f"({n_assets} actif(s) ; OpenRouter exige une marge de plusieurs fois le coût d'une requête). "
+                            "Rechargez le compte, ou activez les crédits d'API de votre abonnement Claude."
+                        )
+                    else:
+                        notes.append(f"Solde OpenRouter : {balance:.2f} $ (besoin estimé : {needed:.2f} $).")
+                elif not blocking:
+                    notes.append("Solde OpenRouter illisible : l'analyse part sans cette vérification.")
     return {"ok": not blocking, "notes": notes, "blocking": blocking, "served_by": served}

@@ -246,10 +246,19 @@ Pourquoi trois éditeurs : la lecture de titres ne demande pas un modèle cher ;
 diable est plus utile s'il ne partage pas les angles morts du décideur ; la décision finale
 reste au modèle le plus rigoureux sur les consignes. Chaque rôle se règle avec `MODEL_NEWS`,
 `MODEL_RISK`, `MODEL_CIO`, `MODEL_ASSISTANT` ; un identifiant avec éditeur (`openai/…`) passe
-par OpenRouter. Dès qu'une clé OpenRouter existe, tout passe par elle : un seul solde à
-surveiller. Les deux clés peuvent être fournies dans un seul secret nommé `API`.
+par OpenRouter. Les deux clés peuvent être fournies dans un seul secret nommé `API`.
 
-Avant chaque analyse, un contrôle gratuit (`python main.py --check`) vérifie les clés, la
+**Crédits d'API inclus dans un abonnement Claude.** Les formules Max, Ultra et Team comprennent
+des crédits d'API mensuels (100 $ en Max), à réclamer une fois : sur claude.ai, *Settings →
+Billing → API credits*, choisir l'organisation Console qui doit les recevoir (celle de votre clé
+d'API). Ils ne se reportent pas d'un mois sur l'autre et, une fois épuisés, les requêtes sont
+refusées sans jamais être facturées à l'abonnement. L'outil s'en sert sans réglage : à chaque
+analyse, il vérifie que le compte Anthropic répond et a du crédit ; si oui, les modèles Claude
+passent par lui, sinon par OpenRouter. Si le solde OpenRouter ne suffit pas pour GPT ou Gemini
+et que le compte Anthropic fonctionne, ces rôles sont confiés à Claude pour l'exécution.
+`LLM_PROVIDER=openrouter` ou `anthropic` impose un service.
+
+Avant chaque analyse, un contrôle (`python main.py --check`) vérifie les clés, la
 présence des modèles au catalogue et le solde. OpenRouter refuse une requête dont le coût
 maximal dépasse une fraction du solde : il faut environ 1 $ de solde pour une analyse avec
 GPT-6.3 Astra. Si l'API Anthropic échoue, le même modèle Claude est servi par OpenRouter ; les

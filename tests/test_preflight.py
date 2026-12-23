@@ -31,6 +31,7 @@ def world(monkeypatch):
     """Clés fictives et réponses réglables des services interrogés par le contrôle."""
     clear_keys(monkeypatch)
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.setattr(preflight, "_anthropic_cache", {})
     state = {"anthropic": None, "account": {"balance": 5.0}, "catalogue": CATALOGUE}
     monkeypatch.setattr(preflight, "anthropic_problem", lambda settings: state["anthropic"])
     monkeypatch.setattr(usage_log, "openrouter_account", lambda key, timeout=20: state["account"])
@@ -38,33 +39,89 @@ def world(monkeypatch):
     return state
 
 
-def test_tout_va_bien_avec_les_deux_cles(world, monkeypatch):
+def test_les_deux_comptes_fonctionnent(world, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     report = real_check(1)
     assert report["ok"] and report["blocking"] == []
-    # Avec une clé OpenRouter, tout passe par elle, Claude compris.
+    # Claude sur les crédits Anthropic ; Gemini et GPT restent chez OpenRouter.
     assert report["served_by"] == {"news": ("google/gemini-3.8-flash", "openrouter"),
-                                   "risk": ("openai/gpt-6.3-astra", "openrouter"), "cio": ("claude-opus-5-6", "openrouter")}
-    # Moment le plus exigeant : l'avocat du diable. 0,01 $ déjà dépensé + 3,5 × 0,288 $ (coût maximal au plafond bas).
-    assert "besoin estimé : 1,02 $" in report["notes"][0].replace(".", ",")
+                                   "risk": ("openai/gpt-6.3-astra", "openrouter"), "cio": ("claude-opus-5-6", "anthropic")}
+    assert "Compte Anthropic opérationnel" in report["notes"][0]
+    # Moment le plus exigeant chez OpenRouter : l'avocat du diable. 0,01 $ déjà dépensé + 3,5 × 0,288 $.
+    assert "besoin estimé : 1,02 $" in report["notes"][1].replace(".", ",")
     assert preflight.required_balance(report["served_by"], CATALOGUE, 1) == pytest.approx(0.01 + 3.5 * (6000 * 8e-6 + 6000 * 40e-6))
+    assert real_check(1)["served_by"] == report["served_by"]  # le choix tient pour l'actif suivant
 
 
-def test_cle_anthropic_inutilisable_bascule_sur_openrouter(world, monkeypatch):
+def test_openrouter_vide_tout_revient_a_claude_sur_les_credits_anthropic(world, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-refusee")
-    monkeypatch.setenv("LLM_PROVIDER", "anthropic")  # l'utilisateur a demandé l'API Anthropic directe
-    world["anthropic"] = "clé refusée par Anthropic"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    world["account"] = {"balance": 0.20}
+    report = real_check(1)
+    assert report["ok"] and report["served_by"] == {"news": ("claude-sonnet-5-6", "anthropic"),
+                                                    "risk": ("claude-opus-5-6", "anthropic"), "cio": ("claude-opus-5-6", "anthropic")}
+    assert "Solde OpenRouter insuffisant (0.20 $) pour google/gemini-3.8-flash, openai/gpt-6.3-astra" in report["notes"][1]
+
+
+def test_compte_anthropic_sans_credit_ou_cle_refusee(world, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    world["anthropic"] = preflight.NO_CREDIT
     report = real_check(1)
     assert report["ok"] and report["served_by"]["cio"] == ("claude-opus-5-6", "openrouter")
-    assert "passent par OpenRouter" in report["notes"][0] and get_settings().provider_for("cio") == "openrouter"
-    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    assert report["notes"][0].startswith("Compte Anthropic sans crédit") and "inutilisable" not in report["notes"][0]
+    assert get_settings().provider_for("cio") == "openrouter"
+    world["anthropic"] = "clé refusée par Anthropic"
+    assert "Clé Anthropic inutilisable (clé refusée par Anthropic)" in real_check(1)["notes"][0]
     # Sans clé OpenRouter pour prendre le relais : arrêt avant toute dépense.
     monkeypatch.delenv("OPENROUTER_API_KEY")
-    monkeypatch.setenv("MODEL_NEWS", "claude-sonnet-5-6"); monkeypatch.setenv("MODEL_RISK", "claude-opus-5-6")
     report = real_check(1)
     assert not report["ok"] and "aucune clé OpenRouter pour prendre le relais" in report["blocking"][0]
+
+
+def test_choix_explicite_de_l_utilisateur_respecte(world, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setenv("LLM_PROVIDER", "openrouter")  # demandé par l'utilisateur : l'API Anthropic n'est pas interrogée
+    monkeypatch.setattr(preflight, "anthropic_problem", lambda settings: pytest.fail("ne doit pas être appelé"))
+    assert real_check(1)["served_by"]["cio"] == ("claude-opus-5-6", "openrouter")
+
+
+def test_controle_reel_du_compte_anthropic(monkeypatch):
+    """Clé valide mais compte sans crédit : c'est la requête d'un jeton qui le révèle."""
+    import anthropic
+
+    clear_keys(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(preflight, "_anthropic_cache", {})
+    httpx = anthropic._exceptions.httpx2
+    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    state = {"credit": False, "calls": 0}
+
+    class Client:
+        class models:
+            @staticmethod
+            def list(limit):
+                return []
+
+        class messages:
+            @staticmethod
+            def create(**kwargs):
+                state["calls"] += 1
+                assert kwargs["model"] == "claude-haiku-5-5" and kwargs["max_tokens"] == 1
+                if not state["credit"]:
+                    raise anthropic.BadRequestError("Your credit balance is too low to access the Anthropic API.",
+                                                    response=httpx.Response(400, request=request), body=None)
+                return type("Reply", (), {"usage": type("Usage", (), {"input_tokens": 8, "output_tokens": 1})})
+
+    monkeypatch.setattr(llm_client, "_client", lambda key: Client)
+    assert preflight.anthropic_problem(get_settings()) == preflight.NO_CREDIT
+    assert preflight.anthropic_problem(get_settings()) == preflight.NO_CREDIT and state["calls"] == 1  # résultat gardé
+    monkeypatch.setattr(preflight, "_anthropic_cache", {})
+    state["credit"] = True
+    assert preflight.anthropic_problem(get_settings()) is None
+    assert usage_log.summary()["recent"][0]["role"] == "contrôle"
 
 
 def test_solde_insuffisant_modele_absent_cle_refusee(world, monkeypatch):
