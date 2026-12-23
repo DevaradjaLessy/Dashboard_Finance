@@ -1119,7 +1119,8 @@ function analysisCard(a) {
   const row = el("div", "verdict-row"); row.append(badge(vt[0], vt[1], a.label || a.verdict));
   if (typeof a.confidence === "number") {
     const conf = el("div", "confidence"), label = el("div", "label");
-    label.append(el("span", "", "Confiance " + a.confidence + "/100"), el("span", "", b.confidence_cap ? "plafonnée à " + num(b.confidence_cap, 0) : ""));
+    label.append(el("span", "", "Confiance " + a.confidence + "/100"), el("span", "", b.confidence_cap ? "plafonnée à " + num(b.confidence_cap, 0) + " par le calcul" : ""));
+    label.title = "Appréciation du modèle, que le calcul plafonne quand aucun avantage statistique n'est mesuré. Ce n'est pas une probabilité de gain.";
     conf.append(label, meter(a.confidence, "", b.confidence_cap || undefined)); row.append(conf);
   }
   card.append(row);

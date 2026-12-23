@@ -65,13 +65,21 @@ d'une position à effet de levier ;
 - les biais du lecteur : biais de confirmation, ancrage sur un prix, extrapolation de la tendance \
 récente, excès de confiance devant un pourcentage précis.
 
-Règles : appuie chaque critique sur un chiffre ou un élément fourni, en le citant tel quel. \
+Sois sélectif : au plus 3 failles, 3 fragilités statistiques, 3 scénarios de baisse, 2 risques de queue et \
+2 biais, en une ou deux phrases chacun. Ne garde que les objections les plus fortes : une longue liste noie \
+celles qui comptent, et le lecteur ne la lira pas.
+
+Règles : appuie chaque critique sur un chiffre ou un élément fourni, cité fidèlement ; arrondis les montants et \
+les cours à deux décimales au plus. Pour `couts_et_execution`, appuie-toi sur le bloc `<couts>`. \
 Décris chaque donnée en français courant, jamais par son nom technique : écris « le test glissant ne montre \
 aucun avantage à 30 jours », pas « skill_pct de -5,5 ». \
 N'invente aucun chiffre, aucun événement, aucune date. Si une information manque pour juger un risque, \
 dis qu'elle manque. Sois concret et direct ; des objections vagues ne servent à rien.
 
 Réponds en français."""
+
+
+UNTRUSTED_NEWS = "(Résumé produit par un modèle à partir de simples titres de presse, non vérifiés : il peut se tromper ou relayer un titre trompeur. Il peut inciter à la prudence ; il ne suffit jamais, seul, à justifier un achat.)\n"
 
 
 def fundamentals_block(fundamentals) -> str:
@@ -102,9 +110,20 @@ def run(
         f"Actif : {quant.ticker} ({news.asset_name}, {news.asset_class}).\n\n"
         "<rapport_quantitatif>\n"
         + json.dumps(quant.llm_view(), ensure_ascii=False, indent=1)
-        + "\n</rapport_quantitatif>\n\n<analyse_actualites>\n"
+        + "\n</rapport_quantitatif>\n\n<analyse_actualites>\n" + UNTRUSTED_NEWS
         + json.dumps(news_payload, ensure_ascii=False, indent=1)
         + "\n</analyse_actualites>"
         + fundamentals_block(fundamentals)
+        + f"\n\n<couts>\nAller-retour (frais et écart achat/vente) : {settings.round_trip_cost_pct:g} % du montant. "
+          f"Financement d'une position à effet de levier : {settings.financing_rate_pct:g} % par an.\n</couts>"
     )
-    return call_structured("risk", SYSTEM_PROMPT, user, RiskAnalysis, settings)
+    return trim(call_structured("risk", SYSTEM_PROMPT, user, RiskAnalysis, settings))
+
+
+# Longueurs retenues, quoi que le modèle ait écrit : le réquisitoire est relu en entier par le modèle qui
+# tranche, puis par l'utilisateur. Au-delà, il coûte sans rien apporter.
+LIMITS = {"failles_these_haussiere": 3, "fragilite_statistiques": 3, "scenarios_baisse": 3, "risques_de_queue": 2, "biais_cognitifs": 2}
+
+
+def trim(analysis: RiskAnalysis) -> RiskAnalysis:
+    return analysis.model_copy(update={name: list(getattr(analysis, name))[:limit] for name, limit in LIMITS.items()})

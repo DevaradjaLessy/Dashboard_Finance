@@ -120,6 +120,14 @@ def run_analysis(
     """
     settings = settings or get_settings()
     step = on_step or (lambda _name: None)
+    # Même règle partout (automatisation, pages locales) : l'API Anthropic quand le compte répond et a
+    # du crédit, sinon OpenRouter. Sans ce contrôle, les pages locales envoyaient tout sur OpenRouter.
+    try:
+        import preflight
+
+        preflight.prefer_anthropic(settings)
+    except Exception as exc:  # le contrôle ne doit jamais empêcher une analyse
+        log.info("choix du service non vérifié (%s)", type(exc).__name__)
     # Majuscules : « spy » et « SPY » désignent le même actif et ne doivent pas
     # créer deux recommandations distinctes.
     ticker = ticker.strip().upper()
@@ -161,7 +169,7 @@ def run_analysis(
 
     step("Arbitrage du CIO")
     result.decision = cio_agent.decide(quant, result.news, result.risk, settings, result.fundamentals, position)
-    result.reco = cio_agent.finalize(result.decision, quant)
+    result.reco = cio_agent.finalize(result.decision, quant, position)
     result.models = {role: settings.model_for(role) for role in ROLES}
 
     result.report_md = render_markdown(

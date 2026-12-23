@@ -52,7 +52,11 @@ def test_analyse_complete_et_garde_fous(pipeline):
     # Le prix d'invalidation vient du calcul, pas du LLM.
     level = quant.level("achat_atr_2x")
     assert reco.invalidation_price == level.price < quant.last_close
-    assert reco.position_size_pct == pytest.approx(level.base_size_pct * 0.5, abs=0.06)
+    # Le modèle proposait une demi-position ; aucun avantage statistique n'étant mesuré en faveur de la
+    # hausse, le code la ramène à un quart et le dit.
+    expected = 0.5 if quant.edge == "hausse" else 0.25
+    assert reco.position_size_pct == pytest.approx(level.base_size_pct * expected, abs=0.06)
+    assert quant.edge == "hausse" or any("Taille ramenée" in note for note in reco.notes)
 
     for section in ("Statistiques et probabilités", "Thèse haussière", "Avocat du diable", "Limites"):
         assert section in result.report_md

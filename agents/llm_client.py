@@ -115,8 +115,9 @@ def call_structured(
         detail = re.sub(r"sk-[A-Za-z0-9_-]+", "[clé]", f"{type(exc).__name__} : {exc}")[:300]
         log.warning("agent %s : API Anthropic en échec (%s), repli sur OpenRouter", role, detail)
         database.record_incident(role, f"API Anthropic en échec, modèle servi par OpenRouter à la place — {detail}", settings.db_path)
-        # Inutile de réessayer l'API Anthropic à chaque agent de cette exécution.
-        os.environ["LLM_PROVIDER"] = "openrouter"
+        # Inutile de réessayer l'API Anthropic à chaque agent de cette exécution. Le repli est marqué comme
+        # automatique : il ne passe pas pour un choix de l'utilisateur, et le prochain contrôle retestera.
+        os.environ["LLM_PROVIDER"], os.environ["LLM_PROVIDER_AUTO"] = "openrouter", "1"
         try:
             return openrouter_client.structured(
                 model, settings.effort_for(role), settings.openrouter_key_for(role), system, user, schema,
@@ -148,9 +149,15 @@ def call_structured(
                     request.pop("output_config", None)
                     response = client.messages.parse(**request)
         except (pydantic.ValidationError, ValueError) as exc:
-            # JSON tronqué ou invalide : le SDK le signale à la lecture de la réponse.
+            # JSON tronqué ou invalide : le SDK le signale à la lecture de la réponse, sans rendre le
+            # décompte des jetons. L'appel a pourtant été facturé : il est inscrit au journal avec une
+            # estimation prudente (entrée d'après la longueur du texte, sortie au plafond), pour que la
+            # dépense ne passe jamais inaperçue.
             last_problem = f"sortie non conforme au schéma ({type(exc).__name__})"
             log.warning("agent %s, tentative %d : %s", role, attempt, last_problem)
+            import usage_log
+
+            usage_log.record("anthropic", model, role, (len(system) + len(user)) // 3, MAX_TOKENS)
             continue
         except anthropic.AuthenticationError as exc:
             return served_by_openrouter(

@@ -244,3 +244,42 @@ def test_actualites_dates_futures_et_liens_douteux(monkeypatch):
     items = news_agent._read_feed("https://example.com/rss", "macro", timedelta(days=10))
     assert [i.title for i in items] == ["Normal", "Lien piège"]
     assert [i.link for i in items] == ["https://example.com/a", ""]
+
+
+def test_verdict_et_taille_bornes_par_le_code(quant):
+    """Le modèle propose ; le code borne : taille réduite sans avantage mesuré, pas de vente sans position."""
+    quant = quant.model_copy(update={"edge": "aucun"})
+    full = cio_agent.finalize(fake_decision(verdict="INVESTIR", facteur_taille="pleine"), quant)
+    level = quant.level(full.invalidation_key)
+    # Rien ne démontre un avantage à la hausse : la position entière proposée par le modèle est réduite.
+    assert full.size_factor == "quart" and full.position_size_pct == pytest.approx(level.base_size_pct * 0.25, abs=0.06)
+    assert any("Taille ramenée de « pleine » à « quart »" in note for note in full.notes)
+    proven = cio_agent.finalize(fake_decision(verdict="INVESTIR", facteur_taille="pleine"), quant.model_copy(update={"edge": "hausse"}))
+    assert proven.size_factor == "pleine"  # avantage mesuré dans le sens du verdict : la taille proposée est gardée
+    assert cio_agent.finalize(fake_decision(verdict="INVESTIR", facteur_taille="quart"), quant).size_factor == "quart"
+
+    sell = fake_decision(verdict="VENDRE", niveau_invalidation="vente_atr_2x", facteur_taille="demi")
+    # Situation inconnue (automatisation) : la vente reste indiquée, sous condition de détenir l'actif.
+    unknown = cio_agent.finalize(sell, quant)
+    assert unknown.verdict == "VENDRE" and "si vous détenez" in unknown.size_meaning
+    # L'utilisateur ne détient pas l'actif : rien à vendre, la position retenue est l'attente.
+    absent = cio_agent.finalize(sell, quant, {"detenu": False, "valeur_du_portefeuille": 10_000.0, "devise": "EUR"})
+    assert absent.verdict == "ATTENDRE" and absent.position_size_pct == 0.0 and "ne détenez pas" in absent.notes[0]
+    held = cio_agent.finalize(sell, quant, {"detenu": True, "quantite": 10})
+    assert held.verdict == "VENDRE" and held.size_meaning == "part de la position existante à alléger" and held.position_size_pct == 50.0
+
+
+def test_requisitoire_borne_et_actualites_presentees_comme_non_verifiees(monkeypatch, quant):
+    from agents import risk_agent
+
+    long = fake_risk_analysis().model_copy(update={
+        "failles_these_haussiere": [f"faille {i}" for i in range(9)], "fragilite_statistiques": [f"fragilité {i}" for i in range(9)],
+        "risques_de_queue": [f"queue {i}" for i in range(7)], "biais_cognitifs": [f"biais {i}" for i in range(8)]})
+    trimmed = risk_agent.trim(long)
+    assert (len(trimmed.failles_these_haussiere), len(trimmed.fragilite_statistiques), len(trimmed.risques_de_queue), len(trimmed.biais_cognitifs)) == (3, 3, 2, 2)
+    assert trimmed.failles_these_haussiere == ["faille 0", "faille 1", "faille 2"]  # les premières : le modèle met le plus fort en tête
+    sent = {}
+    monkeypatch.setattr(risk_agent, "call_structured", lambda role, system, user, schema, settings: sent.update(system=system, user=user) or long)
+    result = risk_agent.run(quant, news_report())
+    assert len(result.failles_these_haussiere) == 3
+    assert "non vérifiés" in sent["user"] and "<couts>" in sent["user"] and "au plus 3 failles" in sent["system"]

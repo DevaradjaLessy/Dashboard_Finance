@@ -307,6 +307,14 @@ def ask(question: str, history: list[tuple[str, str]] | None = None, settings: S
         LLMError: identifiants absents, quota, refus du modèle.
     """
     settings = settings or get_settings()
+    # Même règle partout (automatisation, pages locales) : l'API Anthropic quand le compte répond et a
+    # du crédit, sinon OpenRouter. Sans ce contrôle, les pages locales envoyaient tout sur OpenRouter.
+    try:
+        import preflight
+
+        preflight.prefer_anthropic(settings)
+    except Exception as exc:  # le contrôle ne doit jamais empêcher une analyse
+        log.info("choix du service non vérifié (%s)", type(exc).__name__)
     model = settings.model_for("assistant")
     content = question.strip()
     if history:

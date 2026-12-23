@@ -19,13 +19,14 @@ from pydantic import BaseModel
 from agents.llm_client import call_structured
 from agents.news_agent import NewsReport
 from agents.quant_agent import QuantReport
-from agents.risk_agent import RiskAnalysis, fundamentals_block
+from agents.risk_agent import UNTRUSTED_NEWS, RiskAnalysis, fundamentals_block
 from config import Settings, get_settings
 
 Verdict = Literal["INVESTIR", "VENDRE", "ATTENDRE"]
 SIZE_FACTORS = {"nulle": 0.0, "quart": 0.25, "demi": 0.5, "pleine": 1.0}
 DEFAULT_LEVEL = {"INVESTIR": "achat_atr_2x", "VENDRE": "vente_atr_2x"}
 NEUTRAL_CAP = 60  # plafond de confiance quand aucun avantage ne soutient le verdict
+MAX_FACTOR_WITHOUT_EDGE = "quart"  # taille maximale d'un achat qu'aucun avantage mesuré ne soutient
 
 
 class CIODecision(BaseModel):
@@ -157,7 +158,7 @@ def decide(
         f"Actif : {quant.ticker} ({news.asset_name}, {news.asset_class}).\n\n"
         "<rapport_quantitatif>\n"
         + json.dumps(quant.llm_view(), ensure_ascii=False, indent=1)
-        + "\n</rapport_quantitatif>\n\n<analyse_actualites>\n"
+        + "\n</rapport_quantitatif>\n\n<analyse_actualites>\n" + UNTRUSTED_NEWS
         + json.dumps(news_payload, ensure_ascii=False, indent=1)
         + "\n</analyse_actualites>\n\n<avocat_du_diable>\n"
         + json.dumps(risk.model_dump(), ensure_ascii=False, indent=1)
@@ -170,8 +171,16 @@ def decide(
     return call_structured("cio", SYSTEM_PROMPT, user, CIODecision, settings)
 
 
-def finalize(decision: CIODecision, quant: QuantReport) -> Recommendation:
-    """Applique les garde-fous et calcule les chiffres de la décision finale."""
+def finalize(decision: CIODecision, quant: QuantReport, position: dict | None = None) -> Recommendation:
+    """Applique les garde-fous et calcule les chiffres de la décision finale.
+
+    Le modèle propose ; ce sont ces règles, écrites en code, qui bornent ce qui est affiché : niveau
+    d'invalidation calculé, confiance plafonnée par les statistiques, taille plafonnée quand rien n'est
+    mesuré en faveur de l'achat, et pas de vente proposée à qui ne détient pas l'actif.
+
+    Args:
+        position: situation de l'utilisateur sur cet actif (`portfolio.situation`), si elle est connue.
+    """
     notes: list[str] = []
     verdict = decision.verdict
     price = quant.last_close
@@ -206,6 +215,13 @@ def finalize(decision: CIODecision, quant: QuantReport) -> Recommendation:
             "Son argumentaire ci-dessous a été écrit pour le verdict initial."
         ]
         verdict, level, downgraded = "ATTENDRE", None, True
+    if verdict == "VENDRE" and position is not None and not position.get("detenu"):
+        # On ne vend pas ce qu'on ne détient pas : pour cet utilisateur, le message utile est « ne pas acheter ».
+        notes = [
+            "L'analyse concluait à vendre, mais vous ne détenez pas cet actif : il n'y a rien à vendre. "
+            "La position retenue est l'attente, c'est-à-dire ne pas acheter pour l'instant."
+        ]
+        verdict, level, downgraded = "ATTENDRE", None, True
 
     # 3. Confiance : jamais au-dessus du plafond statistique, et le plafond haut
     #    n'est accordé que si l'avantage mesuré va dans le sens du verdict.
@@ -228,11 +244,20 @@ def finalize(decision: CIODecision, quant: QuantReport) -> Recommendation:
     if verdict == "ATTENDRE" or level is None:
         factor, size, meaning = "nulle", 0.0, "aucune position nouvelle"
     elif verdict == "INVESTIR":
+        if quant.edge != "hausse" and SIZE_FACTORS[factor] > SIZE_FACTORS[MAX_FACTOR_WITHOUT_EDGE]:
+            # Aucun avantage statistique mesuré en faveur de la hausse : l'achat reste possible (les comptes,
+            # la valorisation ou le contexte peuvent le justifier), mais pas avec une position entière.
+            notes.append(
+                f"Taille ramenée de « {factor} » à « {MAX_FACTOR_WITHOUT_EDGE} » : aucun avantage statistique "
+                "n'est mesuré en faveur de la hausse, la position reste donc réduite."
+            )
+            factor = MAX_FACTOR_WITHOUT_EDGE
         size = round(level.base_size_pct * SIZE_FACTORS[factor], 1)
         meaning = "part du capital à engager"
     else:
         size = round(100 * SIZE_FACTORS[factor], 1)
-        meaning = "part de la position existante à alléger"
+        meaning = ("part de la position existante à alléger" if position is not None
+                   else "part de la position à alléger, si vous détenez cet actif")
 
     return Recommendation(
         verdict=verdict,
