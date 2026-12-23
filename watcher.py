@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal
 from urllib.parse import quote_plus
@@ -100,16 +101,44 @@ def asset_titles(ticker: str, settings: Settings, now: datetime | None = None) -
     return name, list(unique.values())
 
 
+def load_previous(url: str | None, timeout: int = 20, attempts: int = 3) -> tuple[dict | None, str]:
+    """État du veilleur publié avec la page, et ce qui s'est passé en le relisant.
+
+    Sans cet état, le veilleur ne sait pas quels titres il a déjà vus : il mémorise sans rien lire.
+    La relecture est donc tentée plusieurs fois, sans passer par le cache du serveur, et son issue
+    est publiée pour qu'une mémoire perdue se voie sur la page au lieu de passer inaperçue.
+    """
+    if not url:
+        return None, "adresse de la page inconnue"
+    reason = "aucune tentative"
+    for attempt in range(attempts):
+        try:
+            response = requests.get(url, params={"ts": int(time.time() * 1000)}, timeout=timeout,
+                                    headers={"Cache-Control": "no-cache", "User-Agent": "copilote-veille"})
+        except requests.RequestException as exc:
+            reason = f"page injoignable ({type(exc).__name__})"
+        else:
+            if response.status_code == 404:
+                return None, "aucun état publié pour l'instant (première passe)"
+            if response.status_code != 200:
+                reason = f"réponse HTTP {response.status_code}"
+            else:
+                try:
+                    data = response.json()
+                except ValueError:
+                    reason = "état publié illisible"
+                else:
+                    if isinstance(data, dict) and isinstance(data.get("seen"), dict):
+                        return data, "relue"
+                    reason = "état publié sans mémoire des titres"
+        if attempt + 1 < attempts:
+            time.sleep(2 * (attempt + 1))
+    return None, reason
+
+
 def published(url: str | None, timeout: int = 20) -> dict | None:
     """État du veilleur publié avec la page, ou None (première exécution, page injoignable)."""
-    if not url:
-        return None
-    try:
-        response = requests.get(url, timeout=timeout)
-        data = response.json() if response.status_code == 200 else None
-        return data if isinstance(data, dict) and "seen" in data else None
-    except (requests.RequestException, ValueError):
-        return None
+    return load_previous(url, timeout, attempts=1)[0]
 
 
 def run(settings: Settings | None = None, previous: dict | None = None, now: datetime | None = None,
@@ -131,6 +160,7 @@ def run(settings: Settings | None = None, previous: dict | None = None, now: dat
         "usage": dict((previous or {}).get("usage", {})) if (previous or {}).get("usage", {}).get("month") == month
         else {"month": month, "calls": 0, "cost_usd": 0.0},
         "model": settings.model_for("veille"), "notes": [],
+        "titles": {},  # titres reçus par actif à cette passe : un flux qui se vide se voit ici
     }
     if not settings.has_llm_key("veille"):
         state["notes"].append("Aucune clé de modèle : la veille des actualités est en sommeil.")
@@ -149,6 +179,7 @@ def run(settings: Settings | None = None, previous: dict | None = None, now: dat
         except Exception as exc:
             state["notes"].append(f"{ticker} : titres indisponibles ({type(exc).__name__}).")
             continue
+        state["titles"][ticker] = len(items)
         known = state["seen"].get(ticker)
         # Nouveau = jamais vu ET publié depuis la lecture précédente (un vieil article qui remonte ne compte pas).
         fresh = [item for item in items if title_key(item.title) not in set(known or []) and item.published >= recent_from]

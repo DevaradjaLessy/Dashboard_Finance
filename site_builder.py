@@ -265,7 +265,11 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
 
             preflight.prefer_anthropic(settings)
             base = _catalogue_url()
-            watch = watcher.run(settings, previous=watcher.published(base.replace("catalogue.json", "watch.json") if base else None))
+            previous, memory = watcher.load_previous(base.replace("catalogue.json", "watch.json") if base else None)
+            watch = watcher.run(settings, previous=previous)
+            watch["memory"] = {"loaded": previous is not None, "detail": memory, "from": (previous or {}).get("generated_at")}
+            if previous is None and "première passe" not in memory:
+                watch["notes"].append(f"Mémoire du veilleur non retrouvée ({memory}) : titres mémorisés sans être lus à cette passe.")
             (out / "watch.json").write_text(json.dumps(_clean(watch), ensure_ascii=False, allow_nan=False, separators=(",", ":")),
                                             encoding="utf-8")
         except Exception as exc:

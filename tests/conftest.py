@@ -145,5 +145,6 @@ def _no_watcher_network(monkeypatch):
     import watcher
 
     monkeypatch.setattr(watcher, "published", lambda url, timeout=20: None)
+    monkeypatch.setattr(watcher, "load_previous", lambda url, timeout=20, attempts=3: (None, "aucun état publié pour l'instant (première passe)"))
     monkeypatch.setattr(watcher, "asset_titles", lambda ticker, settings, now=None: (ticker, []))
     monkeypatch.setattr(preflight, "prefer_anthropic", lambda settings=None: False)

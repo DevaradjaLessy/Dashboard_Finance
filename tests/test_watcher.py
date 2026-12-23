@@ -153,3 +153,38 @@ def test_vieil_article_qui_remonte_et_evenement_deja_signale(world, monkeypatch)
     world["answers"] = [{"niveau": "à surveiller", "resume": "Acquisition annoncée.", "titres": [1]}]
     fifth = world["run"](fourth)
     assert fifth["signals"][0]["notified"] is True and len(world["sent"]) == 1
+
+
+def test_relecture_de_la_memoire_publiee(monkeypatch):
+    import importlib
+
+    import requests
+
+    real = importlib.reload(watcher)  # la fixture générale neutralise la relecture : on teste ici la vraie
+    monkeypatch.setattr(real.time, "sleep", lambda seconds: None)
+    answers, calls = [], []
+
+    class Reply:
+        def __init__(self, status, body): self.status_code, self._body = status, body
+        def json(self):
+            if isinstance(self._body, Exception): raise self._body
+            return self._body
+
+    def fake_get(url, params=None, timeout=None, headers=None):
+        calls.append((url, params))
+        answer = answers.pop(0)
+        if isinstance(answer, Exception): raise answer
+        return answer
+
+    monkeypatch.setattr(real.requests, "get", fake_get)
+    assert real.load_previous(None) == (None, "adresse de la page inconnue") and calls == []
+    answers[:] = [Reply(404, None)]
+    assert real.load_previous("https://x/watch.json")[1].endswith("(première passe)") and len(calls) == 1  # un 404 n'est pas retenté
+    # Une panne passagère est retentée, sans passer par le cache : l'état finit par être relu.
+    answers[:] = [requests.ConnectionError("coupure"), Reply(503, None), Reply(200, {"seen": {"AAA": ["k"]}, "generated_at": "2026-12-23T10:00:00Z"})]
+    state, detail = real.load_previous("https://x/watch.json")
+    assert state["seen"] == {"AAA": ["k"]} and detail == "relue" and all("ts" in params for _, params in calls)
+    answers[:] = [Reply(200, ValueError("pas du json")), Reply(200, {"autre": 1}), Reply(500, None)]
+    assert real.load_previous("https://x/watch.json") == (None, "réponse HTTP 500")
+    answers[:] = [Reply(200, {"seen": {}})]
+    assert real.published("https://x/watch.json") == {"seen": {}}
