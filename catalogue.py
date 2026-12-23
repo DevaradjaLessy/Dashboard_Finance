@@ -60,6 +60,9 @@ CATEGORIES: dict[str, list[str]] = {
 }
 
 
+SPARK_SESSIONS = 22
+
+
 def _pct(now: float, then: float | None) -> float | None:
     return round((now / then - 1) * 100, 2) if then and then > 0 else None
 
@@ -83,6 +86,8 @@ def describe(ticker: str, category: str, frame: pd.DataFrame, meta: dict, now: p
         "year_pct": _pct(float(closed.iloc[-1]), back(round(per_year))),
         "sessions": int(len(closed)), "analysable": bool(len(closed) >= MIN_SESSIONS_ANALYSIS),
         "volatility_pct": None, "regime": None, "range_low_pct": None, "range_high_pct": None,
+        # Mini-courbe du dernier mois (une vingtaine de séances), arrondie : elle ne sert qu'à l'œil.
+        "spark": [float(f"{v:.5g}") for v in closed.iloc[-SPARK_SESSIONS:] if math.isfinite(v)],
     }
     if len(closed) >= 60:
         row["volatility_pct"] = round(math.sqrt(float(forecasting.ewma_variance(closed).iloc[-1]) * per_year) * 100, 1)
@@ -155,7 +160,9 @@ def load_or_build(url: str | None = None, max_age_hours: float = MAX_AGE_HOURS, 
     if previous:
         try:
             age = now - datetime.strptime(previous["generated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-            if age < timedelta(hours=max_age_hours) and set(previous.get("categories", [])) == set(kwargs.get("categories") or CATEGORIES):
+            same_shape = all("spark" in asset for asset in previous.get("assets", []))  # publié avant l'ajout des mini-courbes : à refaire
+            if (age < timedelta(hours=max_age_hours) and same_shape
+                    and set(previous.get("categories", [])) == set(kwargs.get("categories") or CATEGORIES)):
                 return previous
         except (KeyError, ValueError):
             pass

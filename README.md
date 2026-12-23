@@ -227,6 +227,13 @@ fourchette à un mois. Il se trie, se filtre par catégorie et se recherche. Il 
 toutes les trois heures environ (une requête par actif) et réutilisé entre-temps. Pour ajouter
 un actif, complétez `CATEGORIES` dans `catalogue.py`.
 
+**Page web** (`site/index.html`, police Inter embarquée dans `site/fonts/`). Graphiques dessinés à la
+largeur réelle de l'écran, avec sélecteur de période (1 mois à 2 ans), courbe verte ou rouge selon
+la tendance de la période, mini-courbes dans les repères de marché et le catalogue. Chaque analyse
+avancée s'affiche en fiche à onglets (l'essentiel, pour et contre, scénarios, risques, actualités,
+comptes, rapport complet) : `brief.py` range les éléments déjà enregistrés par l'analyse, sans
+rappeler aucun modèle.
+
 **Veille des actualités** (`watcher.py`). À chaque régénération de la page, les titres de presse
 des actifs suivis sont relus ; un modèle peu cher (`claude-haiku-5-5`, environ 0,0003 $ par
 lecture) n'est appelé que si des titres ont réellement été publiés depuis la lecture précédente.

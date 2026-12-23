@@ -8,18 +8,21 @@
 <meta name="theme-color" content="#0f1420" media="(prefers-color-scheme: dark)">
 <title>Copilote — tableau de marché</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23257de0'/%3E%3Cpath d='M7 21l6-7 4 4 8-9' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+/* Police Inter (licence libre SIL OFL), servie avec la page : le rendu ne dépend plus de l'appareil. */
+@font-face { font-family:"Inter"; font-style:normal; font-weight:100 900; font-display:swap; src:url("fonts/inter-latin.woff2") format("woff2"); }
 /* ------------------------------------------------------------------ Couleurs et mesures */
 :root {
   color-scheme: light;
-  --page:#f6f7f9; --card:#ffffff; --text:#14171f; --muted:#5b6472; --line:#dfe3e9; --soft:#eef1f5;
+  --page:#f5f6f8; --card:#ffffff; --text:#10141c; --muted:#5a6372; --line:#e3e6ec; --soft:#eef0f4;
   --accent:#257de0; --accent-soft:#e9f2fd; --accent-text:#1757a6;
   --good:#0aac23; --good-soft:#e6f6e9; --good-text:#006c10;
   --warning:#fbb315; --warning-soft:#fff4d6; --warning-text:#7a5200;
   --serious:#f18a59; --serious-soft:#fdeee6; --serious-text:#99421a;
   --critical:#dc3c3d; --critical-soft:#fdeaea; --critical-text:#a32424;
-  --shadow:0 1px 2px rgba(20,23,31,.05), 0 4px 14px rgba(20,23,31,.04);
-  --shadow-lift:0 2px 4px rgba(20,23,31,.06), 0 12px 28px rgba(20,23,31,.10);
+  --shadow:0 0 0 .5px rgba(16,20,28,.04), 0 1px 1px rgba(16,20,28,.03), 0 2px 4px -1px rgba(16,20,28,.04), 0 8px 20px -8px rgba(16,20,28,.08);
+  --shadow-lift:0 0 0 .5px rgba(16,20,28,.05), 0 2px 4px rgba(16,20,28,.04), 0 18px 36px -12px rgba(16,20,28,.16);
   --glass:rgba(246,247,249,.82);
   --ease:cubic-bezier(.2,.7,.2,1); --radius:16px;
 }
@@ -50,9 +53,10 @@
 * { box-sizing:border-box; }
 html { scroll-behavior:smooth; scroll-padding-top:120px; }
 body { margin:0; background:var(--page); color:var(--text); transition:background-color .3s var(--ease), color .3s var(--ease);
-  font:16px/1.5 "Source Sans 3","Source Sans Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-font-smoothing:antialiased; }
+  font:15.5px/1.5 "Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; letter-spacing:-.011em; font-optical-sizing:auto;
+  font-feature-settings:"calt","case","cv11","ss03"; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; text-rendering:optimizeLegibility; }
 main { max-width:1180px; margin:0 auto; padding:22px 16px 72px; }
-h2 { font-size:1.12rem; font-weight:700; letter-spacing:-.01em; margin:0; }
+h2 { font-size:1.14rem; font-weight:680; letter-spacing:-.02em; margin:0; }
 a { color:var(--accent-text); }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:6px; }
 .muted { color:var(--muted); } .up { color:var(--good-text); } .down { color:var(--critical-text); } .flat { color:var(--muted); }
@@ -121,7 +125,7 @@ article.card:hover { box-shadow:var(--shadow-lift); transform:translateY(-2px); 
 .tile:hover { border-color:var(--accent); }
 .tile .label { color:var(--muted); font-size:.8rem; font-weight:600; display:flex; align-items:center; gap:6px; min-width:0; }
 #markets .tile .label span:last-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
-.tile .value { font-size:1.25rem; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
+.tile .value { font-size:1.28rem; font-weight:680; font-variant-numeric:tabular-nums; letter-spacing:-.025em; }
 .tile .hint { color:var(--muted); font-size:.78rem; }
 .session { width:6px; height:6px; border-radius:50%; background:var(--line); flex:none; } .session.open { background:var(--good); }
 .change { font-size:.88rem; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -133,10 +137,10 @@ article.card:hover { box-shadow:var(--shadow-lift); transform:translateY(-2px); 
 /* Fiches d'actifs */
 .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr)); gap:16px; }
 .card-head { display:flex; justify-content:space-between; gap:14px; align-items:flex-start; }
-.card-head h3 { margin:0; font-size:1.15rem; font-weight:700; letter-spacing:-.01em; line-height:1.25; }
+.card-head h3 { margin:0; font-size:1.16rem; font-weight:680; letter-spacing:-.02em; line-height:1.25; }
 .chip { display:inline-block; background:var(--soft); color:var(--muted); font-size:.74rem; font-weight:700; padding:2px 8px; border-radius:6px; margin-top:6px; letter-spacing:.02em; }
 .price { text-align:right; white-space:nowrap; }
-.price .now { font-size:1.6rem; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.15; letter-spacing:-.02em; }
+.price .now { font-size:1.75rem; font-weight:680; font-variant-numeric:tabular-nums; line-height:1.12; letter-spacing:-.03em; }
 .price .cur { font-size:.8rem; color:var(--muted); font-weight:600; margin-left:4px; letter-spacing:0; }
 .price .when { color:var(--muted); font-size:.78rem; }
 .badge { display:inline-flex; align-items:center; gap:7px; padding:5px 12px 5px 10px; border-radius:999px; font-weight:650;
@@ -161,10 +165,30 @@ article.card:hover { box-shadow:var(--shadow-lift); transform:translateY(-2px); 
 .chart-title { font-size:.84rem; font-weight:650; margin:14px 0 4px; display:flex; justify-content:space-between; align-items:baseline; gap:4px 12px; flex-wrap:wrap; }
 .chart-title span { color:var(--muted); font-weight:500; font-variant-numeric:tabular-nums; }
 svg.chart { display:block; width:100%; height:auto; overflow:visible; touch-action:pan-y; }
-svg.chart text { fill:var(--muted); font-size:11px; font-family:inherit; font-variant-numeric:tabular-nums; }
+svg.chart { shape-rendering:geometricPrecision; }
+.chart-box { width:100%; }
+svg.chart text { fill:var(--muted); font-size:11px; font-family:inherit; font-variant-numeric:tabular-nums; letter-spacing:0; }
+svg.chart .grid { stroke:var(--line); stroke-width:1; shape-rendering:crispEdges; }
+svg.chart .tag { fill:var(--c); } svg.chart text.tag-text { fill:#fff; font-weight:650; }
 svg.chart text.strong { fill:var(--text); font-weight:650; }
-svg.chart .line { fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
-svg.chart .area { fill:var(--accent-soft); opacity:.9; }
+svg.chart { --c:var(--accent); }
+svg.chart.rise { --c:var(--good); } svg.chart.fall { --c:var(--critical); }
+svg.chart .line { fill:none; stroke:var(--c); stroke-width:1.75; stroke-linejoin:round; stroke-linecap:round; }
+svg.chart .base { stroke:var(--muted); stroke-width:1; stroke-dasharray:2 4; opacity:.7; }
+svg.chart .end { fill:var(--c); }
+.periods { display:inline-flex; gap:2px; padding:3px; border-radius:10px; background:var(--soft); }
+.periods button { font:inherit; font-size:.78rem; font-weight:650; color:var(--muted); background:none; border:0; border-radius:7px;
+  padding:3px 10px; cursor:pointer; transition:background-color .2s, color .2s, box-shadow .2s; font-variant-numeric:tabular-nums; }
+.periods button:hover { color:var(--text); }
+.periods button[aria-pressed="true"] { background:var(--card); color:var(--text); box-shadow:var(--shadow); }
+.chart-head { display:flex; justify-content:space-between; align-items:center; gap:6px 12px; flex-wrap:wrap; margin:14px 0 4px; }
+.chart-head .perf { font-size:.9rem; font-weight:650; font-variant-numeric:tabular-nums; }
+.chart-head .perf small { color:var(--muted); font-weight:500; font-size:.8rem; }
+.tile .row { display:flex; align-items:flex-end; justify-content:space-between; gap:8px; }
+svg.mini { width:64px; height:24px; flex:none; overflow:visible; } svg.mini path { fill:none; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; }
+svg.mini.rise path { stroke:var(--good); } svg.mini.fall path { stroke:var(--critical); } svg.mini.flat path { stroke:var(--muted); }
+table.sortable td.trend { padding-top:4px; padding-bottom:4px; } table.sortable th.plain { cursor:default; } table.sortable th.plain::after { content:""; }
+svg.chart .area { opacity:.9; }
 .draw .line { stroke-dasharray:1; stroke-dashoffset:1; animation:draw 1.1s var(--ease) .15s forwards; }
 .draw .area { opacity:0; animation:fade .8s var(--ease) .7s forwards; }
 .draw .end { opacity:0; animation:fade .3s var(--ease) 1.1s forwards; }
@@ -172,7 +196,7 @@ svg.chart .area { fill:var(--accent-soft); opacity:.9; }
 svg.chart .band { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.5; transform-box:fill-box; }
 .draw .band { animation:grow-x .8s var(--ease) both; animation-delay:calc(var(--i, 0) * 90ms + .15s); }
 svg.chart .cursor { stroke:var(--muted); stroke-width:1; stroke-dasharray:3 3; opacity:0; transition:opacity .15s; }
-svg.chart .probe { fill:var(--card); stroke:var(--accent); stroke-width:2; opacity:0; transition:opacity .15s; }
+svg.chart .probe { fill:var(--card); stroke:var(--c); stroke-width:2; opacity:0; transition:opacity .15s; }
 svg.chart.hover .cursor, svg.chart.hover .probe { opacity:1; }
 details { border-top:1px solid var(--line); margin-top:14px; padding-top:12px; }
 summary { cursor:pointer; font-weight:650; color:var(--accent-text); font-size:.94rem; list-style:none; display:flex; align-items:center; gap:8px; }
@@ -245,16 +269,60 @@ footer { color:var(--muted); font-size:.84rem; margin-top:34px; border-top:1px s
   padding:4px 9px; border-radius:7px; transform:translate(-50%, -130%); white-space:nowrap; opacity:0; transition:opacity .12s; font-variant-numeric:tabular-nums; }
 #tip.show { opacity:1; }
 
+/* Fiche d'analyse avancée */
+.stack { display:grid; gap:16px; }
+.verdict-row { display:flex; align-items:center; gap:14px 22px; flex-wrap:wrap; margin:14px 0 4px; }
+.verdict-row .badge { margin:0; font-size:1.02rem; padding:7px 16px 7px 12px; }
+.confidence { flex:1 1 220px; max-width:380px; } .confidence .label { font-size:.8rem; color:var(--muted); font-weight:600; display:flex; justify-content:space-between; }
+.subtabs { display:flex; gap:2px; padding:3px; border-radius:11px; background:var(--soft); margin:16px 0 14px; overflow-x:auto; scrollbar-width:none; }
+.subtabs::-webkit-scrollbar { display:none; }
+.subtabs button { font:inherit; font-size:.86rem; font-weight:650; color:var(--muted); background:none; border:0; border-radius:8px; padding:6px 13px;
+  cursor:pointer; white-space:nowrap; transition:background-color .2s, color .2s, box-shadow .2s; }
+.subtabs button:hover { color:var(--text); }
+.subtabs button[aria-selected="true"] { background:var(--card); color:var(--text); box-shadow:var(--shadow); }
+.subpanel { animation:panel-in .25s var(--ease); }
+.facts { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px; } .facts .kpi { flex:1 1 180px; } .facts .badge { margin:2px 0 0; }
+.callout { border-radius:12px; padding:12px 16px; margin:0 0 12px; background:var(--soft); border-left:3px solid var(--line); font-size:.93rem; }
+.callout b { display:block; font-size:.78rem; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin-bottom:3px; }
+.callout.warn { background:var(--serious-soft); border-left-color:var(--serious); } .callout.info { background:var(--accent-soft); border-left-color:var(--accent); }
+.duo { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:14px; }
+.col { border:1px solid var(--line); border-radius:12px; padding:14px 16px; background:var(--page); }
+.col h4 { margin:0 0 8px; font-size:.92rem; display:flex; align-items:center; gap:8px; }
+.col h4 .n { font-size:.74rem; font-weight:700; padding:1px 8px; border-radius:999px; background:var(--soft); color:var(--muted); }
+.col.pro { border-top:3px solid var(--good); } .col.con { border-top:3px solid var(--serious); } .col.mid { border-top:3px solid var(--line); }
+.points { list-style:none; margin:0; padding:0; } .points li { padding:8px 0; border-bottom:1px solid var(--line); font-size:.9rem; }
+.points li:last-child { border-bottom:0; } .points strong { display:block; }
+.points .more { color:var(--muted); } .points .clip { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.points li.open .clip { display:block; } .points li[role="button"] { cursor:pointer; } .points li[role="button"]:hover strong { color:var(--accent-text); }
+.pill { display:inline-block; font-size:.74rem; font-weight:700; padding:1px 9px; border-radius:999px; background:var(--soft); color:var(--muted); margin-left:6px; white-space:nowrap; }
+.pill.good { background:var(--good-soft); color:var(--good-text); } .pill.serious { background:var(--serious-soft); color:var(--serious-text); }
+.pill.warning { background:var(--warning-soft); color:var(--warning-text); } .pill.critical { background:var(--critical-soft); color:var(--critical-text); }
+
 /* Explications et légendes */
 .help { width:17px; height:17px; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--muted);
   font:700 .68rem/1 inherit; cursor:help; padding:0; vertical-align:1px; transition:background-color .2s, color .2s, border-color .2s; }
 .help:hover, .help:focus-visible { background:var(--accent); border-color:var(--accent); color:#fff; }
 .plain-line { margin:0 0 14px; padding:10px 14px; border-radius:10px; background:var(--accent-soft); color:var(--text); font-size:.92rem;
   border-left:3px solid var(--accent); }
-.legend { display:inline-flex; align-items:center; gap:5px; font-size:.78rem; white-space:nowrap; }
-.swatch { display:inline-block; width:12px; height:10px; border-radius:3px; border:1.5px solid; margin-left:8px; }
-.legend .swatch:first-child { margin-left:0; }
+.legend { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:.8rem; color:var(--muted); margin:6px 0 0; }
+.legend span { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.swatch { display:inline-block; width:14px; height:10px; border-radius:3px; border:1.5px solid; }
 .swatch.down { background:var(--serious-soft); border-color:var(--serious); } .swatch.up { background:var(--good-soft); border-color:var(--good); }
+.swatch.past { height:0; border:0; border-top:2px solid var(--text); border-radius:0; }
+svg.cone .fan { stroke:none; } svg.cone .fan.up { fill:var(--good); fill-opacity:.14; } svg.cone .fan.down { fill:var(--serious); fill-opacity:.16; }
+svg.cone .edge { fill:none; stroke-width:1.75; stroke-linejoin:round; stroke-linecap:round; } svg.cone .edge.up { stroke:var(--good); } svg.cone .edge.down { stroke:var(--serious); }
+svg.cone .past { fill:none; stroke:var(--text); stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; }
+svg.cone .now { stroke:var(--line); stroke-width:1; shape-rendering:crispEdges; }
+svg.cone .today { fill:var(--card); stroke:var(--text); stroke-width:2.2; }
+svg.cone .guide { stroke:var(--muted); stroke-width:1; stroke-dasharray:2 3; opacity:.35; transition:opacity .15s; }
+svg.cone .knob { stroke-width:2; transition:r .15s; } svg.cone .knob.up { fill:var(--good); stroke:var(--card); } svg.cone .knob.down { fill:var(--serious); stroke:var(--card); }
+svg.cone .knob.hollow.up { fill:var(--card); stroke:var(--good); } svg.cone .knob.hollow.down { fill:var(--card); stroke:var(--serious); }
+svg.cone .stop.on .guide { opacity:1; } svg.cone .stop.on .knob { r:5; }
+svg.cone text.pct { font-weight:650; } svg.cone text.pct.up { fill:var(--good-text); } svg.cone text.pct.down { fill:var(--serious-text); }
+svg.cone .tag-now { fill:var(--text); } svg.cone text.tag-text { fill:var(--page); }
+.draw.cone .fan, .draw.cone .edge { clip-path:inset(0 100% 0 0); animation:unveil 1s var(--ease) .25s forwards; }
+.draw.cone .stop { opacity:0; animation:fade-in .35s var(--ease) forwards; animation-delay:.9s; }
+@keyframes unveil { to { clip-path:inset(0 0 0 0); } } @keyframes fade-in { to { opacity:1; } }
 .check { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; font-size:.72rem; font-weight:700; margin-right:8px; }
 .check.ok { background:var(--good-soft); color:var(--good-text); } .check.half { background:var(--warning-soft); color:var(--warning-text); }
 .check.ko { background:var(--critical-soft); color:var(--critical-text); }
@@ -271,6 +339,7 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration:.01ms !important; animation-delay:0s !important; transition-duration:.01ms !important; scroll-behavior:auto !important; }
   .draw .line { stroke-dashoffset:0; } #progress.run i { animation:none; width:0; }
+  .draw.cone .fan, .draw.cone .edge { clip-path:none; } .draw.cone .stop { opacity:1; }
 }
 </style>
 </head>
@@ -334,7 +403,7 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
         <thead><tr>
           <th data-key="name" class="l">Actif</th><th data-key="category" class="l">Catégorie</th>
           <th data-key="price">Cours</th><th data-key="day_pct">Jour</th><th data-key="month_pct">1 mois</th>
-          <th data-key="quarter_pct">3 mois</th><th data-key="year_pct">1 an</th><th data-key="volatility_pct">Volatilité</th>
+          <th data-key="quarter_pct">3 mois</th><th data-key="year_pct">1 an</th><th class="plain l" title="Cours du dernier mois">Tendance</th><th data-key="volatility_pct">Volatilité</th>
           <th data-key="regime" class="l">Régime</th><th data-key="range_low_pct">Fourchette à 1 mois</th>
         </tr></thead>
         <tbody id="cat-body"></tbody>
@@ -360,7 +429,7 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
     </section>
     <section>
       <div class="section-head"><h2>Dernières analyses</h2><span class="sub" id="analyses-sub"></span></div>
-      <div id="analyses" class="cards"></div>
+      <div id="analyses" class="stack"></div>
     </section>
     <section id="incidents-section" hidden>
       <div class="section-head"><h2>Incidents récents</h2></div>
@@ -575,68 +644,191 @@ function meter(percent, tone, target) {
 
 /* ------------------------------------------------------------------ Graphiques */
 let gradientId = 0;
-function sparkline(values, dates) {
-  const w = 480, h = 120, pad = 4, right = 8, top = 14, bottom = 16;
-  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, role: "img", class: "chart" + (firstRender ? " draw" : "") });
+
+/* Dessine un graphique à la largeur réelle de son emplacement, au pixel près, et le redessine si elle change. */
+function responsive(draw, animate) {
+  const holder = el("div", "chart-box"); let drawn = 0, pending = !!animate;
+  const paint = () => {
+    const width = Math.round(holder.clientWidth);
+    if (!width || width === drawn) return;
+    holder.replaceChildren(draw(width, pending)); drawn = width; pending = false;
+  };
+  if (window.ResizeObserver) new ResizeObserver(paint).observe(holder);
+  else { holder.append(draw(480, false)); }
+  return holder;
+}
+function niceTicks(min, max, count) {
+  const span = (max - min) || Math.abs(max) || 1, raw = span / count, power = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * power).find(s => s >= raw), ticks = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step) ticks.push(Math.round(v / step) * step);
+  return ticks;
+}
+
+function sparkline(values, dates, animate, width) {
+  const w = width || 480, h = w < 420 ? 180 : 212, left = 2, right = 58, top = 18, bottom = 24;
+  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, width: w, height: h, role: "img", class: "chart" + (animate ? " draw" : "") });
   if (!values || values.length < 2) return root;
   const clean = values.map((v, i) => (v === null ? (values[i - 1] ?? values.find(x => x !== null)) : v));
-  const min = Math.min(...clean), max = Math.max(...clean), span = (max - min) || 1, n = clean.length;
-  const x = i => pad + i * (w - right - pad) / (n - 1);
-  const y = v => top + (1 - (v - min) / span) * (h - top - bottom);
+  const low = Math.min(...clean), high = Math.max(...clean), padding = (high - low) * 0.16 || Math.abs(high) * 0.01 || 1;
+  const min = low - padding, max = high + padding, n = clean.length, plotW = w - left - right, plotH = h - top - bottom;
+  const x = i => left + i * plotW / (n - 1), y = v => top + (1 - (v - min) / (max - min)) * plotH;
+  root.classList.add(clean[n - 1] >= clean[0] ? "rise" : "fall");
+  root.setAttribute("aria-label", "Cours : de " + num(clean[0]) + " à " + num(clean[n - 1]) + ", plus haut " + num(high) + ", plus bas " + num(low));
+
+  niceTicks(min, max, 4).forEach(tick => {  // graduations de prix
+    root.append(svg("line", { class: "grid", x1: left, x2: left + plotW, y1: Math.round(y(tick)) + .5, y2: Math.round(y(tick)) + .5 }));
+    const label = svg("text", { x: left + plotW + 8, y: y(tick) + 4 }); label.textContent = num(tick, tick >= 1000 ? 0 : tick >= 10 ? 0 : 2); root.append(label);
+  });
+  if (dates && dates.length === n) {  // repères de temps : mois sur les longues périodes, jours sur les courtes
+    const long = n > 70, marks = []; let last = "";
+    dates.forEach((iso, i) => { const key = long ? iso.slice(0, 7) : iso; if (i && key !== last && (long || i % Math.ceil(n / 5) === 0)) marks.push(i); last = key; });
+    const keep = Math.ceil(marks.length / Math.max(Math.floor(plotW / 70), 2));
+    marks.filter((_, k) => k % keep === 0).forEach(i => {
+      if (x(i) < 18 || x(i) > left + plotW - 18) return;
+      const date = new Date(dates[i] + "T12:00:00Z"), label = svg("text", { x: x(i), y: h - 6, "text-anchor": "middle" });
+      label.textContent = long ? date.toLocaleDateString("fr-FR", date.getUTCMonth() === 0 ? { month: "short", year: "2-digit" } : { month: "short" })
+                               : date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+      root.append(label);
+    });
+  }
   const path = clean.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
   const id = "g" + (++gradientId), gradient = svg("linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 });
-  gradient.append(svg("stop", { offset: "0%", "stop-color": "var(--accent)", "stop-opacity": .28 }),
-                  svg("stop", { offset: "100%", "stop-color": "var(--accent)", "stop-opacity": 0 }));
+  gradient.append(svg("stop", { offset: "0%", "stop-color": "var(--c)", "stop-opacity": .22 }),
+                  svg("stop", { offset: "100%", "stop-color": "var(--c)", "stop-opacity": 0 }));
   const defs = svg("defs", {}); defs.append(gradient); root.append(defs);
-  root.setAttribute("aria-label", "Cours : de " + num(clean[0]) + " à " + num(clean[n - 1]) + ", plus haut " + num(max) + ", plus bas " + num(min));
-  root.append(svg("path", { class: "area", d: path + " L" + x(n - 1) + " " + (h - bottom) + " L" + pad + " " + (h - bottom) + " Z", fill: "url(#" + id + ")" }));
+  root.append(svg("path", { class: "area", d: path + " L" + x(n - 1) + " " + (top + plotH) + " L" + left + " " + (top + plotH) + " Z", fill: "url(#" + id + ")" }));
+  root.append(svg("line", { class: "base", x1: left, x2: left + plotW, y1: y(clean[0]), y2: y(clean[0]) }));
   root.append(svg("path", { class: "line", d: path, pathLength: 1 }));
-  const iMax = clean.indexOf(max), iMin = clean.indexOf(min);
-  const anchor = i => (x(i) < 70 ? "start" : x(i) > w - 70 ? "end" : "middle");
-  const hi = svg("text", { x: x(iMax), y: y(max) - 5, "text-anchor": anchor(iMax) }); hi.textContent = "plus haut " + num(max);
-  const lo = svg("text", { x: x(iMin), y: y(min) + 13, "text-anchor": anchor(iMin) }); lo.textContent = "plus bas " + num(min);
-  root.append(hi, lo, svg("circle", { class: "end", cx: x(n - 1), cy: y(clean[n - 1]), r: 3.5, fill: "var(--accent)" }));
-  const cursor = svg("line", { class: "cursor", y1: top - 4, y2: h - bottom }), probe = svg("circle", { class: "probe", r: 4 });
+  const iMax = clean.indexOf(high), iMin = clean.indexOf(low);
+  const anchor = i => (x(i) < 70 ? "start" : x(i) > left + plotW - 70 ? "end" : "middle");
+  const hi = svg("text", { x: x(iMax), y: y(high) - 6, "text-anchor": anchor(iMax) }); hi.textContent = "plus haut " + num(high);
+  const lo = svg("text", { x: x(iMin), y: y(low) + 14, "text-anchor": anchor(iMin) }); lo.textContent = "plus bas " + num(low);
+  root.append(hi, lo, svg("circle", { class: "end", cx: x(n - 1), cy: y(clean[n - 1]), r: 3.5 }));
+  const tagY = Math.min(Math.max(y(clean[n - 1]), top + 9), top + plotH - 9);  // étiquette du dernier cours sur l'axe
+  const tag = svg("rect", { class: "tag end", x: left + plotW + 4, y: tagY - 9, width: right - 6, height: 18, rx: 4 });
+  const tagText = svg("text", { class: "tag-text end", x: left + plotW + 4 + (right - 6) / 2, y: tagY + 4, "text-anchor": "middle" });
+  tagText.textContent = num(clean[n - 1], clean[n - 1] >= 1000 ? 0 : 2); root.append(tag, tagText);
+  const cursor = svg("line", { class: "cursor", y1: top - 4, y2: top + plotH }), probe = svg("circle", { class: "probe", r: 4 });
   root.append(cursor, probe);
   const move = event => {
     const box = root.getBoundingClientRect(), px = (event.clientX - box.left) / box.width * w;
-    const i = Math.max(0, Math.min(n - 1, Math.round((px - pad) / (w - right - pad) * (n - 1))));
+    const i = Math.max(0, Math.min(n - 1, Math.round((px - left) / plotW * (n - 1))));
     cursor.setAttribute("x1", x(i)); cursor.setAttribute("x2", x(i)); probe.setAttribute("cx", x(i)); probe.setAttribute("cy", y(clean[i]));
     root.classList.add("hover");
     const when = dates && dates[i] ? day(dates[i]) + " : " : "";
-    showTip(when + num(clean[i]), box.left + x(i) / w * box.width, box.top + y(clean[i]) / h * box.height);
+    showTip(when + num(clean[i]) + " (" + signed((clean[i] / clean[0] - 1) * 100, 1) + " %)", box.left + x(i) / w * box.width, box.top + y(clean[i]) / h * box.height);
   };
   root.addEventListener("pointermove", move); root.addEventListener("pointerdown", move);
   root.addEventListener("pointerleave", () => { root.classList.remove("hover"); hideTip(); });
   return root;
 }
 
-/* Fourchettes : la partie sous le cours actuel (baisse possible) et la partie au-dessus (hausse possible) ont chacune leur teinte. */
-function rangeChart(ranges, price) {
-  const rows = ranges.length, rowH = 36, w = 480, left = 74, right = 6, h = rows * rowH + 24;
-  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, role: "img", class: "chart" + (firstRender ? " draw" : ""),
-                            "aria-label": "Fourchettes de cours à 80 % : " + ranges.map(r => r.horizon + " de " + signed(r.low_pct, 1) + " % à " + signed(r.high_pct, 1) + " %").join(" ; ") });
-  if (!rows) return root;
-  const lows = ranges.map(r => r.low), highs = ranges.map(r => r.high);
-  const min = Math.min(price, ...lows), max = Math.max(price, ...highs), margin = (max - min) * 0.22 || 1;
-  const x = v => left + (v - (min - margin)) / ((max + margin) - (min - margin)) * (w - left - right);
-  ranges.forEach((r, i) => {
-    const y = 22 + i * rowH, xl = x(r.low), xh = x(r.high), xp = x(price), dashed = r.calibrated === false ? "4 3" : "none";
-    const label = svg("text", { x: 0, y: y + 14, class: "strong" }); label.textContent = r.horizon; root.append(label);
-    const down = svg("rect", { class: "band", x: xl, y, width: Math.max(xp - xl, 1), height: 20, rx: 5, "stroke-dasharray": dashed });
-    down.style.fill = "var(--serious-soft)"; down.style.stroke = "var(--serious)"; down.style.transformOrigin = "right center"; down.style.setProperty("--i", i);
-    const up = svg("rect", { class: "band", x: xp, y, width: Math.max(xh - xp, 1), height: 20, rx: 5, "stroke-dasharray": dashed });
-    up.style.fill = "var(--good-soft)"; up.style.stroke = "var(--good)"; up.style.transformOrigin = "left center"; up.style.setProperty("--i", i);
-    const title = svg("title", {}); title.textContent = r.horizon + " : de " + num(r.low) + " à " + num(r.high);
-    down.append(title); root.append(down, up);
-    const lo = svg("text", { x: xl - 5, y: y + 14, "text-anchor": "end" }); lo.textContent = signed(r.low_pct, 1) + " %";
-    const hi = svg("text", { x: xh + 5, y: y + 14 }); hi.textContent = signed(r.high_pct, 1) + " %";
-    if (xl - left > 44) root.append(lo);
-    if (w - xh > 44) root.append(hi);
+const PERIODS = [["1 M", 21, "sur 1 mois"], ["3 M", 63, "sur 3 mois"], ["6 M", 126, "sur 6 mois"], ["1 A", 252, "sur 1 an"], ["2 A", 504, "sur 2 ans"]];
+const chosenPeriod = new Map();  // la période choisie pour un actif survit aux rechargements de données
+
+function priceChart(asset) {
+  const all = (asset.history || []).map((v, i) => [v, (asset.history_dates || [])[i]]).filter(point => point[0] !== null && point[0] !== undefined);
+  const box = el("div"), head = el("div", "chart-head"), perf = el("div", "perf"), holder = el("div");
+  const options = PERIODS.filter((period, i) => all.length > period[1] * 0.9 || i === 0);
+  const draw = (period, animate) => {
+    const slice = all.slice(-Math.min(period[1] + 1, all.length)), values = slice.map(point => point[0]), change = (values[values.length - 1] / values[0] - 1) * 100;
+    perf.replaceChildren(el("span", change > 0 ? "up" : change < 0 ? "down" : "", (change > 0 ? "▲ " : change < 0 ? "▼ " : "") + signed(change, 1) + " % "),
+                         el("small", "", all.length > period[1] * 0.9 ? period[2] : "depuis la première cotation"));
+    const dates = slice.map(point => point[1]);
+    holder.replaceChildren(responsive((width, moving) => sparkline(values, dates, moving, width), animate));
+  };
+  let current = options.find(period => period[0] === chosenPeriod.get(asset.ticker)) || options.find(period => period[0] === "1 A") || options[options.length - 1];
+  head.append(perf);
+  if (options.length > 1) {
+    const group = el("div", "periods"); group.setAttribute("role", "group"); group.setAttribute("aria-label", "Période affichée");
+    options.forEach(period => {
+      const button = el("button", "", period[0]); button.type = "button"; button.setAttribute("aria-pressed", String(period === current)); button.title = "Cours " + period[2];
+      button.addEventListener("click", () => {
+        chosenPeriod.set(asset.ticker, period[0]);
+        group.querySelectorAll("button").forEach(other => other.setAttribute("aria-pressed", String(other === button)));
+        draw(period, true);
+      });
+      group.append(button);
+    });
+    head.append(group);
+  }
+  holder.style.minHeight = "170px";
+  box.append(head, holder); draw(current, firstRender);
+  return box;
+}
+
+function miniSpark(values) {
+  const clean = (values || []).filter(v => v !== null && v !== undefined), w = 64, h = 24;
+  if (clean.length < 3) return null;
+  const min = Math.min(...clean), max = Math.max(...clean), span = (max - min) || 1, first = clean[0], last = clean[clean.length - 1];
+  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, class: "mini " + (last > first ? "rise" : last < first ? "fall" : "flat"), "aria-hidden": "true" });
+  root.append(svg("path", { d: clean.map((v, i) => (i ? "L" : "M") + (i * w / (clean.length - 1)).toFixed(1) + " " + (2 + (1 - (v - min) / span) * (h - 4)).toFixed(1)).join(" ") }));
+  return root;
+}
+
+/* Cône de projection : le cours récent, puis l'éventail des cours possibles (4 fois sur 5) jusqu'à 12 mois.
+   Au-dessus du cours actuel, la hausse possible ; en dessous, la baisse possible. L'axe du futur est resserré
+   (racine du temps) pour que la semaine et le mois restent lisibles à côté de l'année. */
+function coneChart(asset, width, animate) {
+  const ranges = (asset.ranges || []).filter(r => typeof r.low === "number" && typeof r.high === "number")
+    .map((r, i) => ({ ...r, days: r.calendar_days || [7, 30, 91, 182, 365][i] || 30 })).sort((x, y) => x.days - y.days);
+  const price = asset.price, w = width || 480, narrow = w < 430, h = narrow ? 250 : 280, left = 2, right = 58, top = 28, bottom = 32;
+  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, width: w, height: h, role: "img", class: "chart cone" + (animate ? " draw" : ""),
+    "aria-label": "Cours possibles, 4 fois sur 5 : " + ranges.map(r => r.horizon + " de " + num(r.low) + " à " + num(r.high)).join(" ; ") });
+  if (!ranges.length) return root;
+  const past = (asset.history || []).filter(v => v !== null && v !== undefined).slice(-126);
+  const plotW = w - left - right, plotH = h - top - bottom, split = left + plotW * (narrow ? .24 : .3), futureW = left + plotW - split - 6;
+  const lowest = Math.min(price, ...past, ...ranges.map(r => r.low)), highest = Math.max(price, ...past, ...ranges.map(r => r.high));
+  const padding = (highest - lowest) * .12 || 1, min = lowest - padding, max = highest + padding, last = ranges[ranges.length - 1];
+  const y = v => top + (1 - (v - min) / (max - min)) * plotH, xf = days => split + Math.sqrt(days / last.days) * futureW;
+  const xp = i => left + i * (split - left) / Math.max(past.length - 1, 1);
+
+  niceTicks(min, max, 6).forEach(tick => {
+    root.append(svg("line", { class: "grid", x1: left, x2: left + plotW, y1: Math.round(y(tick)) + .5, y2: Math.round(y(tick)) + .5 }));
+    if (Math.abs(y(tick) - y(price)) < 13) return;  // l'étiquette du cours actuel occupe déjà cette place
+    const label = svg("text", { x: left + plotW + 8, y: y(tick) + 4 }); label.textContent = num(tick, tick >= 10 ? 0 : 2); root.append(label);
   });
-  root.append(svg("line", { x1: x(price), x2: x(price), y1: 14, y2: h - 2, stroke: "var(--text)", "stroke-width": 2, "stroke-linecap": "round" }));
-  const here = svg("text", { x: x(price), y: 10, "text-anchor": "middle", class: "strong" }); here.textContent = "cours actuel";
-  root.append(here);
+  const upper = ranges.map(r => "L" + xf(r.days).toFixed(1) + " " + y(r.high).toFixed(1)).join(" ");
+  const lower = ranges.map(r => "L" + xf(r.days).toFixed(1) + " " + y(r.low).toFixed(1)).join(" ");
+  const start = "M" + split.toFixed(1) + " " + y(price).toFixed(1), close = " L" + xf(last.days).toFixed(1) + " " + y(price).toFixed(1) + " Z";
+  root.append(svg("path", { class: "fan up", d: start + " " + upper + close }), svg("path", { class: "fan down", d: start + " " + lower + close }));
+  root.append(svg("path", { class: "edge up", d: start + " " + upper }), svg("path", { class: "edge down", d: start + " " + lower }));
+  root.append(svg("line", { class: "base", x1: split, x2: xf(last.days), y1: y(price), y2: y(price) }));
+  if (past.length > 1) root.append(svg("path", { class: "past", d: past.map((v, i) => (i ? "L" : "M") + xp(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ") }));
+  root.append(svg("line", { class: "now", x1: split, x2: split, y1: top - 6, y2: top + plotH }));
+  const today = svg("text", { x: split, y: top - 11, "text-anchor": "middle", class: "strong" }); today.textContent = "aujourd'hui"; root.append(today);
+
+  const short = { "1 semaine": "1 sem.", "1 mois": "1 mois", "3 mois": "3 mois", "6 mois": "6 mois", "12 mois": "12 mois" };
+  const guides = []; let lastLabel = -99;
+  ranges.forEach(r => {
+    const x = xf(r.days), hollow = r.calibrated === false, group = svg("g", { class: "stop" });
+    group.append(svg("line", { class: "guide", x1: x, x2: x, y1: y(r.high), y2: y(r.low) }));
+    group.append(svg("circle", { class: "knob up" + (hollow ? " hollow" : ""), cx: x, cy: y(r.high), r: 3.5 }),
+                 svg("circle", { class: "knob down" + (hollow ? " hollow" : ""), cx: x, cy: y(r.low), r: 3.5 }));
+    if (x - lastLabel >= (narrow ? 40 : 46)) {  // une étiquette trop proche de la précédente se lit dans la bulle
+      const anchor = x > left + plotW - 26 ? "end" : "middle", xl = anchor === "end" ? x + 4 : x;
+      // Étiquettes du côté d'où vient la ligne (en haut à gauche, en bas à gauche) : elles ne la croisent pas.
+      const hi = svg("text", { x: x + 3, y: y(r.high) - 9, "text-anchor": "end", class: "pct up" }); hi.textContent = signed(r.high_pct, 0) + " %";
+      const lo = svg("text", { x: x + 3, y: y(r.low) + 17, "text-anchor": "end", class: "pct down" }); lo.textContent = signed(r.low_pct, 0) + " %";
+      const name = svg("text", { x: xl, y: h - 8, "text-anchor": anchor }); name.textContent = short[r.horizon] || r.horizon;
+      group.append(hi, lo, name); lastLabel = x;
+    }
+    root.append(group); guides.push({ x, r, group });
+  });
+  root.append(svg("circle", { class: "today", cx: split, cy: y(price), r: 4.5 }));
+  const tagY = y(price), tag = svg("rect", { class: "tag-now", x: left + plotW + 4, y: tagY - 9, width: right - 6, height: 18, rx: 4 });
+  const tagText = svg("text", { class: "tag-text", x: left + plotW + 4 + (right - 6) / 2, y: tagY + 4, "text-anchor": "middle" });
+  tagText.textContent = num(price, price >= 1000 ? 0 : 2); root.append(tag, tagText);
+
+  const move = event => {
+    const box = root.getBoundingClientRect(), px = (event.clientX - box.left) / box.width * w;
+    const hit = guides.reduce((best, g) => (Math.abs(g.x - px) < Math.abs(best.x - px) ? g : best), guides[0]);
+    guides.forEach(g => g.group.classList.toggle("on", g === hit));
+    showTip(hit.r.horizon + " : de " + num(hit.r.low) + " à " + num(hit.r.high) + " " + (asset.currency || "") + " (" + signed(hit.r.low_pct, 1) + " % / " + signed(hit.r.high_pct, 1) + " %)",
+            box.left + hit.x / w * box.width, box.top + y(hit.r.high) / h * box.height - 14);
+  };
+  root.addEventListener("pointermove", move); root.addEventListener("pointerdown", move);
+  root.addEventListener("pointerleave", () => { guides.forEach(g => g.group.classList.remove("on")); hideTip(); });
   return root;
 }
 
@@ -655,22 +847,10 @@ function cardHead(asset) {
   return head;
 }
 
-function yearChange(values) {
-  const clean = (values || []).filter(v => v !== null);
-  if (clean.length < 2) return null;
-  return (clean[clean.length - 1] / clean[0] - 1) * 100;
-}
-function chartTitle(label, pct, suffix) {
-  const node = el("div", "chart-title"); node.append(el("b", "", label));
-  if (pct !== null && pct !== undefined) node.append(el("span", pct > 0 ? "up" : pct < 0 ? "down" : "", signed(pct, 1) + " % " + suffix));
-  return node;
-}
-
 function simpleCard(asset) {
   const card = el("article", "card tone"); card.style.setProperty("--tone", "var(--line)");
   card.append(cardHead(asset), badge("", "●", "Suivi simple, sans analyse"), el("p", "reason", asset.note || ""));
-  if ((asset.history || []).length > 1)
-    card.append(chartTitle("Cours depuis la première cotation", yearChange(asset.history), "depuis le début"), sparkline(asset.history, asset.history_dates));
+  if ((asset.history || []).length > 1) card.append(priceChart(asset));
   return card;
 }
 
@@ -702,19 +882,22 @@ function assetCard(asset) {
   const risk = RISK_TONES[asset.risk_level] || ["", "●"];
   kpi("Risque", "risque", badge(risk[0], risk[1], asset.risk_level, "small"), "volatilité prévue " + num(asset.volatility_pct, 1) + " % par an");
   const month = (asset.ranges || []).find(r => r.horizon === "1 mois");
-  if (month) kpi("Fourchette à 1 mois", "fourchette", document.createTextNode(signed(month.low_pct, 1) + " % à " + signed(month.high_pct, 1) + " %"),
+  if (month) kpi("Fourchette à 1 mois", "fourchette", document.createTextNode(signed(month.low_pct, 1) + " / " + signed(month.high_pct, 1) + " %"),
                  "de " + num(month.low) + " à " + num(month.high));
   if (asset.regime) { const reg = REGIME_TONES[asset.regime] || ["", "●"];
     kpi("Régime de volatilité", "regime", badge(reg[0], reg[1], asset.regime, "small"), asset.regime_detail || ""); }
   kpi("Seuil d'invalidation", "seuil", document.createTextNode(num(asset.invalidation)), "niveau qui remet l'analyse en cause");
   card.append(kpis);
 
-  card.append(chartTitle("Cours sur un an", yearChange(asset.history), "sur la période"), sparkline(asset.history, asset.history_dates));
-  const legend = el("div", "chart-title"); legend.append(el("b", "", "Où le cours peut aller (4 fois sur 5)"));
-  const key = el("span", "legend"); key.append(el("i", "swatch down"), document.createTextNode("baisse possible "), el("i", "swatch up"), document.createTextNode("hausse possible"));
-  legend.append(key); card.append(legend, rangeChart(asset.ranges || [], asset.price));
+  card.append(priceChart(asset));
+  const coneTitle = el("div", "chart-title"); coneTitle.append(el("b", "", "Où le cours peut aller"), el("span", "", "4 fois sur 5, d'ici 12 mois"));
+  const key = el("div", "legend");
+  [["swatch up", "hausse possible"], ["swatch down", "baisse possible"], ["swatch past", "cours des 6 derniers mois"]].forEach(([cls, text]) => {
+    const item = el("span"); item.append(el("i", cls), document.createTextNode(text)); key.append(item); });
+  card.append(coneTitle, responsive((width, moving) => coneChart(asset, width, moving), firstRender), key,
+              el("p", "note", "L'éventail s'élargit avec le temps : plus l'échéance est lointaine, plus le cours peut s'éloigner. Il ne dit pas dans quel sens il ira. Survolez ou touchez une échéance pour lire les deux bornes."));
   if ((asset.ranges || []).some(r => r.calibrated === false))
-    card.append(el("p", "note", "Contour en pointillés : peu d'historique à cet horizon, bornes surtout tirées d'une référence multi-actifs."));
+    card.append(el("p", "note", "Points creux : peu d'historique à cette échéance, bornes surtout tirées d'une référence multi-actifs."));
 
   if (asset.checks && asset.checks.length) {
     const list = el("ul", "plain");
@@ -740,7 +923,8 @@ function render() {
 
   const markets = document.getElementById("markets"); markets.replaceChildren();
   data.markets.forEach(m => {
-    const node = tile(m.label, liveNumber("m:" + m.ticker, m.price, num), changeNode(m.change_pct));
+    const node = tile(m.label, liveNumber("m:" + m.ticker, m.price, num), changeNode(m.change_pct)), spark = miniSpark(m.spark);
+    if (spark) { const row = el("div", "row"), value = node.querySelector(".value"); value.replaceWith(row); row.append(value, spark); }
     const state = el("span", "session" + (m.session_open ? " open" : "")); state.title = m.session_open ? "marché ouvert" : "marché fermé";
     node.querySelector(".label").prepend(state);
     node.title = (MARKET_HELP[m.ticker] ? MARKET_HELP[m.ticker] + " " : "") + "Cours de " + hour(m.time) + (m.session_open ? ", marché ouvert." : ", marché fermé.");
@@ -854,6 +1038,173 @@ function renderApi() {
   }
 }
 
+const chosenView = new Map();  // l'onglet ouvert dans une fiche d'analyse survit aux rechargements
+const TONE_WORDS = [["good", ["haussier", "favorable", "positif", "faible"]], ["serious", ["baissier", "défavorable", "negatif", "négatif", "élev"]],
+                    ["warning", ["modér", "moyen", "mitig", "vigilance"]]];
+function toneOf(word) {
+  const w = (word || "").toLowerCase(), hit = TONE_WORDS.find(([, words]) => words.some(x => w.includes(x)));
+  return hit ? hit[0] : "";
+}
+function pill(text, tone) { return el("span", "pill " + (tone === undefined ? toneOf(text) : tone), text); }
+function callout(title, text, kind) {
+  const node = el("div", "callout " + (kind || "")); node.append(el("b", "", title), document.createTextNode(text)); return node;
+}
+function fact(label, valueNode, hint) {
+  const k = el("div", "kpi"), value = el("div", "value"); value.append(valueNode);
+  k.append(el("div", "label", label), value); if (hint) k.append(el("div", "hint", hint)); return k;
+}
+/* Liste d'arguments : titre visible, explication sur deux lignes, dépliée d'un clic. */
+function pointList(items) {
+  const list = el("ul", "points");
+  items.forEach(item => {
+    const li = el("li");
+    if (item.label) li.append(el("strong", "", item.label));
+    const text = el("span", "clip" + (item.label ? " more" : ""), item.text.charAt(0).toUpperCase() + item.text.slice(1)); li.append(text);
+    if ((item.text || "").length > 150) {
+      li.setAttribute("role", "button"); li.tabIndex = 0; li.setAttribute("aria-expanded", "false"); li.title = "Cliquer pour lire en entier";
+      const toggle = () => li.setAttribute("aria-expanded", String(li.classList.toggle("open")));
+      li.addEventListener("click", toggle);
+      li.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(); } });
+    }
+    list.append(li);
+  });
+  return list;
+}
+function column(kind, title, items) {
+  const col = el("div", "col " + kind), head = el("h4"); head.append(document.createTextNode(title), el("span", "n", String(items.length)));
+  col.append(head, pointList(items)); return col;
+}
+
+/* Bande de révision : où se situe le cours par rapport aux bornes fixées le jour de l'analyse. */
+function bandChart(b, live, width) {
+  const marks = [b.band_low, b.band_high, b.entry_price, b.invalidation_price, live].filter(v => typeof v === "number");
+  const w = width || 480, h = 74, left = 10, right = 10, min = Math.min(...marks), max = Math.max(...marks), margin = (max - min) * 0.14 || 1;
+  const x = v => left + (v - (min - margin)) / ((max + margin) - (min - margin)) * (w - left - right);
+  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, width: w, height: h, role: "img", class: "chart",
+    "aria-label": "Bande de révision de " + num(b.band_low) + " à " + num(b.band_high) + (typeof live === "number" ? ", cours actuel " + num(live) : "") });
+  root.style.maxWidth = w + "px";
+  root.append(svg("rect", { x: left, y: 30, width: w - left - right, height: 14, rx: 7, fill: "var(--soft)" }));
+  const band = svg("rect", { class: "band", x: x(b.band_low), y: 30, width: Math.max(x(b.band_high) - x(b.band_low), 2), height: 14, rx: 7 });
+  root.append(band);
+  const label = (value, text, row, strong) => { const t = svg("text", { x: Math.min(Math.max(x(value), 40), w - 40), y: row, "text-anchor": "middle", class: strong ? "strong" : "" }); t.textContent = text; root.append(t); };
+  label(b.band_low, num(b.band_low), 62); label(b.band_high, num(b.band_high), 62);
+  if (typeof b.entry_price === "number") {
+    root.append(svg("line", { x1: x(b.entry_price), x2: x(b.entry_price), y1: 26, y2: 48, stroke: "var(--muted)", "stroke-width": 2, "stroke-dasharray": "3 2" }));
+    if (typeof live !== "number") label(b.entry_price, "jour de l'analyse " + num(b.entry_price), 18);
+  }
+  if (typeof b.invalidation_price === "number") {
+    root.append(svg("line", { x1: x(b.invalidation_price), x2: x(b.invalidation_price), y1: 24, y2: 50, stroke: "var(--critical)", "stroke-width": 2 }));
+    label(b.invalidation_price, "invalidation " + num(b.invalidation_price), 72);
+  }
+  if (typeof live === "number") {
+    root.append(svg("circle", { cx: x(live), cy: 37, r: 6, fill: "var(--card)", stroke: "var(--text)", "stroke-width": 2.5 }));
+    label(live, "cours actuel " + num(live), 18, true);
+  }
+  return root;
+}
+
+function analysisCard(a) {
+  const vt = VERDICT_TONES[a.verdict] || ["", "●"], card = el("article", "card tone"), b = a.brief;
+  card.style.setProperty("--tone", vt[0] ? "var(--" + vt[0] + ")" : "var(--line)");
+  const head = el("div", "card-head"), left = el("div"), right = el("div", "price");
+  left.append(el("h3", "", a.name || a.ticker), el("span", "chip", a.ticker));
+  right.append(el("div", "when", "séance du " + day(a.date))); head.append(left, right); card.append(head);
+  const report = el("div", "report");
+  report.innerHTML = a.report_html;  // HTML produit et échappé côté serveur par le convertisseur du projet
+  if (!b) {  // analyse ancienne, sans données structurées : le rapport seul
+    if (a.label) card.append(verdictBadge(a));
+    card.append(foldable("Lire le rapport complet", report));
+    return card;
+  }
+  const row = el("div", "verdict-row"); row.append(badge(vt[0], vt[1], a.label || a.verdict));
+  if (typeof a.confidence === "number") {
+    const conf = el("div", "confidence"), label = el("div", "label");
+    label.append(el("span", "", "Confiance " + a.confidence + "/100"), el("span", "", b.confidence_cap ? "plafonnée à " + num(b.confidence_cap, 0) : ""));
+    conf.append(label, meter(a.confidence, "", b.confidence_cap || undefined)); row.append(conf);
+  }
+  card.append(row);
+
+  const asset = (data.assets || []).find(x => x.ticker === a.ticker), listed = catalogue && catalogue.assets.find(x => x.ticker === a.ticker);
+  const live = asset ? ((asset.live || {}).price !== undefined ? asset.live.price : asset.price) : listed ? listed.price : undefined;
+  const views = [];
+  const view = (id, title, build) => views.push({ id, title, build });
+
+  view("essentiel", "L'essentiel", () => {
+    const box = el("div"), facts = el("div", "facts");
+    if (b.risk_level) facts.append(fact("Risque, selon l'avocat du diable", badge(toneOf(b.risk_level), toneOf(b.risk_level) === "serious" ? "▼" : toneOf(b.risk_level) === "warning" ? "▲" : "✓", b.risk_level, "small")));
+    if (b.news.available && b.news.sentiment) facts.append(fact("Ton des actualités", badge(toneOf(b.news.sentiment), toneOf(b.news.sentiment) === "serious" ? "▼" : toneOf(b.news.sentiment) === "good" ? "✓" : "●", b.news.sentiment, "small"),
+                                                    b.news.headlines ? b.news.headlines + " titres lus" : ""));
+    if (b.size) facts.append(fact("Taille de position", document.createTextNode(b.size.charAt(0).toUpperCase() + b.size.slice(1)),
+                                  b.size_pct ? num(b.size_pct, 1) + " % du capital au plus" : ""));
+    box.append(facts);
+    if (b.why) box.append(callout("Pourquoi cette conclusion", b.why, "info"));
+    if (b.objection) box.append(callout("L'objection la plus forte", b.objection, "warn"));
+    if (typeof b.band_low === "number" && typeof b.band_high === "number") {
+      const out = typeof live === "number" && (live < b.band_low || live > b.band_high);
+      const title = el("div", "chart-title"); title.append(el("b", "", "Bande de révision à 30 jours"));
+      if (typeof live === "number") title.append(el("span", out ? "down" : "", out ? "le cours en est sorti : analyse à refaire" : "le cours est dans la bande"));
+      box.append(title, responsive(width => bandChart(b, live, Math.min(width, 720))), el("p", "note", "Tant que le cours reste dans la bande, la conclusion tient. S'il en sort, l'analyse est à refaire."));
+    }
+    if (b.review) box.append(callout("Ce qui ferait changer d'avis", b.review));
+    return box;
+  });
+  if (b.bull.length || b.bear.length) view("pourcontre", "Pour et contre", () => {
+    const duo = el("div", "duo"); duo.append(column("pro", "Arguments pour", b.bull), column("con", "Arguments contre", b.bear)); return duo;
+  });
+  if (b.scenarios.length) view("scenarios", "Scénarios", () => {
+    const duo = el("div", "duo"), kinds = { haussier: ["pro", "▲ Scénario haussier"], neutre: ["mid", "● Scénario neutre"], baissier: ["con", "▼ Scénario baissier"] };
+    b.scenarios.forEach(sc => { const col = el("div", "col " + kinds[sc.kind][0]); col.append(el("h4", "", kinds[sc.kind][1]), el("div", "", sc.text)); col.lastChild.style.fontSize = ".9rem"; duo.append(col); });
+    const box = el("div"); box.append(duo, el("p", "note", "Trois déroulements possibles, sans probabilité chiffrée : aucun n'est une prévision."));
+    return box;
+  });
+  if (b.downside.length || b.limits.length) view("risques", "Risques", () => {
+    const duo = el("div", "duo");
+    if (b.downside.length) { const col = el("div", "col con"), head = el("h4"); head.append(document.createTextNode("Ce qui pourrait mal tourner"), el("span", "n", String(b.downside.length)));
+      const list = el("ul", "points");
+      b.downside.forEach(d => { const li = el("li"), title = el("strong", "", d.title); if (d.severity) title.append(pill("gravité " + d.severity, toneOf(d.severity)));
+        li.append(title); if (d.trigger) li.append(el("span", "more", "Déclencheur : " + d.trigger)); list.append(li); });
+      col.append(head, list); duo.append(col); }
+    if (b.limits.length) duo.append(column("mid", "Limites de l'analyse", b.limits.map(text => ({ label: null, text }))));
+    return duo;
+  });
+  if (b.news.available && (b.news.summary || b.news.catalysts.length)) view("actualites", "Actualités", () => {
+    const box = el("div");
+    if (b.news.summary) box.append(callout("Résumé des titres de presse", b.news.summary));
+    if (b.news.catalysts.length) { const col = el("div", "col mid"), head = el("h4"); head.append(document.createTextNode("Événements à suivre"), el("span", "n", String(b.news.catalysts.length)));
+      const list = el("ul", "points");
+      b.news.catalysts.forEach(c => { const li = el("li"), title = el("strong", "", c.title); if (c.impact) title.append(pill(c.impact));
+        if (c.when && !/non préci/i.test(c.when)) title.append(pill(c.when, ""));
+        li.append(title); if (c.text) li.append(el("span", "more", c.text)); list.append(li); });
+      col.append(head, list); box.append(col); }
+    box.append(el("p", "note", "Lecture de titres de presse uniquement : les articles eux-mêmes ne sont pas lus."));
+    return box;
+  });
+  if (b.accounts && (b.accounts.metrics.length || b.accounts.signals.length)) view("comptes", "Comptes", () => {
+    const box = el("div"), facts = el("div", "facts");
+    b.accounts.metrics.forEach(m => facts.append(fact(m.label, document.createTextNode(m.unit === "±%" ? signed(m.value, 1) + " %" : m.unit === "%" ? num(m.value, 1) + " %" : num(m.value, 1) + " ×"), m.hint)));
+    box.append(facts);
+    if (b.accounts.signals.length) { const list = el("ul", "points");
+      b.accounts.signals.forEach(sg => { const li = el("li"); li.append(pill(sg.tone || "à noter"), document.createTextNode(" " + sg.text)); li.firstChild.style.marginLeft = "0"; list.append(li); });
+      box.append(list); }
+    box.append(el("p", "note", "Comptes publiés de l'exercice clos le " + day(b.accounts.fiscal_year) + (b.accounts.reliable ? "." : " ; valorisation à lire avec prudence.")));
+    return box;
+  });
+  view("rapport", "Rapport complet", () => report);
+
+  const tabsBar = el("div", "subtabs"), panel = el("div", "subpanel"); tabsBar.setAttribute("role", "tablist"); tabsBar.setAttribute("aria-label", "Parties de l'analyse");
+  const show = id => {
+    const chosen = views.find(v => v.id === id) || views[0];
+    tabsBar.querySelectorAll("button").forEach(button => button.setAttribute("aria-selected", String(button.dataset.view === chosen.id)));
+    const fresh = el("div", "subpanel"); fresh.append(chosen.build()); panel.replaceChildren(fresh);
+  };
+  views.forEach(v => { const button = el("button", "", v.title); button.type = "button"; button.dataset.view = v.id; button.setAttribute("role", "tab");
+    button.addEventListener("click", () => { chosenView.set(a.ticker, v.id); show(v.id); }); tabsBar.append(button); });
+  card.append(tabsBar, panel); show(chosenView.get(a.ticker));
+  const models = Object.values(b.models || {}).filter(Boolean);
+  if (models.length) card.append(el("p", "note", "Analyse produite par " + models.join(", ") + ". Cette fiche range les éléments du rapport ; elle n'ajoute aucun calcul."));
+  return card;
+}
+
 function verdictBadge(a) {
   const vt = VERDICT_TONES[a.verdict] || ["", "●"];
   return badge(vt[0], vt[1], a.label + (a.confidence !== null && a.confidence !== undefined ? " · confiance " + a.confidence + "/100" : ""));
@@ -885,17 +1236,7 @@ function renderAnalyses() {
     li.append(el("strong", "", i.subject + " "), el("span", "", i.message), el("span", "muted", " — " + hour(i.created_at))); incidents.append(li); });
   const box = document.getElementById("analyses"), list = data.analyses || []; box.replaceChildren();
   if (!list.length) box.append(el("div", "card empty", "Aucune analyse avancée enregistrée pour l'instant."));
-  list.forEach(a => {
-    const vt = VERDICT_TONES[a.verdict] || ["", "●"], card = el("article", "card tone");
-    card.style.setProperty("--tone", vt[0] ? "var(--" + vt[0] + ")" : "var(--line)");
-    const head = el("div", "card-head"), left = el("div"), right = el("div", "price");
-    left.append(el("h3", "", a.name || a.ticker), el("span", "chip", a.ticker));
-    right.append(el("div", "when", "séance du " + day(a.date))); head.append(left, right); card.append(head);
-    if (a.label) card.append(verdictBadge(a));
-    const report = el("div", "report");
-    report.innerHTML = a.report_html;  // HTML produit et échappé côté serveur par le convertisseur du projet
-    card.append(foldable("Lire le rapport complet", report)); box.append(card);
-  });
+  list.forEach(a => box.append(analysisCard(a)));
   stagger(box);
   const counter = document.getElementById("count-analyses"); counter.hidden = !list.length; counter.textContent = list.length;
   document.getElementById("analyses-sub").textContent = list.length ? list.length + " analyse(s), de la plus récente à la plus ancienne" : "";
@@ -939,6 +1280,7 @@ function renderCatalogue() {
     tr.append(name, el("td", "l cat", a.category));
     const price = el("td", "", num(a.price) + (a.currency ? " " + a.currency : "")); price.title = "cours du " + day(a.date); tr.append(price);
     tr.append(pctCell(a.day_pct, scales.day_pct), pctCell(a.month_pct, scales.month_pct), pctCell(a.quarter_pct, scales.quarter_pct), pctCell(a.year_pct, scales.year_pct));
+    const trend = el("td", "l trend"), mini = miniSpark(a.spark); if (mini) trend.append(mini); else trend.textContent = "—"; tr.append(trend);
     tr.append(el("td", "", a.volatility_pct === null ? "—" : num(a.volatility_pct, 1) + " %"));
     const regime = el("td", "l");
     if (a.regime) { const tone = REGIME_TONES[a.regime] || ["", "●"]; regime.append(badge(tone[0], tone[1], a.regime, "small")); regime.firstChild.style.margin = "0"; }
@@ -947,16 +1289,16 @@ function renderCatalogue() {
     tr.append(el("td", "", a.range_low_pct === null ? "—" : signed(a.range_low_pct, 1) + " % à " + signed(a.range_high_pct, 1) + " %"));
     body.append(tr);
   });
-  if (!rows.length) { const tr = el("tr"), td = el("td", "empty", "Aucun actif ne correspond à cette recherche."); td.colSpan = 10; tr.append(td); body.append(tr); }
+  if (!rows.length) { const tr = el("tr"), td = el("td", "empty", "Aucun actif ne correspond à cette recherche."); td.colSpan = 11; tr.append(td); body.append(tr); }
   body.classList.remove("rows-in"); void body.offsetWidth; body.classList.add("rows-in");
   document.getElementById("cat-count").textContent = rows.length + " actif(s) sur " + catalogue.assets.length;
-  document.querySelectorAll("#cat-table th").forEach(th => th.setAttribute("aria-sort",
+  document.querySelectorAll("#cat-table th[data-key]").forEach(th => th.setAttribute("aria-sort",
     th.dataset.key === catSort.key ? (catSort.dir > 0 ? "ascending" : "descending") : "none"));
 }
 
 function catalogueSkeleton() {
   const body = document.getElementById("cat-body"); body.replaceChildren();
-  for (let i = 0; i < 9; i++) { const tr = el("tr"), td = el("td"); td.colSpan = 10; const bar = el("div", "skeleton"); bar.style.height = "22px"; td.append(bar); tr.append(td); body.append(tr); }
+  for (let i = 0; i < 9; i++) { const tr = el("tr"), td = el("td"); td.colSpan = 11; const bar = el("div", "skeleton"); bar.style.height = "22px"; td.append(bar); tr.append(td); body.append(tr); }
 }
 
 async function loadCatalogue() {
@@ -983,7 +1325,7 @@ async function loadCatalogue() {
 }
 document.getElementById("cat-search").addEventListener("input", renderCatalogue);
 document.getElementById("cat-category").addEventListener("change", renderCatalogue);
-document.querySelectorAll("#cat-table th").forEach(th => {
+document.querySelectorAll("#cat-table th[data-key]").forEach(th => {
   th.tabIndex = 0; th.setAttribute("role", "columnheader");
   const sort = () => {
     const numeric = !["name", "category", "regime"].includes(th.dataset.key);
@@ -1009,6 +1351,7 @@ function showTab(name, keepScroll) {
   const active = tabs.find(b => b.dataset.tab === name);
   if (active && active.scrollIntoView) active.scrollIntoView({ block: "nearest", inline: "center", behavior: REDUCED ? "auto" : "smooth" });
   if (name === "catalogue") loadCatalogue();
+  if (name === "analyses" && !catalogue) loadCatalogue().then(() => { if (catalogue && data) renderAnalyses(); });
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   if (!keepScroll) window.scrollTo({ top: 0 });
 }

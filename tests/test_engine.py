@@ -349,6 +349,12 @@ def test_catalogue_construit_reutilise_et_protege(monkeypatch):
     monkeypatch.setattr(fresh_module, "published", lambda url, timeout=20: recent)
     calls.clear()
     assert fresh_module.load_or_build("https://x/catalogue.json", now=now, categories=categories, fetch=fetch) is recent and calls == []
+    # Un catalogue récent mais publié avant l'ajout des mini-courbes est refait tout de suite.
+    bare = {**recent, "assets": [{k: v for k, v in asset.items() if k != "spark"} for asset in built["assets"]]}
+    monkeypatch.setattr(fresh_module, "published", lambda url, timeout=20: bare)
+    assert fresh_module.load_or_build("https://x/catalogue.json", now=now, categories=categories, fetch=fetch, workers=1) is not bare and calls
+    monkeypatch.setattr(fresh_module, "published", lambda url, timeout=20: recent)
+    calls.clear()
     old = {**recent, "generated_at": "2026-12-23T06:00:00Z"}
     monkeypatch.setattr(fresh_module, "published", lambda url, timeout=20: old)
     rebuilt = fresh_module.load_or_build("https://x/catalogue.json", now=now, categories=categories, fetch=fetch, workers=1)
@@ -378,3 +384,34 @@ def test_suivi_simple_d_un_actif_trop_recent(monkeypatch, tmp_path):
     assert simple["ticker"] == "ANT" and simple["simple"] is True and "23 séances" in simple["note"] and simple["name"] == "Anthropic, PBC"
     assert payload["errors"] == {"ZZZ": "symbole inconnu"}  # une vraie erreur reste une erreur
     assert json.loads((tmp_path / "site" / "catalogue.json").read_text(encoding="utf-8"))["assets"] == []
+
+
+def test_fiche_de_synthese_d_une_analyse():
+    import brief
+
+    row = {
+        "ticker": "AAA", "entry_price": 100.0, "invalidation_price": None, "position_size_pct": 0.0,
+        "models": json.dumps({"news": "m1", "cio": "m2"}),
+        "decision_json": json.dumps({
+            "decision": {"these_haussiere": ["Fondamentaux : le chiffre d'affaires `progresse` de **12 %**.", "Sans titre ni deux-points"],
+                         "these_baissiere": ["Technique — la tendance reste baissière."], "scenario_haussier": "Reprise.", "scenario_baissier": "",
+                         "justification_incertitude": "Signaux contradictoires.", "limites": ["Titres seulement."]},
+            "recommendation": {"confidence_cap": 60, "size_meaning": "aucune position nouvelle", "band_low": 90.0, "band_high": 110.0},
+            "fundamentals": {"years": [{}], "last_fiscal_year": "2026-01-31", "per": 14.5, "per_median_history": 46.2, "roe_pct": None,
+                             "signals": [{"tone": "favorable", "text": "Croissance."}]}}),
+        "risk_json": json.dumps({"niveau_risque": "élevé", "argument_le_plus_fort": "Rien n'est démontré.",
+                                 "scenarios_baisse": [{"titre": "Rechute", "gravite": "élevée", "declencheur": "Cassure."}, "illisible"]}),
+        "news_json": json.dumps({"disponible": True, "n_titres": 44, "analyse": {"sentiment": "négatif", "score_sentiment": -2,
+                                 "catalyseurs": [{"titre": "Résultats", "impact": "haussier", "echeance": "janvier", "description": "Publication."}]}}),
+    }
+    sheet = brief.build(row)
+    assert sheet["bull"][0] == {"label": "Fondamentaux", "text": "le chiffre d'affaires progresse de 12 %."}  # marques de mise en forme retirées
+    assert sheet["bull"][1]["label"] is None and sheet["bear"][0]["label"] == "Technique"
+    assert [s["kind"] for s in sheet["scenarios"]] == ["haussier"]  # un scénario vide n'est pas affiché
+    assert sheet["band_low"] == 90.0 and sheet["invalidation_price"] is None and sheet["confidence_cap"] == 60
+    assert sheet["downside"] == [{"title": "Rechute", "severity": "élevée", "trigger": "Cassure."}]
+    assert sheet["news"]["available"] and sheet["news"]["catalysts"][0]["impact"] == "haussier" and sheet["news"]["headlines"] == 44
+    assert [m["label"] for m in sheet["accounts"]["metrics"]] == ["Cours / bénéfice (PER)"] and "46,2" in sheet["accounts"]["metrics"][0]["hint"]
+    # Une ligne sans décision lisible ne donne pas de fiche : la page garde alors le rapport seul.
+    assert brief.build({"decision_json": "pas du json"}) is None and brief.build({"decision_json": None}) is None
+    assert brief.build({**row, "risk_json": None, "news_json": "[]"})["news"]["available"] is False

@@ -24,6 +24,7 @@ from pathlib import Path
 import os
 
 import alerts
+import brief
 import catalogue
 import database
 import watcher
@@ -56,14 +57,22 @@ def _clean(value):
     return value
 
 
-def _history(ticker: str, points: int = 252) -> tuple[list[float], list[str]]:
-    """Clôtures de la dernière année et leurs dates, pour la courbe de la fiche."""
+def _history(ticker: str, points: int = 504) -> tuple[list[float], list[str]]:
+    """Clôtures des deux dernières années et leurs dates, pour la courbe de la fiche."""
     try:
         frame, _ = fetch_ohlcv(ticker, years=2)
         close = frame["Close"].dropna().iloc[-points:]
         return [round(float(v), 6) for v in close], [stamp.strftime("%Y-%m-%d") for stamp in close.index]
     except Exception:
         return [], []
+
+
+def _brief(row: dict) -> dict | None:
+    try:
+        return brief.build(row)
+    except Exception as exc:  # une analyse ancienne ou incomplète garde son rapport, sans fiche de synthèse
+        log.warning("fiche de synthèse impossible pour %s : %s", row.get("ticker"), exc)
+        return None
 
 
 def _analysis(row: dict, display_mode: str) -> dict:
@@ -76,6 +85,8 @@ def _analysis(row: dict, display_mode: str) -> dict:
         "invalidation": row.get("invalidation_price"),
         # Le rapport passe par le convertisseur maison, qui échappe tout le HTML.
         "report_html": markdown_to_html(row.get("report_md") or ""),
+        # Les mêmes éléments, rangés pour une lecture rapide : repris de la base, sans rappeler de modèle.
+        "brief": _brief(row),
     }
 
 
@@ -120,7 +131,7 @@ def build_data(settings: Settings | None = None, now: datetime | None = None, wa
     for label, ticker in MARKETS.items():
         quote = live_quote(ticker)
         if quote:
-            markets.append({"label": label, "ticker": ticker, **quote})
+            markets.append({"label": label, "ticker": ticker, **quote, "spark": _history(ticker, 30)[0]})
 
     cards, errors = opportunity.scan(settings.watchlist, capital=10_000.0, settings=settings)
     try:
@@ -261,6 +272,11 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
             log.warning("veille des actualités interrompue : %s", exc)
     data = build_data(settings, watch=watch)
     (out / "index.html").write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
+    fonts = TEMPLATE.parent / "fonts"  # police embarquée : même rendu sur tous les appareils, sans serveur tiers
+    if fonts.is_dir():
+        (out / "fonts").mkdir(exist_ok=True)
+        for font in fonts.glob("*.woff2"):
+            (out / "fonts" / font.name).write_bytes(font.read_bytes())
     (out / ".nojekyll").write_text("", encoding="utf-8")  # GitHub Pages sert les fichiers tels quels
     try:  # le catalogue est facultatif : son absence ne doit jamais empêcher la publication de la page
         listing = catalogue.load_or_build(_catalogue_url())
