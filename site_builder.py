@@ -154,6 +154,22 @@ def build_data(settings: Settings | None = None, now: datetime | None = None) ->
     calibration.sort(key=lambda c: order.index(c["horizon"]) if c["horizon"] in order else 99)
 
     roles = {"news": "Lecture des actualités", "risk": "Avocat du diable", "cio": "Décision"}
+    # État de préparation : le même contrôle que celui fait avant une analyse (clés, comptes, solde).
+    # Il dit quel service servirait chaque modèle si une analyse partait maintenant.
+    services = {"anthropic": "votre compte Anthropic", "openrouter": "OpenRouter"}
+    try:
+        import preflight
+
+        report = preflight.check(1, settings)
+        served = report["served_by"] or {role: (settings.model_for(role), settings.provider_for(role)) for role in roles}
+        readiness = {"ok": report["ok"], "notes": [note[:260] for note in report["notes"]],
+                     "blocking": [reason[:320] for reason in report["blocking"]]}
+    except Exception as exc:
+        log.warning("état de préparation illisible : %s", exc)
+        served = {role: (settings.model_for(role), settings.provider_for(role)) for role in roles}
+        readiness = None
+    lineup = [{"role": label, "model": served[role][0], "service": services.get(served[role][1], served[role][1])}
+              for role, label in roles.items()]
     repository = os.environ.get("GITHUB_REPOSITORY", "").strip()
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
     analyses = sorted(
@@ -165,7 +181,8 @@ def build_data(settings: Settings | None = None, now: datetime | None = None) ->
         "api": _api_usage(settings),
         "analyses": analyses[:12],
         "incidents": database.recent_incidents(8, settings.db_path),
-        "lineup": [{"role": label, "model": settings.model_for(role)} for role, label in roles.items()],
+        "lineup": lineup,
+        "readiness": readiness,
         "analysis_url": f"{server}/{repository}/actions/workflows/daily_analysis.yml" if repository else None,
         "analysis_cost": "0,40 $",
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
