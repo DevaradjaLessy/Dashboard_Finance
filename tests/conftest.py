@@ -115,3 +115,12 @@ def _isolation(tmp_path, monkeypatch):
     import usage_log
 
     monkeypatch.setattr(usage_log, "eur_per_usd", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_preflight_network(monkeypatch):
+    """Le contrôle avant paiement appelle le réseau : il est neutralisé, sauf dans ses propres tests."""
+    import preflight
+
+    monkeypatch.setattr(preflight, "check", lambda n_assets, settings=None: {
+        "ok": True, "notes": [], "blocking": [], "served_by": {}})

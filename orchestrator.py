@@ -88,6 +88,17 @@ def _record(result: AnalysisResult) -> dict:
     }
 
 
+def _cached(schema, ticker: str, entry_date: str, role: str, settings: Settings):
+    """Sortie d'agent en réserve pour cette séance, ou None (absente ou illisible)."""
+    payload = database.cache_get(ticker, entry_date, role, settings.db_path)
+    if payload is None:
+        return None
+    try:
+        return schema.model_validate_json(payload)
+    except Exception:
+        return None
+
+
 def run_analysis(
     ticker: str,
     settings: Settings | None = None,
@@ -126,11 +137,27 @@ def run_analysis(
     step("Analyse fondamentale")
     result.fundamentals = load_fundamentals(ticker)
 
-    step("Lecture des actualités")
-    result.news = news_agent.run(ticker, settings)
+    # Une étape déjà obtenue (et payée) pour cette séance est réutilisée : si la décision échoue,
+    # relancer l'analyse ne repaie ni les actualités ni l'avocat du diable.
+    result.news = _cached(news_agent.NewsReport, ticker, quant.as_of, "news", settings) if save else None
+    if result.news is None:
+        step("Lecture des actualités")
+        result.news = news_agent.run(ticker, settings)
+        if save and result.news.analyse is not None:
+            database.cache_put(ticker, quant.as_of, "news", settings.model_for("news"),
+                               result.news.model_dump_json(), settings.db_path)
+    else:
+        step("Lecture des actualités (déjà faite pour cette séance, réutilisée)")
 
-    step("Avocat du diable")
-    result.risk = risk_agent.run(quant, result.news, settings, result.fundamentals)
+    result.risk = _cached(risk_agent.RiskAnalysis, ticker, quant.as_of, "risk", settings) if save else None
+    if result.risk is None:
+        step("Avocat du diable")
+        result.risk = risk_agent.run(quant, result.news, settings, result.fundamentals)
+        if save:
+            database.cache_put(ticker, quant.as_of, "risk", settings.model_for("risk"),
+                               result.risk.model_dump_json(), settings.db_path)
+    else:
+        step("Avocat du diable (déjà fait pour cette séance, réutilisé)")
 
     step("Arbitrage du CIO")
     result.decision = cio_agent.decide(quant, result.news, result.risk, settings, result.fundamentals, position)

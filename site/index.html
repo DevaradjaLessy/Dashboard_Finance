@@ -151,6 +151,11 @@ table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-al
     </div>
     <h2>Dernières analyses</h2>
     <div id="analyses" class="cards"></div>
+    <section id="incidents-section" hidden>
+      <h2>Incidents récents</h2>
+      <div class="card"><ul id="incidents" class="plain"></ul></div>
+      <p class="note">Pannes et replis survenus pendant les analyses, du plus récent au plus ancien.</p>
+    </section>
   </div>
 
   <div class="panel" data-panel="fiabilite" hidden>
@@ -415,6 +420,11 @@ function renderAnalyses() {
   } else {
     holder.append(el("span", "muted", "En local : bouton « Analyse avancée » du tableau de bord, ou python main.py SYMBOLE."));
   }
+  const incidents = document.getElementById("incidents"); incidents.replaceChildren();
+  document.getElementById("incidents-section").hidden = !(data.incidents || []).length;
+  (data.incidents || []).forEach(i => { const li = el("li");
+    li.append(el("strong", "", i.subject + " "), el("span", "", i.message), el("span", "muted", " — " + hour(i.created_at)));
+    incidents.append(li); });
   const box = document.getElementById("analyses"); box.replaceChildren();
   if (!(data.analyses || []).length) box.append(el("div", "card empty", "Aucune analyse avancée enregistrée pour l'instant."));
   (data.analyses || []).forEach(a => {

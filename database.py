@@ -340,6 +340,69 @@ def get_prediction(prediction_id: int, db_path: Path | str | None = None) -> dic
     return dict(row) if row else None
 
 
+EXTRA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS incidents (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    subject    TEXT NOT NULL,      -- actif ou agent concerné
+    message    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_cache (
+    ticker     TEXT NOT NULL,
+    entry_date TEXT NOT NULL,      -- séance analysée
+    role       TEXT NOT NULL,      -- news ou risk
+    model      TEXT NOT NULL,
+    payload    TEXT NOT NULL,      -- sortie de l'agent, en JSON
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (ticker, entry_date, role)
+);
+"""
+
+
+def record_incident(subject: str, message: str, db_path: Path | str | None = None) -> None:
+    """Garde une trace d'une panne ou d'un repli, pour l'afficher (le journal GitHub n'est pas toujours lu).
+    Ne lève jamais d'erreur."""
+    try:
+        with connect(db_path) as conn:
+            conn.executescript(EXTRA_SCHEMA)
+            conn.execute("INSERT INTO incidents (created_at, subject, message) VALUES (?, ?, ?)",
+                         (datetime.now(timezone.utc).isoformat(timespec="seconds"), subject, message[:600]))
+    except Exception as exc:
+        log.warning("incident non enregistré (%s)", exc)
+
+
+def recent_incidents(limit: int = 10, db_path: Path | str | None = None) -> list[dict]:
+    try:
+        with connect(db_path) as conn:
+            conn.executescript(EXTRA_SCHEMA)
+            rows = conn.execute("SELECT created_at, subject, message FROM incidents ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
+    except Exception:
+        return []
+
+
+def cache_get(ticker: str, entry_date: str, role: str, db_path: Path | str | None = None) -> str | None:
+    """Sortie déjà obtenue (et payée) d'un agent pour cette séance, ou None."""
+    try:
+        with connect(db_path) as conn:
+            conn.executescript(EXTRA_SCHEMA)
+            row = conn.execute("SELECT payload FROM agent_cache WHERE ticker = ? AND entry_date = ? AND role = ?",
+                               (ticker.upper(), entry_date, role)).fetchone()
+        return row["payload"] if row else None
+    except Exception:
+        return None
+
+
+def cache_put(ticker: str, entry_date: str, role: str, model: str, payload: str, db_path: Path | str | None = None) -> None:
+    try:
+        with connect(db_path) as conn:
+            conn.executescript(EXTRA_SCHEMA)
+            conn.execute("INSERT OR REPLACE INTO agent_cache (ticker, entry_date, role, model, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                         (ticker.upper(), entry_date, role, model, payload, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+    except Exception as exc:
+        log.warning("étape non mise en réserve (%s)", exc)
+
+
 def last_entry_date(ticker: str, db_path: Path | str | None = None) -> str | None:
     """Séance de la dernière analyse enregistrée pour cet actif, ou None."""
     with connect(db_path) as conn:

@@ -146,6 +146,15 @@ def advanced_analysis(card: op.AssetCard) -> None:
         st.info("Aucune clé de modèle n'est configurée (OPENROUTER_API_KEY ou ANTHROPIC_API_KEY dans le fichier .env).")
         return
     if st.button(f"Lancer l'analyse avancée de {card.ticker}", key=f"advanced-{card.ticker}"):
+        import preflight
+
+        check = preflight.check(1, settings)  # gratuit : clés, modèles, solde
+        for note in check["notes"]:
+            st.caption(note)
+        if not check["ok"]:
+            for reason in check["blocking"]:
+                st.error(f"Analyse non lancée — {reason}")
+            return
         try:
             with st.status("Analyse avancée en cours…", expanded=True) as status:
                 result = run_analysis(card.ticker, settings, on_step=st.write, position=pf.situation(card.ticker, settings))

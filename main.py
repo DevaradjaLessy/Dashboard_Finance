@@ -214,6 +214,22 @@ def analyse_tickers(tickers: list[str], args: argparse.Namespace) -> tuple[list[
             print(f"\nPlafond mensuel de {settings.monthly_budget_eur:.0f} EUR atteint : aucune analyse rédigée "
                   "n'est lancée (--force pour passer outre, MONTHLY_BUDGET_EUR pour le modifier).")
             return results, failures
+    # Contrôle gratuit avant de payer quoi que ce soit : clés, modèles, solde.
+    import preflight
+
+    report = preflight.check(len(tickers), settings)
+    for note in report["notes"]:
+        print(f"Contrôle : {note}")
+        if "inutilisable" in note:
+            database.record_incident("contrôle", note)
+    if not report["ok"]:
+        for reason in report["blocking"]:
+            print(f"\nAnalyse non lancée — {reason}")
+            database.record_incident("contrôle", f"Analyse non lancée — {reason}")
+        return results, len(tickers)
+    settings = get_settings()  # le contrôle a pu basculer les modèles Claude vers OpenRouter
+    print("Modèles : " + " ; ".join(f"{role} = {model} ({provider})" for role, (model, provider) in report["served_by"].items()))
+
     for ticker in tickers:
         if not args.force and settings.analysis_every_days > 1:
             last = database.last_entry_date(ticker)
@@ -232,10 +248,12 @@ def analyse_tickers(tickers: list[str], args: argparse.Namespace) -> tuple[list[
         except (DataError, QuantError, LLMError) as exc:
             failures += 1
             log.error("%s : analyse impossible — %s", ticker, exc)
+            database.record_incident(ticker, f"Analyse impossible — {exc}")
             continue
         except Exception as exc:  # une panne imprévue sur un actif ne doit pas arrêter les autres
             failures += 1
             log.exception("%s : erreur inattendue (%s)", ticker, type(exc).__name__)
+            database.record_incident(ticker, f"Erreur inattendue ({type(exc).__name__}) — {exc}")
             continue
 
         if result.skipped:
@@ -276,6 +294,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-save", action="store_true", help="n'enregistre pas la recommandation")
     parser.add_argument("--journal", action="store_true",
                         help="enregistre les fourchettes du jour et juge celles arrivées à échéance (sans LLM)")
+    parser.add_argument("--check", action="store_true",
+                        help="vérifie sans rien dépenser que les clés, les modèles et le solde permettent une analyse")
     parser.add_argument("--spend", action="store_true",
                         help="affiche la dépense de modèles du mois et signale les paliers franchis")
     parser.add_argument("--force", action="store_true", help="relance l'analyse même si elle existe déjà")
@@ -290,9 +310,22 @@ def main(argv: list[str] | None = None) -> int:
     # Majuscules et dédoublonnage : « aaa » et « AAA » ne font qu'une analyse.
     requested = list(args.tickers) + (list(get_settings().watchlist) if args.watchlist else [])
     tickers = list(dict.fromkeys(t.strip().upper() for t in requested if t.strip()))
-    if not (tickers or args.evaluate or args.stats or args.html or args.alerts or args.journal or args.spend):
+    if not (tickers or args.evaluate or args.stats or args.html or args.alerts or args.journal or args.spend or args.check):
         parser.print_help()
         return 2
+
+    if args.check:
+        import preflight
+
+        report = preflight.check(max(len(tickers), 1))
+        print("\n=== Contrôle avant analyse (aucune dépense) ===")
+        for role, (model, provider) in report["served_by"].items():
+            print(f"  {role:<5} {model} — servi par {provider}")
+        for line in report["notes"] + report["blocking"]:
+            print(f"  {line}")
+        print("  Résultat : " + ("l'analyse peut partir." if report["ok"] else "l'analyse ne partirait pas."))
+        if not (args.evaluate or args.stats or args.html or args.alerts or args.journal or args.spend):
+            return 0 if report["ok"] else 1
 
     if args.evaluate:
         try:

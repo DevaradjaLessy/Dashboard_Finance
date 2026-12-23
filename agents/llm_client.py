@@ -15,6 +15,7 @@ sa propre clé API : voir config.py.
 from __future__ import annotations
 
 import logging
+import re
 from functools import lru_cache
 from typing import TypeVar
 
@@ -102,59 +103,69 @@ def call_structured(
         "output_config": {"effort": settings.effort_for(role)},
     }
 
+    def served_by_openrouter(reason: str, exc: Exception) -> T:
+        """L'API Anthropic a échoué : sert le même modèle par OpenRouter si une clé existe, sinon explique."""
+        import database
+
+        if not settings.openrouter_key_for(role):
+            raise LLMError(reason) from exc
+        from agents import openrouter_client
+
+        detail = re.sub(r"sk-[A-Za-z0-9_-]+", "[clé]", f"{type(exc).__name__} : {exc}")[:300]
+        log.warning("agent %s : API Anthropic en échec (%s), repli sur OpenRouter", role, detail)
+        database.record_incident(role, f"API Anthropic en échec, modèle servi par OpenRouter à la place — {detail}", settings.db_path)
+        try:
+            return openrouter_client.structured(
+                model, settings.effort_for(role), settings.openrouter_key_for(role), system, user, schema,
+                who=f"agent {role}", role=role,
+            )
+        except openrouter_client.OpenRouterError as fallback_error:
+            raise LLMError(f"{reason} Repli sur OpenRouter impossible : {fallback_error}") from fallback_error
+
+    use_beta = _use_fallbacks(settings, model)
     last_problem = "réponse vide"
     for attempt in (1, 2):  # une seconde tentative si la sortie ne respecte pas le schéma
         try:
             client = _client(settings.api_key_for(role))
-            if _use_fallbacks(settings, model):
-                response = client.beta.messages.parse(
-                    betas=[FALLBACK_BETA], fallbacks="default", **request
-                )
-            else:
+            try:
+                if use_beta:
+                    response = client.beta.messages.parse(betas=[FALLBACK_BETA], fallbacks="default", **request)
+                else:
+                    response = client.messages.parse(**request)
+            except anthropic.BadRequestError:
+                if not use_beta:
+                    raise
+                # L'option de repli côté serveur peut être refusée pour ce compte : on réessaie sans elle.
+                log.warning("agent %s : requête refusée avec l'option de repli, nouvel essai sans elle", role)
+                use_beta = False
                 response = client.messages.parse(**request)
         except (pydantic.ValidationError, ValueError) as exc:
             # JSON tronqué ou invalide : le SDK le signale à la lecture de la réponse.
             last_problem = f"sortie non conforme au schéma ({type(exc).__name__})"
             log.warning("agent %s, tentative %d : %s", role, attempt, last_problem)
             continue
-        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
-            # Clé Anthropic refusée ou sans accès à ce modèle : si une clé OpenRouter existe, le même
-            # modèle Claude est servi par OpenRouter plutôt que de perdre l'analyse en cours.
-            if settings.openrouter_key_for(role):
-                from agents import openrouter_client
-
-                log.warning("agent %s : clé Anthropic refusée (%s), repli sur OpenRouter", role, type(exc).__name__)
-                try:
-                    return openrouter_client.structured(
-                        model, settings.effort_for(role), settings.openrouter_key_for(role), system, user, schema,
-                        who=f"agent {role}", role=role,
-                    )
-                except openrouter_client.OpenRouterError as fallback_error:
-                    raise LLMError(str(fallback_error)) from fallback_error
-            if isinstance(exc, anthropic.PermissionDeniedError):
-                raise LLMError(f"agent {role} : cette clé n'a pas accès au modèle {model}.") from exc
-            raise LLMError(
-                f"agent {role} : clé API refusée. Vérifiez ANTHROPIC_API_KEY "
-                f"(ou ANTHROPIC_API_KEY_{role.upper()})."
-            ) from exc
+        except anthropic.AuthenticationError as exc:
+            return served_by_openrouter(
+                f"agent {role} : clé API refusée. Vérifiez ANTHROPIC_API_KEY (ou ANTHROPIC_API_KEY_{role.upper()}).", exc)
+        except anthropic.PermissionDeniedError as exc:
+            return served_by_openrouter(f"agent {role} : cette clé n'a pas accès au modèle {model}.", exc)
         except anthropic.NotFoundError as exc:
-            raise LLMError(f"agent {role} : modèle inconnu « {model} ».") from exc
+            return served_by_openrouter(f"agent {role} : modèle inconnu « {model} ».", exc)
         except anthropic.RateLimitError as exc:
-            raise LLMError(f"agent {role} : quota atteint, réessayez plus tard.") from exc
+            return served_by_openrouter(f"agent {role} : quota atteint, réessayez plus tard.", exc)
         except anthropic.APIStatusError as exc:
-            raise LLMError(f"agent {role} : erreur API {exc.status_code} — {exc.message}") from exc
+            return served_by_openrouter(f"agent {role} : erreur API {exc.status_code} — {exc.message}", exc)
         except anthropic.APIConnectionError as exc:
-            raise LLMError(f"agent {role} : connexion à l'API impossible.") from exc
+            return served_by_openrouter(f"agent {role} : connexion à l'API impossible.", exc)
         except anthropic.AnthropicError as exc:
-            raise LLMError(f"agent {role} : {exc}") from exc
+            return served_by_openrouter(f"agent {role} : {exc}", exc)
         except TypeError as exc:
             # Le SDK signale ainsi l'absence totale d'identifiants.
             if "authentication" not in str(exc).lower():
                 raise
-            raise LLMError(
+            return served_by_openrouter(
                 f"agent {role} : aucune clé de modèle. Renseignez ANTHROPIC_API_KEY ou "
-                "OPENROUTER_API_KEY (fichier .env en local, secret du dépôt sur GitHub)."
-            ) from exc
+                "OPENROUTER_API_KEY (fichier .env en local, secret du dépôt sur GitHub).", exc)
 
         import usage_log
 

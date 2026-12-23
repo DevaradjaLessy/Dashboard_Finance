@@ -164,6 +164,7 @@ def build_data(settings: Settings | None = None, now: datetime | None = None) ->
     return _clean({
         "api": _api_usage(settings),
         "analyses": analyses[:12],
+        "incidents": database.recent_incidents(8, settings.db_path),
         "lineup": [{"role": label, "model": settings.model_for(role)} for role, label in roles.items()],
         "analysis_url": f"{server}/{repository}/actions/workflows/daily_analysis.yml" if repository else None,
         "analysis_cost": "0,40 $",
