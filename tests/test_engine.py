@@ -545,3 +545,27 @@ def test_catalogue_conserve_prioritaire(tmp_path, monkeypatch):
     monkeypatch.setattr(real, "published", lambda url, timeout=20: (_ for _ in ()).throw(AssertionError("la page publiée ne doit pas être relue")))
     assert real.load_or_build("https://x/catalogue.json", now=now, state_path=path, categories={"A": ["AAA"]}) == recent
     assert real.kept(tmp_path / "absent.json") is None and real.kept(None) is None
+
+
+def test_journal_des_publications(tmp_path, monkeypatch):
+    import site_builder
+
+    monkeypatch.setenv("WATCH_STATE_PATH", str(tmp_path / "etat" / "watch.json"))
+    monkeypatch.setenv("GITHUB_WORKFLOW", "Page en direct")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.setenv("RUN_SCHEDULE", "7,37 6-21 * * 1-5")
+    monkeypatch.setenv("GITHUB_RUN_NUMBER", "120")
+    first = site_builder._record_run("2026-12-23T17:22:00Z")
+    monkeypatch.setenv("GITHUB_RUN_NUMBER", "121")
+    second = site_builder._record_run("2026-12-23T19:41:00Z")
+    assert [r["number"] for r in second] == [120, 121] and first[0]["event"] == "schedule" and second[1]["schedule"].startswith("7,37")
+    # Journal borné, et fichier abîmé toléré.
+    (tmp_path / "etat" / "runs.json").write_text("pas du json", encoding="utf-8")
+    assert len(site_builder._record_run("2026-12-23T20:07:00Z")) == 1
+    for i in range(site_builder.MAX_RUNS + 5):
+        runs = site_builder._record_run(f"2026-12-24T00:{i % 60:02d}:00Z")
+    assert len(runs) == site_builder.MAX_RUNS
+    # Hors GitHub et sans dossier conservé : une seule ligne, rien d'écrit.
+    for name in ("WATCH_STATE_PATH", "GITHUB_WORKFLOW", "GITHUB_EVENT_NAME", "GITHUB_RUN_NUMBER", "RUN_SCHEDULE"):
+        monkeypatch.delenv(name, raising=False)
+    assert site_builder._record_run("2026-12-24T08:00:00Z") == [{"at": "2026-12-24T08:00:00Z", "workflow": "local", "event": "local", "schedule": "", "number": None, "attempt": None}]

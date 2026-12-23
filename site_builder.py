@@ -90,6 +90,43 @@ def _analysis(row: dict, display_mode: str) -> dict:
     }
 
 
+MAX_RUNS = 60  # publications gardées dans le journal de régularité
+
+
+def _record_run(generated_at: str) -> list[dict]:
+    """Journal des dernières publications de la page : heure, numéro d'exécution et déclencheur.
+
+    Les exécutions planifiées de GitHub peuvent être retardées ou sautées sans que rien ne le montre.
+    Ce journal, conservé d'une exécution à l'autre, rend la régularité réelle visible : un trou dans
+    les heures avec des numéros qui se suivent signifie que rien n'a démarré entre-temps ; des numéros
+    manquants, que des exécutions ont échoué ou ont été annulées.
+    """
+    def number(name: str) -> int | None:
+        value = os.environ.get(name, "").strip()
+        return int(value) if value.isdigit() else None
+
+    entry = {"at": generated_at, "workflow": os.environ.get("GITHUB_WORKFLOW", "").strip() or "local",
+             "event": os.environ.get("GITHUB_EVENT_NAME", "").strip() or "local", "schedule": os.environ.get("RUN_SCHEDULE", "").strip(),
+             "number": number("GITHUB_RUN_NUMBER"), "attempt": number("GITHUB_RUN_ATTEMPT")}
+    state = os.environ.get("WATCH_STATE_PATH", "").strip()
+    path = Path(state).parent / "runs.json" if state else None
+    history: list[dict] = []
+    if path is not None:
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            history = [r for r in loaded if isinstance(r, dict) and isinstance(r.get("at"), str)] if isinstance(loaded, list) else []
+        except (OSError, ValueError):
+            history = []
+    history = (history + [entry])[-MAX_RUNS:]
+    if path is not None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(history, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        except OSError as exc:
+            log.warning("journal des publications non conservé : %s", exc)
+    return history
+
+
 def _budget(settings: Settings, account: dict | None, watch_usd: float) -> dict | None:
     try:
         import budget
@@ -315,6 +352,7 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
             kept.write_text(text, encoding="utf-8")
     except Exception as exc:
         log.warning("catalogue non publié : %s", exc)
+    data["runs"] = _record_run(data["generated_at"])
     target = out / "data.json"
     target.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
     return target

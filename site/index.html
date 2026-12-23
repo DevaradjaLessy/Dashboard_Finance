@@ -443,6 +443,11 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
     <div class="section-head"><h2>Fiabilité mesurée</h2><span class="sub">objectif des fourchettes : 80 %</span></div>
     <div id="reliability" class="ribbon" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"></div>
     <p class="note" id="reliability-note"></p>
+    <section id="runs-section" hidden style="margin-top:24px">
+      <div class="section-head"><h2>Régularité des mises à jour</h2><span class="sub" id="runs-sub"></span></div>
+      <div class="card scroll" style="padding:8px 12px"><table class="mini" id="runs"></table></div>
+      <p class="note" id="runs-note"></p>
+    </section>
   </div>
 
   <div class="panel" role="tabpanel" id="panel-cles" data-panel="cles" aria-labelledby="tab-cles" hidden>
@@ -955,7 +960,7 @@ function render() {
   const errors = document.getElementById("errors"); errors.replaceChildren();
   Object.entries(data.errors || {}).forEach(([ticker, message]) => errors.append(el("p", "note", ticker + " : indisponible (" + message + ")")));
 
-  renderReliability(); renderApi(); renderBudget(); renderAnalyses();
+  renderReliability(); renderRuns(); renderApi(); renderBudget(); renderAnalyses();
   previous = current; firstRender = false;
   tick();
 }
@@ -1003,6 +1008,31 @@ function renderReliability() {
   stagger(rel);
   document.getElementById("reliability-note").textContent = data.calibration_note ||
     "Chaque analyse est jugée à 7 et 30 jours sur les cours réels ; ces taux sont ceux réellement mesurés, pas des promesses.";
+}
+
+/* Régularité réelle des publications : GitHub retarde ou saute parfois les exécutions planifiées. */
+function renderRuns() {
+  const runs = (data.runs || []).slice().reverse(), section = document.getElementById("runs-section"), table = document.getElementById("runs");
+  section.hidden = runs.length < 2; table.replaceChildren();
+  if (runs.length < 2) return;
+  const head = el("tr"); ["Publication", "Écart avec la précédente", "Déclencheur", "Exécution"].forEach((t, i) => head.append(el("th", i === 1 ? "n" : "", t))); table.append(head);
+  const names = { schedule: "horaire automatique", push: "envoi de code", workflow_dispatch: "lancement à la main", workflow_call: "après l'analyse du soir", local: "construction locale" };
+  const gaps = [];
+  runs.slice(0, 14).forEach((run, i) => {
+    const before = runs[i + 1], tr = el("tr"), gap = before ? Math.round((new Date(run.at) - new Date(before.at)) / 60000) : null;
+    if (gap !== null) gaps.push(gap);
+    const skipped = before && run.workflow === before.workflow && run.number && before.number ? run.number - before.number - 1 : 0;
+    tr.append(el("td", "", hour(run.at)));
+    const cell = el("td", "n", gap === null ? "—" : gap < 60 ? gap + " min" : Math.floor(gap / 60) + " h " + (gap % 60) + " min");
+    if (gap !== null && gap > 3 * data.refresh_minutes) cell.classList.add("down"); tr.append(cell);
+    tr.append(el("td", "", (names[run.event] || run.event) + (run.workflow === "Analyse quotidienne" ? " (travail du soir)" : "")));
+    tr.append(el("td", "", (run.number ? "n° " + run.number : "—") + (skipped > 0 ? " · " + skipped + " exécution(s) sans publication avant celle-ci" : "")));
+    table.append(tr);
+  });
+  const sorted = gaps.slice().sort((a, b) => a - b), median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
+  document.getElementById("runs-sub").textContent = median === null ? "" : "écart médian : " + (median < 60 ? median + " min" : Math.floor(median / 60) + " h " + (median % 60) + " min") + " · prévu : " + data.refresh_minutes + " min en semaine";
+  document.getElementById("runs-note").textContent = "Les mises à jour sont lancées par l'horloge de GitHub, qui retarde ou saute parfois ses exécutions planifiées sans prévenir. "
+    + "Un grand écart avec des numéros d'exécution qui se suivent signifie que rien n'a démarré entre-temps ; des numéros manquants, que des exécutions ont échoué ou ont été annulées.";
 }
 
 function renderApi() {
