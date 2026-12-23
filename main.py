@@ -222,7 +222,8 @@ def analyse_tickers(tickers: list[str], args: argparse.Namespace) -> tuple[list[
         # au fil des analyses, et mieux vaut s'arrêter avant un actif que de le payer à moitié.
         report = preflight.check(1, settings)
         for note in report["notes"]:
-            if note not in shown and "Solde OpenRouter :" not in note:
+            # Seules les dégradations sont gardées comme incidents, pas les constats favorables.
+            if note not in shown and ("inutilisable" in note or "insuffisant" in note or "sans crédit" in note):
                 database.record_incident("contrôle", note)
             if note not in shown:
                 print(f"Contrôle : {note}")
