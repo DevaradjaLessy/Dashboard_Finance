@@ -162,7 +162,10 @@ def evaluate(rule: Rule, data: pd.DataFrame) -> str | None:
         if average > 0 and last["Volume"] > x * average:
             return f"{t} : volume de {_num(last['Volume'] / average, 1)} fois sa moyenne de 20 séances."
     if rule.kind == "repli_depuis_plus_haut":
-        high = float(data["Close"].tail(252).max())
+        import forecasting
+
+        year = int(round(forecasting.bars_per_year(data["Close"]))) if len(data) > 30 else 252  # 365 séances pour une crypto
+        high = float(data["Close"].tail(year).max())
         drop = (close / high - 1) * 100
         if drop < -x:
             return f"{t} est à {_num(drop, 1)} % de son plus haut d'un an ({_num(high)})."

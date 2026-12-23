@@ -20,6 +20,7 @@ from config import Settings, get_settings
 from portfolio import MarketData, PortfolioSummary, to_base
 
 MIN_HISTORY = 60  # séances communes nécessaires pour mesurer quoi que ce soit
+MIN_WEEKS = 52  # semaines communes à partir desquelles corrélations et bêta se mesurent à la semaine
 FUND_CLASSES = ("ETF", "Fonds")  # déjà diversifiés : exclus du plafond par position
 CRASH_PCT = -20.0
 MARKET_SHOCKS = (-5.0, -10.0, -20.0, -30.0)  # scénarios de baisse de l'indice de référence
@@ -237,7 +238,8 @@ def assess(
         base.reason = "historique de cours insuffisant"
         base.excluded = excluded
         return base
-    returns = pd.DataFrame(series).dropna().pct_change().dropna()
+    prices = pd.DataFrame(series).dropna()
+    returns = prices.pct_change().dropna()
     if len(returns) < MIN_HISTORY:
         base.reason = f"seulement {len(returns)} séances communes entre les positions"
         base.excluded = excluded
@@ -257,7 +259,13 @@ def assess(
     window = max(int(round(sessions_per_year / 12)), 5)  # environ 30 jours calendaires
     rolling = pd.Series(curve).pct_change(window).dropna()
 
-    correlation = returns.corr()
+    # Les places ne ferment pas à la même heure (Paris 17 h 30, New York 22 h, cryptos à minuit UTC) : sur
+    # des rendements quotidiens, un même mouvement se répartit sur deux jours et la corrélation comme le
+    # bêta ressortent bien trop bas. Les mesures communes à plusieurs actifs se font donc à la semaine.
+    weekly = prices.resample("W-FRI").last().dropna().pct_change().dropna()
+    by_week = len(weekly) >= MIN_WEEKS
+    common = weekly if by_week else returns
+    correlation = common.corr()
     high_pairs = [
         (a, b, round(float(correlation.loc[a, b]), 2))
         for i, a in enumerate(correlation.columns)
@@ -279,11 +287,15 @@ def assess(
     if bench is not None and len(bench) >= MIN_HISTORY:
         bench_currency = market.quote_currency(settings.benchmark, summary.base_currency)
         try:
-            bench_returns = to_base(bench, bench_currency, market).pct_change()
+            bench_prices = to_base(bench, bench_currency, market)
+            if by_week:
+                bench_returns = bench_prices.resample("W-FRI").last().dropna().pct_change()
+            else:
+                bench_returns = bench_prices.pct_change()
             joined = pd.concat(
-                [pd.Series(portfolio_returns, index=returns.index), bench_returns], axis=1, join="inner"
+                [pd.Series(common.to_numpy() @ weights, index=common.index), bench_returns], axis=1, join="inner"
             ).dropna()
-            if len(joined) >= MIN_HISTORY and joined.iloc[:, 1].var() > 0:
+            if len(joined) >= (MIN_WEEKS if by_week else MIN_HISTORY) and joined.iloc[:, 1].var() > 0:
                 beta = float(joined.iloc[:, 0].cov(joined.iloc[:, 1]) / joined.iloc[:, 1].var())
                 for shock in MARKET_SHOCKS:
                     loss_pct = beta * shock
@@ -362,7 +374,7 @@ def assess(
         )
 
     conditional = conditional_var(pd.Series(portfolio_returns, index=returns.index))
-    covariance = returns.cov().to_numpy()
+    covariance = common.cov().to_numpy()  # parts de risque : mêmes rendements que les corrélations
     shares = []
     if len(weights) > 1 and np.all(np.diag(covariance) > 0):
         part, equal, minimal = (risk_contributions(covariance, weights), equal_risk_weights(covariance),

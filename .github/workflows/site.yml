@@ -56,8 +56,9 @@ jobs:
       - name: Installer les dépendances
         run: pip install --require-hashes -r requirements.lock
 
-      # Mémoire du veilleur d'actualités : conservée d'une exécution à l'autre, indépendamment de la
-      # publication de la page (l'état publié avec la page ne sert plus que de secours).
+      # Mémoire du veilleur d'actualités et dernier catalogue : conservés d'une exécution à l'autre,
+      # indépendamment de la publication de la page (la relecture de la page publiée échoue parfois
+      # depuis les serveurs de GitHub ; elle ne sert plus que de secours).
       - name: Retrouver la mémoire du veilleur
         uses: actions/cache/restore@v6
         with:
@@ -87,7 +88,7 @@ jobs:
 
       # Même si la suite échoue : ce que le veilleur vient de lire, payer et envoyer n'est pas refait.
       - name: Conserver la mémoire du veilleur
-        if: always() && hashFiles('.state/watch.json') != ''
+        if: always() && hashFiles('.state/**') != ''
         uses: actions/cache/save@v6
         with:
           path: .state

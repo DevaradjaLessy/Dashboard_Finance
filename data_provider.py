@@ -287,6 +287,9 @@ def live_quote(ticker: str, years: int = 1) -> dict:
     }
 
 
+CLOSE_MARGIN = pd.Timedelta(minutes=20)
+
+
 def drop_unfinished_bar(
     df: pd.DataFrame, session_end: pd.Timestamp | None = None, now: pd.Timestamp | None = None
 ) -> pd.DataFrame:
@@ -304,11 +307,13 @@ def drop_unfinished_bar(
         return df
     if session_end is not None:
         now = (now or pd.Timestamp.now(tz="UTC")).tz_convert(session_end.tz)
-        unfinished = df.index[-1].date() == session_end.date() and now < session_end
+        # Marge après l'heure de clôture : la source publie encore un cours différé pendant quelques
+        # minutes, qui n'est pas la clôture officielle.
+        unfinished = df.index[-1].date() == session_end.date() and now < session_end + CLOSE_MARGIN
         return df.iloc[:-1] if unfinished else df
+    # Heure de clôture inconnue : une bougie datée d'aujourd'hui n'est jamais tenue pour close.
     today = (now or pd.Timestamp.now(tz="UTC")).tz_convert("UTC").date()
-    trades_on_weekends = bool((df.index[-30:].dayofweek >= 5).any())
-    if trades_on_weekends and df.index[-1].date() >= today:
+    if df.index[-1].date() >= today:
         return df.iloc[:-1]
     return df
 

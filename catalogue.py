@@ -153,10 +153,27 @@ def published(url: str | None, timeout: int = 20) -> dict | None:
         return None
 
 
-def load_or_build(url: str | None = None, max_age_hours: float = MAX_AGE_HOURS, now: datetime | None = None, **kwargs) -> dict:
-    """Réutilise le catalogue publié s'il est récent, sinon le reconstruit."""
+def kept(path: Path | str | None) -> dict | None:
+    """Catalogue conservé d'une exécution à l'autre (fichier local), ou None."""
+    if not path:
+        return None
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) and isinstance(data.get("assets"), list) else None
+    except (OSError, ValueError):
+        return None
+
+
+def load_or_build(url: str | None = None, max_age_hours: float = MAX_AGE_HOURS, now: datetime | None = None,
+                  state_path: Path | str | None = None, **kwargs) -> dict:
+    """Réutilise le catalogue conservé ou publié s'il est récent, sinon le reconstruit.
+
+    Le fichier conservé passe en premier : la relecture de la page publiée échoue parfois depuis les
+    serveurs qui la construisent, et chaque échec coûtait une reconstruction complète (plus de trois
+    cents requêtes de cours).
+    """
     now = now or datetime.now(timezone.utc)
-    previous = published(url)
+    previous = kept(state_path) or published(url)
     if previous:
         try:
             age = now - datetime.strptime(previous["generated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)

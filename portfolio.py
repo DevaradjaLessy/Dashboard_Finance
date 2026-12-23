@@ -194,19 +194,54 @@ def list_transactions(db_path: Path | str | None = None) -> list[Transaction]:
     return [Transaction(**{k: row[k] for k in Transaction.model_fields}) for row in rows]
 
 
-def _check_journal(transactions: list[Transaction]) -> None:
-    """Refuse un journal où l'on vendrait plus de titres qu'on n'en détient."""
+def _check_journal(transactions: list[Transaction], splits: dict[str, list] | None = None) -> None:
+    """Refuse un journal où l'on vendrait plus de titres qu'on n'en détient.
+
+    `splits` (par symbole : liste de (date, rapport)) met les quantités à l'échelle d'aujourd'hui,
+    comme le fait la synthèse : 10 titres achetés avant une division 10 pour 1 en valent 100 ensuite.
+    """
     held: dict[str, float] = {}
     for tx in sorted(transactions, key=lambda t: (t.trade_date, t.id or 0)):
+        factor = 1.0
+        for when, ratio in (splits or {}).get(tx.ticker, []):
+            if tx.trade_date < when:
+                factor *= ratio
         if tx.kind == "ACHAT":
-            held[tx.ticker] = held.get(tx.ticker, 0.0) + tx.quantity
+            held[tx.ticker] = held.get(tx.ticker, 0.0) + tx.quantity * factor
         elif tx.kind == "VENTE":
-            held[tx.ticker] = held.get(tx.ticker, 0.0) - tx.quantity
+            held[tx.ticker] = held.get(tx.ticker, 0.0) - tx.quantity * factor
             if held[tx.ticker] < -1e-9:
                 raise PortfolioError(
                     f"vente de {tx.quantity:g} {tx.ticker} le {tx.trade_date} : "
                     "la quantité détenue à cette date est insuffisante"
                 )
+
+
+def _known_splits(tickers: set[str]) -> dict[str, list]:
+    """Divisions d'actions connues de la source de cours pour ces symboles (vide si indisponibles)."""
+    import data_provider
+
+    out = {}
+    for ticker in tickers:
+        try:
+            if "splits" not in data_provider.get_metadata(ticker):
+                data_provider.fetch_ohlcv(ticker, years=1)  # renseigne la fiche de l'actif
+            out[ticker] = list(data_provider.get_metadata(ticker).get("splits") or [])
+        except Exception:
+            out[ticker] = []
+    return out
+
+
+def _check_with_splits(transactions: list[Transaction]) -> None:
+    """Contrôle du journal ; s'il échoue sur les quantités saisies, il est refait à l'échelle des divisions
+    d'actions avant de refuser (une vente saisie après une division porte sur des titres multipliés)."""
+    try:
+        _check_journal(transactions)
+    except PortfolioError:
+        splits = _known_splits({t.ticker for t in transactions if t.kind == "VENTE"})
+        if not any(splits.values()):
+            raise
+        _check_journal(transactions, splits)
 
 
 def add_transaction(tx: Transaction, db_path: Path | str | None = None) -> int:
@@ -235,7 +270,7 @@ def add_transaction(tx: Transaction, db_path: Path | str | None = None) -> int:
     elif tx.quantity <= 0:
         raise PortfolioError("la quantité doit être positive")
 
-    _check_journal(list_transactions(db_path) + [tx])
+    _check_with_splits(list_transactions(db_path) + [tx])
     with connect(db_path) as conn:
         cursor = conn.execute(
             "INSERT INTO transactions (trade_date, ticker, kind, quantity, price, fees, currency, note, created_at) "
@@ -249,7 +284,7 @@ def add_transaction(tx: Transaction, db_path: Path | str | None = None) -> int:
 def delete_transaction(transaction_id: int, db_path: Path | str | None = None) -> None:
     """Supprime une opération, sauf si cela rendait une vente ultérieure impossible."""
     remaining = [t for t in list_transactions(db_path) if t.id != transaction_id]
-    _check_journal(remaining)
+    _check_with_splits(remaining)
     with connect(db_path) as conn:
         conn.execute("DELETE FROM transactions WHERE id = ?", (transaction_id,))
 

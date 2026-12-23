@@ -209,7 +209,12 @@ def test_bougie_du_jour_ecartee_tant_que_la_seance_n_est_pas_finie():
     crypto = make_ohlcv(400)
     crypto.index = pd.date_range(end="2026-12-16", periods=400, freq="D")
     assert qa.drop_unfinished_bar(crypto, None, now).index[-1] == pd.Timestamp("2026-12-15")
-    assert len(qa.drop_unfinished_bar(stock, None, now)) == 400  # action sans fiche : conservée
+    # Sans heure de clôture connue, une bougie datée d'aujourd'hui n'est jamais tenue pour close, même pour une action.
+    assert qa.drop_unfinished_bar(stock, None, now).index[-1] == pd.Timestamp("2026-12-15")
+    assert len(qa.drop_unfinished_bar(stock, None, now + pd.Timedelta(days=1))) == 400
+    # Quelques minutes après l'heure de clôture, le cours publié n'est pas encore la clôture officielle.
+    assert qa.drop_unfinished_bar(stock, close, close + pd.Timedelta(minutes=5)).index[-1] == pd.Timestamp("2026-12-15")
+    assert qa.drop_unfinished_bar(stock, close, close + pd.Timedelta(minutes=25)).index[-1] == pd.Timestamp("2026-12-16")
 
 
 def test_telegram_ligne_de_longueur_limite():

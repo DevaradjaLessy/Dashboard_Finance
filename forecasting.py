@@ -165,6 +165,8 @@ def load_reference() -> dict:
 # crise ; au-delà, elles n'apportent rien et la règle simple est gardée.
 # Changer de champion est une décision humaine, prise au vu du rapport de validation
 # et du journal des prévisions : rien ne le fait automatiquement.
+LOW_FLOOR = -0.99  # borne basse minimale : un cours ne devient pas négatif
+
 CHAMPION = {"name": "fourchettes-v2", "vol": "retour", "rule": "regime", "long_rule": "reference", "long_from_days": 150}
 CHALLENGERS: list[dict] = [
     {"name": "fourchettes-v1", "vol": "ewma", "rule": "actif"},  # méthode précédente, gardée comme témoin
@@ -218,9 +220,22 @@ def forecast(close: pd.Series, spec: dict | None = None, horizons: dict[str, int
             ref = tuple(ref_block[key]) if key in ref_block else None
             q_low, q_high, weight = shrunk_quantiles(z, h, ref)
         low, high = q_low * sigma, q_high * sigma
-        # Probabilité d'une baisse de 10 % ou plus : loi normale réglée sur la borne basse.
+        # Un rendement ne peut pas être inférieur à −100 % : pour un actif extrêmement volatil, la borne
+        # basse calculée peut passer en dessous. Elle est alors ramenée au plancher et signalée.
+        floored = low < LOW_FLOOR
+        low = max(low, LOW_FLOOR)
+        # Probabilité d'une baisse de 10 % ou plus. La loi normale réglée sur la borne basse sous-estime
+        # les fortes baisses à court horizon (queues épaisses) : elle est rapprochée de la fréquence
+        # réellement observée dans le passé de l'actif, à volatilité équivalente, selon son poids.
         scale = abs(low) / Z80 if low < 0 else sigma
-        prob_loss = 0.5 * (1 + math.erf((-0.10 / scale) / math.sqrt(2))) * 100 if scale > 0 else 0.0
+        normal = 0.5 * (1 + math.erf((-0.10 / scale) / math.sqrt(2))) if scale > 0 else 0.0
+        own = samples["z"].to_numpy()
+        n_own = effective_count(len(own), h)
+        if sigma > 0 and n_own > 0:
+            trust = n_own / (n_own + SHRINK_K)
+            prob_loss = (trust * float((own <= -0.10 / sigma).mean()) + (1 - trust) * normal) * 100
+        else:
+            prob_loss = normal * 100
         forward = (close.shift(-h) / close - 1).dropna()
         out.append({
             "horizon": label, "calendar_days": calendar_days, "bars": h,
@@ -229,6 +244,6 @@ def forecast(close: pd.Series, spec: dict | None = None, horizons: dict[str, int
             "own_weight": round(weight, 2), "n_independent": round(effective_count(len(z), h), 1),
             "prob_loss_10_pct": round(prob_loss, 1),
             "base_rate_up_pct": round(float((forward > 0).mean()) * 100, 1) if len(forward) > 50 else float("nan"),
-            "regime": regime, "model": spec["name"], "rule": rule,
+            "regime": regime, "model": spec["name"], "rule": rule, "floored": bool(floored),
         })
     return out

@@ -154,6 +154,36 @@ def _independent(rows: list[sqlite3.Row]) -> list[sqlite3.Row]:
     return kept
 
 
+DEFAULT_SAME_DATE_CORRELATION = 0.25  # retenue tant que le journal est trop court pour la mesurer
+MIN_DATES_TO_MEASURE = 8
+
+
+def design_effect(rows: list[sqlite3.Row]) -> float:
+    """De combien diviser le nombre de prévisions pour tenir compte des actifs jugés aux mêmes dates.
+
+    Des fourchettes émises le même jour sur des actifs corrélés réussissent ou échouent souvent
+    ensemble : dix actifs un même jour n'apportent pas dix observations indépendantes. Le facteur est
+    1 + (m − 1) × ρ, où m est le nombre moyen d'actifs par date et ρ la corrélation, entre actifs d'une
+    même date, du fait d'être « dedans » (estimée par analyse de variance, jamais négative).
+    """
+    groups: dict[str, list[int]] = {}
+    for row in rows:
+        groups.setdefault(row["made_on"], []).append(int(row["result"] == "dedans"))
+    total, k = sum(len(g) for g in groups.values()), len(groups)
+    if k == 0 or total == k:
+        return 1.0  # un seul actif par date : rien à corriger
+    average = total / k
+    rho = DEFAULT_SAME_DATE_CORRELATION
+    if k >= MIN_DATES_TO_MEASURE:
+        mean = sum(sum(g) for g in groups.values()) / total
+        between = sum(len(g) * (sum(g) / len(g) - mean) ** 2 for g in groups.values()) / (k - 1)
+        within = sum(sum((x - sum(g) / len(g)) ** 2 for x in g) for g in groups.values()) / (total - k)
+        m0 = (total - sum(len(g) ** 2 for g in groups.values()) / total) / (k - 1)
+        denominator = between + (m0 - 1) * within
+        rho = min(max((between - within) / denominator, 0.0), 1.0) if denominator > 0 else 0.0
+    return 1.0 + (average - 1) * rho
+
+
 def calibration(db_path: Path | str | None = None, role: str = "champion") -> list[dict]:
     """Couverture réelle des fourchettes jugées, par modèle et par horizon, avec verdict de dérive.
 
@@ -174,9 +204,14 @@ def calibration(db_path: Path | str | None = None, role: str = "champion") -> li
     for key in sorted(set(groups) | set(waiting)):
         judged = groups.get(key, [])
         independent = _independent(judged)
-        n, n_ind = len(judged), len(independent)
+        n, n_kept = len(judged), len(independent)
         inside = sum(r["result"] == "dedans" for r in judged)
-        inside_ind = sum(r["result"] == "dedans" for r in independent)
+        inside_kept = sum(r["result"] == "dedans" for r in independent)
+        # Le test compte des observations indépendantes : fenêtres sans recouvrement (ci-dessus), puis
+        # réduction pour les actifs jugés aux mêmes dates. Sans elle, les fausses alertes de dérive se
+        # multiplient à mesure que la liste de suivi grandit.
+        n_ind = int(n_kept / design_effect(independent)) if n_kept else 0
+        inside_ind = round(inside_kept / n_kept * n_ind) if n_kept else 0
         p_value = _binomial_two_sided(inside_ind, n_ind, TARGET_COVERAGE) if n_ind else None
         if n_ind < MIN_INDEPENDENT:
             verdict = "trop tôt"

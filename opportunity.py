@@ -57,6 +57,7 @@ class PriceRange(BaseModel):
     calendar_days: int = 0
     own_weight: float = 1.0  # poids du passé de l'actif face à la référence (0 à 1)
     regime: str = ""  # régime de volatilité de l'actif au moment de la prévision
+    floored: bool = False  # True : borne basse ramenée au plancher (actif trop volatil pour cet horizon)
 
 
 class Check(BaseModel):
@@ -164,6 +165,7 @@ def price_ranges(close: pd.Series) -> list[PriceRange]:
             # Moins de dix fenêtres indépendantes : les bornes viennent surtout de la référence.
             calibrated=f["own_weight"] >= 1 / 3,
             calendar_days=f["calendar_days"], own_weight=f["own_weight"], regime=f["regime"],
+            floored=bool(f.get("floored", False)),
         )
         for f in forecasting.forecast(close)
     ]
@@ -177,7 +179,7 @@ def find_range(ranges: list[PriceRange], horizon: str) -> PriceRange:
 # --------------------------------------------------------------------------- #
 # Grille de score
 # --------------------------------------------------------------------------- #
-def _checks(quant: QuantReport, f: Fundamentals | None) -> list[Check]:
+def _checks(quant: QuantReport, f: Fundamentals | None, vol_forecast: float | None = None) -> list[Check]:
     ind, rk = quant.indicators, quant.risk
     out: list[Check] = []
 
@@ -217,8 +219,9 @@ def _checks(quant: QuantReport, f: Fundamentals | None) -> list[Check]:
     add("tendance", "Hors zone de surachat (RSI sous 70)", float(ind.rsi14 < 70), f"RSI {n(ind.rsi14)}")
     add("tendance", "Rendement positif sur 20 séances", float(ind.ret_20d_pct > 0), f"{ind.ret_20d_pct:+.1f} %".replace(".", ","))
 
-    vol = ind.vol_annual_pct
-    add("risque", "Volatilité annualisée sous 25 %", 1.0 if vol <= 25 else 0.5 if vol <= 40 else 0.0, f"{n(vol)} %")
+    # La même volatilité que celle affichée sur la fiche et utilisée pour le niveau de risque.
+    vol = vol_forecast if vol_forecast is not None else ind.vol_annual_pct
+    add("risque", "Volatilité prévue sous 25 % par an", 1.0 if vol <= 25 else 0.5 if vol <= 40 else 0.0, f"{n(vol)} %")
     add("risque", "Cours à moins de 20 % de son plus haut", 1.0 if rk.current_drawdown_pct > -20 else 0.5 if rk.current_drawdown_pct > -35 else 0.0,
         f"{n(rk.current_drawdown_pct)} %")
     add("risque", "Pire mois sur vingt limité à 15 %", 1.0 if rk.var5_30d_pct > -15 else 0.5 if rk.var5_30d_pct > -25 else 0.0,
@@ -311,7 +314,8 @@ def build_card(
     """Assemble la fiche d'un actif à partir du rapport quantitatif et, si elles existent, des comptes."""
     kind = "société" if fundamentals is not None else "autre"
     weights = (weights or WEIGHTS)[kind]
-    checks = _checks(quant, fundamentals)
+    vol = round(ewma_volatility(close) * math.sqrt(bars_per_year(close)) * 100, 1)
+    checks = _checks(quant, fundamentals, vol)
 
     points, maxima = {}, {}
     for component, weight in weights.items():
@@ -333,7 +337,6 @@ def build_card(
         "tendu": "volatilité au-dessus de sa médiane historique",
         "crise": "volatilité dans le dixième le plus élevé de son histoire",
     }.get(regime, "historique trop court pour le dire")
-    vol = round(ewma_volatility(close) * math.sqrt(bars_per_year(close)) * 100, 1)
     risk_ratio = points.get("risque", 0.0) / maxima["risque"] if maxima.get("risque") else 0.0
     valuation_ratio = points["valorisation"] / maxima["valorisation"] if maxima.get("valorisation") else None
     category, reason = _category(score, risk_ratio, valuation_ratio, held, vol)
@@ -348,6 +351,15 @@ def build_card(
         "Testées de 2010 à 2026 sur 254 actifs, elles ont contenu le cours 77 à 79 fois sur 100 ; il est passé sous "
         "la borne basse environ 1 fois sur 10. Un krach sans précédent sort de toute fourchette.",
     ]
+    notes.append(
+        "Les bornes sont calculées dividendes réinvestis : pour un actif qui verse un dividende élevé, le cours "
+        "coté se situera un peu plus bas que la borne affichée, de l'ordre du dividende détaché d'ici l'échéance."
+    )
+    if any(r.floored for r in ranges):
+        notes.append(
+            "Actif extrêmement volatil : sur les horizons longs, la borne basse calculée dépassait une perte totale. "
+            "Elle est ramenée à −99 % ; à cette échéance, la méthode sort de son domaine de validation."
+        )
     if not all(r.calibrated for r in ranges):
         notes.append(
             "Historique court sur certains horizons : les bornes y reposent surtout sur une référence mesurée sur "
@@ -387,10 +399,13 @@ def build_card(
     )
 
 
-def _fx_rate(currency: str, base: str) -> float:
-    """Valeur d'une unité de la devise de cotation dans la devise du portefeuille (1 si identique
-    ou si le taux est indisponible ; Londres cote en pence, un centième de livre)."""
-    if not currency or currency == base:
+def _fx_rate(currency: str, base: str) -> float | None:
+    """Valeur d'une unité de la devise de cotation dans la devise du portefeuille (1 si identique ;
+    Londres cote en pence, un centième de livre). None si la devise ou le taux est inconnu : un
+    montant converti avec un taux supposé de 1 serait faux sans que rien ne le montre."""
+    if not currency:
+        return None
+    if currency == base:
         return 1.0
     from data_provider import fetch_closed_ohlcv
 
@@ -400,7 +415,7 @@ def _fx_rate(currency: str, base: str) -> float:
     try:
         return float(fetch_closed_ohlcv(pair, years=1)[0]["Close"].iloc[-1]) * scale
     except Exception:
-        return 1.0
+        return None
 
 
 def scan(
@@ -428,14 +443,18 @@ def scan(
                 long_close = long_close.loc[: data.index[-1]]
             except Exception:
                 long_close = None
-            cards.append(
-                build_card(
-                    quant, data["Close"], accounts, name=get_metadata(ticker).get("name", ""), long_close=long_close,
-                    held=ticker in held, capital=capital, fx_rate=_fx_rate(quant.currency, settings.base_currency),
-                    risk_pct=settings.risk_per_trade_pct, max_position_pct=settings.max_position_pct,
-                    spread_pct=settings.round_trip_cost_pct / 2,
-                )
+            rate = _fx_rate(quant.currency, settings.base_currency)
+            card = build_card(
+                quant, data["Close"], accounts, name=get_metadata(ticker).get("name", ""), long_close=long_close,
+                held=ticker in held, capital=capital, fx_rate=rate if rate is not None else 1.0,
+                risk_pct=settings.risk_per_trade_pct, max_position_pct=settings.max_position_pct,
+                spread_pct=settings.round_trip_cost_pct,  # coût complet de l'aller-retour, appliqué une fois au montant
             )
+            if rate is None:  # pas de montant chiffré avec un taux de change inventé
+                card.scenarios = []
+                card.notes.append(f"Taux de change {quant.currency or 'inconnu'} / {settings.base_currency} indisponible : "
+                                  "les scénarios d'entrée chiffrés ne sont pas calculés.")
+            cards.append(card)
         except Exception as exc:
             errors[ticker] = str(exc)
     cards.sort(key=lambda card: -card.score)

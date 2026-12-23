@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -460,3 +460,88 @@ def test_reserve_videe_apres_enregistrement_et_tarif_inconnu_jamais_nul(tmp_path
     dearest = max(usage_log.PRICES.values(), key=lambda price: price[1])
     assert usage_log.prudent_cost("modele-inconnu", 1_000_000, 1_000_000) == pytest.approx(dearest[0] + dearest[1])
     assert usage_log.prudent_cost("claude-haiku-5-5", 1_000_000, 0) == pytest.approx(0.10)
+
+
+def test_fourchettes_plancher_et_risque_de_forte_baisse():
+    """Une borne basse ne descend jamais sous une perte totale, et le risque de −10 % suit le passé de l'actif."""
+    import forecasting
+
+    rng = np.random.default_rng(7)
+    index = pd.bdate_range(end="2026-12-22", periods=1300)
+    # Actif extrêmement volatil (9 % par séance) : sans plancher, la borne basse à 12 mois passait sous −100 %.
+    wild = pd.Series(100 * np.cumprod(1 + np.clip(rng.normal(0, 0.09, len(index)), -0.6, 1.5)), index=index)
+    ranges = forecasting.forecast(wild)
+    assert all(r["low_pct"] >= -99.0 and r["low"] >= 0 for r in ranges) and any(r["floored"] for r in ranges)
+    # Queues épaisses : le risque affiché à une semaine n'est pas inférieur à ce que la loi normale seule annonçait,
+    # et il reste une probabilité.
+    shocks = rng.standard_t(3, 6000) * 0.012
+    fat = pd.Series(100 * np.cumprod(1 + np.clip(shocks, -0.5, 0.5)), index=pd.bdate_range(end="2026-12-22", periods=6000))
+    week = forecasting.forecast(fat)[0]
+    sigma = float(forecasting.horizon_sigma(fat, week["bars"], "retour").iloc[-1])
+    observed = float((forecasting.outcome_samples(fat, week["bars"], "retour")["z"] <= -0.10 / sigma).mean()) * 100
+    assert 0 <= week["prob_loss_10_pct"] <= 100 and not week["floored"]
+    assert abs(week["prob_loss_10_pct"] - observed) < max(0.6, observed)  # proche de la fréquence passée, pas de la queue normale
+
+
+def test_calibration_tient_compte_des_actifs_juges_aux_memes_dates():
+    import forecast_journal as fj
+
+    def rows(pattern):  # pattern : {date: [résultats des actifs ce jour-là]}
+        return [{"made_on": day, "result": result, "ticker": f"T{i}"} for day, results in pattern.items() for i, result in enumerate(results)]
+
+    # Un seul actif par date : aucune correction.
+    assert fj.design_effect(rows({f"2026-01-{d:02d}": ["dedans"] for d in range(1, 11)})) == 1.0
+    # Dix dates, dix actifs qui réussissent ou échouent toujours ensemble : dix observations, pas cent.
+    together = rows({f"2026-01-{d:02d}": (["dedans"] * 10 if d % 5 else ["sous"] * 10) for d in range(1, 11)})
+    assert fj.design_effect(together) == pytest.approx(10.0)
+    # Résultats sans lien d'un actif à l'autre : correction faible.
+    rng = np.random.default_rng(3)
+    mixed = rows({f"2026-{m:02d}-01": list(rng.choice(["dedans", "sous"], 10, p=[0.8, 0.2])) for m in range(1, 13)})
+    assert fj.design_effect(mixed) < 2.0
+    # Journal trop court pour mesurer la corrélation : valeur prudente par défaut.
+    assert fj.design_effect(rows({"2026-01-01": ["dedans"] * 5, "2026-02-01": ["dedans"] * 5})) == pytest.approx(1 + 4 * fj.DEFAULT_SAME_DATE_CORRELATION)
+
+
+def test_vente_apres_division_d_actions_acceptee(tmp_path, monkeypatch):
+    import portfolio as pf
+
+    db = tmp_path / "pf.db"
+    monkeypatch.setattr(pf, "_known_splits", lambda tickers: {t: [("2024-06-10", 10.0)] if t == "NVDA" else [] for t in tickers})
+    pf.add_transaction(pf.Transaction(trade_date="2023-03-01", ticker="NVDA", kind="ACHAT", quantity=10, price=230, currency="USD"), db)
+    # 10 titres achetés avant la division 10 pour 1 en valent 100 : en vendre 50 est possible, 150 non.
+    pf.add_transaction(pf.Transaction(trade_date="2025-02-03", ticker="NVDA", kind="VENTE", quantity=50, price=120, currency="USD"), db)
+    with pytest.raises(pf.PortfolioError):
+        pf.add_transaction(pf.Transaction(trade_date="2025-03-03", ticker="NVDA", kind="VENTE", quantity=60, price=120, currency="USD"), db)
+    # Sans division connue, la règle d'origine reste : on ne vend pas plus que ce qu'on détient.
+    pf.add_transaction(pf.Transaction(trade_date="2024-01-02", ticker="AAA", kind="ACHAT", quantity=5, price=10, currency="EUR"), db)
+    with pytest.raises(pf.PortfolioError):
+        pf.add_transaction(pf.Transaction(trade_date="2024-02-02", ticker="AAA", kind="VENTE", quantity=6, price=10, currency="EUR"), db)
+
+
+def test_correlation_et_beta_mesures_a_la_semaine_quand_les_places_ferment_a_des_heures_differentes():
+    """Deux séries qui portent le même mouvement avec un jour de décalage sont presque parfaitement liées."""
+    rng = np.random.default_rng(11)
+    index = pd.bdate_range(end="2026-12-22", periods=780)
+    moves = rng.normal(0, 0.012, len(index))
+    early = pd.Series(100 * np.cumprod(1 + moves), index=index)                # clôture avant le mouvement du soir
+    late = pd.Series(100 * np.cumprod(1 + np.roll(moves, -1)), index=index)     # même mouvement, compté la veille
+    prices = pd.DataFrame({"A": early, "B": late})
+    daily = prices.pct_change().dropna().corr().loc["A", "B"]
+    weekly = prices.resample("W-FRI").last().dropna().pct_change().dropna().corr().loc["A", "B"]
+    assert abs(daily) < 0.2 and weekly > 0.7
+
+
+def test_catalogue_conserve_prioritaire(tmp_path, monkeypatch):
+    import importlib
+
+    import catalogue
+
+    real = importlib.reload(catalogue)
+    now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+    recent = {"generated_at": "2026-12-23T11:00:00Z", "categories": ["A"], "assets": [{"ticker": "AAA", "spark": [1, 2]}], "failed": []}
+    path = tmp_path / "etat" / "catalogue.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(recent), encoding="utf-8")
+    monkeypatch.setattr(real, "published", lambda url, timeout=20: (_ for _ in ()).throw(AssertionError("la page publiée ne doit pas être relue")))
+    assert real.load_or_build("https://x/catalogue.json", now=now, state_path=path, categories={"A": ["AAA"]}) == recent
+    assert real.kept(tmp_path / "absent.json") is None and real.kept(None) is None

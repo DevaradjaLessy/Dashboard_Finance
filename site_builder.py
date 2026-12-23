@@ -293,9 +293,14 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
             (out / "fonts" / font.name).write_bytes(font.read_bytes())
     (out / ".nojekyll").write_text("", encoding="utf-8")  # GitHub Pages sert les fichiers tels quels
     try:  # le catalogue est facultatif : son absence ne doit jamais empêcher la publication de la page
-        listing = catalogue.load_or_build(_catalogue_url())
-        (out / "catalogue.json").write_text(
-            json.dumps(_clean(listing), ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
+        state = os.environ.get("WATCH_STATE_PATH", "").strip()
+        kept = Path(state).parent / "catalogue.json" if state else None  # même dossier conservé que la mémoire du veilleur
+        listing = catalogue.load_or_build(_catalogue_url(), state_path=kept)
+        text = json.dumps(_clean(listing), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        (out / "catalogue.json").write_text(text, encoding="utf-8")
+        if kept is not None:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text(text, encoding="utf-8")
     except Exception as exc:
         log.warning("catalogue non publié : %s", exc)
     target = out / "data.json"
