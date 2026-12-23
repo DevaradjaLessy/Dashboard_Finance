@@ -297,3 +297,84 @@ def test_scenarios_et_parts_de_risque_dans_le_rapport():
     assert shares["WILD"].risk_pct > shares["WILD"].weight_pct  # pèse plus en risque qu'en capital
     assert shares["WILD"].equal_risk_pct < shares["AAA"].equal_risk_pct
     assert pr.assess(summary, m, get_settings()).stress  # sans série de taux : le scénario est simplement omis
+
+
+# --- Catalogue ------------------------------------------------------------------------------
+def test_ligne_du_catalogue_et_actif_trop_recent():
+    import catalogue
+    from tests.conftest import make_ohlcv
+
+    frame = make_ohlcv()
+    row = catalogue.describe("AAA", "Actions France", frame, {"name": "Société A", "currency": "EUR"})
+    assert row["name"] == "Société A" and row["analysable"] and row["regime"] in fc.REGIMES
+    assert row["range_low_pct"] < 0 < row["range_high_pct"] and row["volatility_pct"] > 0
+    assert row["day_pct"] == pytest.approx((frame["Close"].iloc[-1] / frame["Close"].iloc[-2] - 1) * 100, abs=0.01)
+    assert row["year_pct"] == pytest.approx((frame["Close"].iloc[-1] / frame["Close"].iloc[-262] - 1) * 100, abs=0.01)
+
+    recent = catalogue.describe("NEW", "Actions États-Unis", frame.iloc[-23:], {})  # cinq semaines de cotation
+    assert recent["name"] == "NEW" and not recent["analysable"] and recent["sessions"] == 23
+    assert recent["regime"] is None and recent["range_low_pct"] is None and recent["volatility_pct"] is None
+    assert recent["year_pct"] is None and recent["month_pct"] is not None
+
+
+def test_catalogue_construit_reutilise_et_protege(monkeypatch):
+    import catalogue
+    from datetime import datetime, timezone
+    from tests.conftest import make_ohlcv
+
+    frame = make_ohlcv()
+    calls = []
+
+    def fetch(ticker):
+        calls.append(ticker)
+        if ticker == "KO":
+            raise RuntimeError("source indisponible")
+        return frame, {"name": f"Nom {ticker}", "currency": "USD"}
+
+    now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+    categories = {"A": ["OK1", "KO"], "B": ["OK2"]}
+    built = catalogue.build(categories, fetch=fetch, workers=1, now=now)
+    assert [a["ticker"] for a in built["assets"]] == ["OK1", "OK2"] and built["failed"] == ["KO"] and built["categories"] == ["A", "B"]
+    # Un actif momentanément indisponible garde sa ligne précédente, signalée comme ancienne.
+    previous = {"assets": [{"ticker": "KO", "name": "Ancien", "category": "A", "price": 1.0}]}
+    kept = catalogue.build(categories, fetch=fetch, workers=1, previous=previous, now=now)
+    assert next(a for a in kept["assets"] if a["ticker"] == "KO")["stale"] is True and kept["failed"] == []
+
+    real = catalogue.load_or_build.__wrapped__ if hasattr(catalogue.load_or_build, "__wrapped__") else None
+    assert real is None  # la fixture remplace la fonction : on teste la vraie logique via le module rechargé ci-dessous
+    import importlib
+
+    fresh_module = importlib.reload(catalogue)
+    recent = {"generated_at": "2026-12-23T10:30:00Z", "categories": ["A", "B"], "assets": built["assets"], "failed": []}
+    monkeypatch.setattr(fresh_module, "published", lambda url, timeout=20: recent)
+    calls.clear()
+    assert fresh_module.load_or_build("https://x/catalogue.json", now=now, categories=categories, fetch=fetch) is recent and calls == []
+    old = {**recent, "generated_at": "2026-12-23T06:00:00Z"}
+    monkeypatch.setattr(fresh_module, "published", lambda url, timeout=20: old)
+    rebuilt = fresh_module.load_or_build("https://x/catalogue.json", now=now, categories=categories, fetch=fetch, workers=1)
+    assert rebuilt["generated_at"] == "2026-12-23T12:00:00Z" and len(calls) == 3
+    # Source qui refuse presque tout : la version publiée est conservée plutôt qu'un catalogue vide.
+    big = {**old, "assets": built["assets"] * 3}
+    monkeypatch.setattr(fresh_module, "published", lambda url, timeout=20: big)
+    failing = lambda ticker: (_ for _ in ()).throw(RuntimeError("limite d'appels"))  # noqa: E731
+    assert fresh_module.load_or_build("https://x/catalogue.json", now=now, categories={"A": ["Z1", "Z2", "Z3"]}, fetch=failing, workers=1) is big
+
+
+def test_suivi_simple_d_un_actif_trop_recent(monkeypatch, tmp_path):
+    import opportunity
+    import site_builder
+
+    monkeypatch.setattr(opportunity, "scan", lambda tickers, capital, settings: (
+        [], {"ANT": "historique trop court pour ANT : 23 séances (320 au minimum)", "ZZZ": "symbole inconnu"}))
+    monkeypatch.setattr(site_builder, "live_quote", lambda ticker: {"price": 137.85, "previous_close": 148.5, "change_pct": -7.17,
+                                                                   "time": "2026-12-22T21:00:00Z", "session_open": False})
+    monkeypatch.setattr(site_builder, "_history", lambda ticker, points=252: [100.0 + i for i in range(23)])
+    monkeypatch.setattr(site_builder, "get_metadata", lambda ticker: {"name": "Anthropic, PBC", "currency": "USD"})
+    monkeypatch.setenv("GITHUB_REPOSITORY", "Proprio/Depot")
+    assert site_builder._catalogue_url() == "https://proprio.github.io/Depot/catalogue.json"
+    target = site_builder.write_site(tmp_path / "site")
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    simple = payload["assets"][0]
+    assert simple["ticker"] == "ANT" and simple["simple"] is True and "23 séances" in simple["note"] and simple["name"] == "Anthropic, PBC"
+    assert payload["errors"] == {"ZZZ": "symbole inconnu"}  # une vraie erreur reste une erreur
+    assert json.loads((tmp_path / "site" / "catalogue.json").read_text(encoding="utf-8"))["assets"] == []

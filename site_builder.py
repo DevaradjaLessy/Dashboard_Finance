@@ -24,6 +24,7 @@ from pathlib import Path
 import os
 
 import alerts
+import catalogue
 import database
 import forecast_journal
 import usage_log
@@ -122,6 +123,21 @@ def build_data(settings: Settings | None = None, now: datetime | None = None) ->
         log.warning("analyses enregistrées illisibles : %s", exc)
         stored = {}
 
+    # Actif coté depuis trop peu de temps pour être analysé : suivi simple (cours et variation), dit comme tel.
+    simple = []
+    for ticker in [t for t, message in errors.items() if message.startswith("historique trop court")]:
+        quote = live_quote(ticker)
+        if not quote:
+            continue
+        history = _history(ticker)
+        simple.append({
+            "ticker": ticker, "name": get_metadata(ticker).get("name") or ticker, "currency": get_metadata(ticker).get("currency", ""),
+            "price": quote["price"], "live": quote, "history": history, "simple": True,
+            "note": f"Suivi simple : {len(history)} séances de cotation seulement. Il en faut environ 320 (quinze mois) pour "
+                    "calculer des fourchettes, un régime de volatilité et une analyse. Seuls le cours et sa variation sont affichés.",
+        })
+        del errors[ticker]
+
     assets = []
     for card in cards:
         item = card.model_dump(exclude={"scenarios", "checks"})
@@ -190,7 +206,7 @@ def build_data(settings: Settings | None = None, now: datetime | None = None) ->
         "base_currency": settings.base_currency,
         "display_mode": settings.display_mode,
         "markets": markets,
-        "assets": assets,
+        "assets": assets + simple,
         "alerts": events,
         "performance": {
             "global": {str(k): v for k, v in performance["global"].items()},
@@ -205,6 +221,18 @@ def build_data(settings: Settings | None = None, now: datetime | None = None) ->
     })
 
 
+def _catalogue_url() -> str | None:
+    """Adresse du catalogue déjà publié (pour le réutiliser tant qu'il est récent), si elle est connue."""
+    explicit = os.environ.get("SITE_URL", "").strip().rstrip("/")
+    if explicit:
+        return f"{explicit}/catalogue.json"
+    repository = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if "/" not in repository:
+        return None
+    owner, name = repository.split("/", 1)
+    return f"https://{owner.lower()}.github.io/{name}/catalogue.json"
+
+
 def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
     """Écrit le gabarit et les données dans `out_dir`. Renvoie le chemin de `data.json`."""
     out = Path(out_dir)
@@ -212,6 +240,12 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
     data = build_data(settings)
     (out / "index.html").write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
     (out / ".nojekyll").write_text("", encoding="utf-8")  # GitHub Pages sert les fichiers tels quels
+    try:  # le catalogue est facultatif : son absence ne doit jamais empêcher la publication de la page
+        listing = catalogue.load_or_build(_catalogue_url())
+        (out / "catalogue.json").write_text(
+            json.dumps(_clean(listing), ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
+    except Exception as exc:
+        log.warning("catalogue non publié : %s", exc)
     target = out / "data.json"
     target.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
     return target

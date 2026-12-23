@@ -219,7 +219,16 @@ dans la console Anthropic.
 
 ### La page web
 
-Cinq onglets : Marché, Analyses avancées, Fiabilité, Clés et dépenses, À propos.
+Six onglets : Marché, Catalogue, Analyses avancées, Fiabilité, Clés et dépenses, À propos.
+
+Le **catalogue** (`catalogue.py`) décrit environ 320 actions, ETF, indices, matières premières,
+cryptos et devises : cours, variations à 1 jour, 1 mois, 3 mois et 1 an, volatilité, régime et
+fourchette à un mois. Il se trie, se filtre par catégorie et se recherche. Il est reconstruit
+toutes les trois heures environ (une requête par actif) et réutilisé entre-temps. Pour ajouter
+un actif, complétez `CATEGORIES` dans `catalogue.py`.
+
+Un actif de la liste de suivi coté depuis moins de quinze mois (Anthropic, `ANT`, par exemple)
+est affiché en **suivi simple** : cours et variation seulement, sans fourchette ni analyse.
 
 `site/index.html` est un gabarit fixe ; `site_builder.py` produit `data.json` (cours du
 moment, fiches, fourchettes, alertes, fiabilité mesurée, dernières analyses rédigées). La

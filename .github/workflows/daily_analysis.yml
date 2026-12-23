@@ -62,7 +62,7 @@ jobs:
     # Réglages non secrets, visibles de toutes les étapes.
     env:
       # Lancement manuel : l'actif choisi (ou le symbole saisi avec AUTRE). Exécution planifiée : la liste de suivi.
-      WATCHLIST: ${{ inputs.autre || (inputs.actif != 'AUTRE' && inputs.actif) || vars.WATCHLIST || 'SPY,BTC-USD' }}
+      WATCHLIST: ${{ inputs.autre || (inputs.actif != 'AUTRE' && inputs.actif) || vars.WATCHLIST || 'SPY,BTC-USD,ANT' }}
       # AUTRE sans symbole : rien de payant ne doit partir.
       SYMBOLE_MANQUANT: ${{ inputs.actif == 'AUTRE' && inputs.autre == '' }}
       MODEL_NEWS: ${{ vars.MODEL_NEWS }}

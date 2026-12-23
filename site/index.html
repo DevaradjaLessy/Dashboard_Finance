@@ -100,6 +100,18 @@ footer { color:var(--muted); font-size:.84rem; margin-top:34px; border-top:1px s
   background:var(--accent); color:#fff; border:1px solid var(--accent); text-decoration:none; }
 .btn.ghost { background:none; color:var(--accent-text); border-color:var(--line); padding:6px 12px; font-size:.88rem; }
 .about h3 { font-size:1rem; margin:20px 0 6px; } .about ul { padding-left:1.2rem; margin:6px 0; } .about li { margin:.25rem 0; }
+.filters { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:0 0 12px; }
+.filters input, .filters select { font:inherit; font-size:.93rem; padding:8px 12px; border-radius:10px; border:1px solid var(--line);
+  background:var(--card); color:var(--text); min-width:0; }
+.filters input { flex:1 1 240px; }
+table.sortable th { cursor:pointer; user-select:none; white-space:nowrap; text-align:right; position:sticky; top:0; background:var(--soft); }
+table.sortable th.l, table.sortable td.l { text-align:left; }
+table.sortable th[aria-sort="ascending"]::after { content:" ▲"; } table.sortable th[aria-sort="descending"]::after { content:" ▼"; }
+table.sortable td { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+table.sortable { font-size:.84rem; } table.sortable th, table.sortable td { padding:7px 8px; }
+table.sortable td.name { white-space:normal; min-width:150px; max-width:230px; } table.sortable td .chip { margin:0 0 0 6px; }
+table.sortable td.cat { white-space:normal; max-width:130px; color:var(--muted); }
+table.sortable tbody tr:hover { background:var(--soft); }
 .last { display:flex; flex-wrap:wrap; align-items:center; gap:10px; border-top:1px solid var(--line); margin-top:14px; padding-top:12px; font-size:.92rem; }
 #api { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); } #api .tile .label { white-space:normal; }
 .banner { border-radius:12px; padding:10px 14px; margin:0 0 10px; font-weight:600; font-size:.93rem;
@@ -123,6 +135,7 @@ table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-al
 
   <nav class="tabs" role="tablist" aria-label="Rubriques">
     <button role="tab" data-tab="marche" aria-selected="true">Marché</button>
+    <button role="tab" data-tab="catalogue" aria-selected="false">Catalogue</button>
     <button role="tab" data-tab="analyses" aria-selected="false">Analyses avancées</button>
     <button role="tab" data-tab="fiabilite" aria-selected="false">Fiabilité</button>
     <button role="tab" data-tab="cles" aria-selected="false">Clés et dépenses</button>
@@ -135,6 +148,27 @@ table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-al
     <h2>Actifs suivis</h2>
     <div id="assets" class="cards"><div class="card empty">Chargement…</div></div>
     <div id="errors"></div>
+  </div>
+
+  <div class="panel" data-panel="catalogue" hidden>
+    <h2>Toutes les actions, ETF, indices et matières premières</h2>
+    <div class="filters">
+      <input id="cat-search" type="search" placeholder="Rechercher un nom ou un symbole…" aria-label="Rechercher un actif">
+      <select id="cat-category" aria-label="Catégorie"><option value="">Toutes les catégories</option></select>
+      <span id="cat-count" class="muted"></span>
+    </div>
+    <div class="card scroll" style="padding:0">
+      <table class="mini sortable" id="cat-table">
+        <thead><tr>
+          <th data-key="name" class="l">Actif</th><th data-key="category" class="l">Catégorie</th>
+          <th data-key="price">Cours</th><th data-key="day_pct">Jour</th><th data-key="month_pct">1 mois</th>
+          <th data-key="quarter_pct">3 mois</th><th data-key="year_pct">1 an</th><th data-key="volatility_pct">Volatilité</th>
+          <th data-key="regime" class="l">Régime</th><th data-key="range_low_pct">Fourchette à 1 mois</th>
+        </tr></thead>
+        <tbody id="cat-body"><tr><td colspan="10" class="empty">Chargement du catalogue…</td></tr></tbody>
+      </table>
+    </div>
+    <p class="note" id="cat-note"></p>
   </div>
 
   <div class="panel" data-panel="analyses" hidden>
@@ -312,7 +346,23 @@ function rangeChart(ranges, price) {
   return root;
 }
 
+function simpleCard(asset) {
+  const card = el("article", "card"), head = el("div", "card-head"), left = el("div"), live = asset.live || {};
+  left.append(el("h3", "", asset.name || asset.ticker), el("span", "chip", asset.ticker));
+  const price = el("div", "price"), now = el("div", "now", num(live.price));
+  now.append(el("span", "cur", asset.currency)); price.append(now);
+  if (live.change_pct !== undefined) price.append(changeNode(live.change_pct));
+  price.append(el("div", "when", (live.session_open ? "séance en cours · " : "séance close · ") + hour(live.time)));
+  head.append(left, price); card.append(head);
+  const badge = el("div", "badge"), icon = el("span", "", "●"); icon.setAttribute("aria-hidden", "true");
+  badge.append(icon, el("span", "", "Suivi simple, sans analyse")); card.append(badge);
+  card.append(el("p", "reason", asset.note || ""));
+  if ((asset.history || []).length > 1) card.append(el("div", "chart-title", "Cours depuis la première cotation"), sparkline(asset.history));
+  return card;
+}
+
 function assetCard(asset) {
+  if (asset.simple) return simpleCard(asset);
   const card = el("article", "card");
   const head = el("div", "card-head");
   const left = el("div");
@@ -453,9 +503,82 @@ function renderAnalyses() {
   });
 }
 
+let catalogue = null, catSort = { key: null, dir: 1 };
+
+function pctCell(value) {
+  const td = el("td", "", value === null || value === undefined ? "—" : signed(value, 1) + " %");
+  if (value > 0) td.classList.add("up"); else if (value < 0) td.classList.add("down");
+  return td;
+}
+
+function renderCatalogue() {
+  if (!catalogue) return;
+  const query = document.getElementById("cat-search").value.trim().toLowerCase();
+  const category = document.getElementById("cat-category").value;
+  let rows = catalogue.assets.filter(a => (!category || a.category === category)
+    && (!query || a.name.toLowerCase().includes(query) || a.ticker.toLowerCase().includes(query)));
+  if (catSort.key) {
+    const k = catSort.key;
+    rows = rows.slice().sort((a, b) => {
+      const x = a[k], y = b[k];
+      if (x === null || x === undefined) return 1;      // les valeurs absentes restent en bas, quel que soit le sens
+      if (y === null || y === undefined) return -1;
+      return (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "fr")) * catSort.dir;
+    });
+  }
+  const body = document.getElementById("cat-body"); body.replaceChildren();
+  rows.forEach(a => {
+    const tr = el("tr"), name = el("td", "l name");
+    name.append(el("strong", "", a.name), el("span", "chip", a.ticker));
+    tr.append(name, el("td", "l cat", a.category));
+    const price = el("td", "", num(a.price) + (a.currency ? " " + a.currency : "")); price.title = "cours du " + a.date; tr.append(price);
+    tr.append(pctCell(a.day_pct), pctCell(a.month_pct), pctCell(a.quarter_pct), pctCell(a.year_pct));
+    tr.append(el("td", "", a.volatility_pct === null ? "—" : num(a.volatility_pct, 1) + " %"));
+    tr.append(el("td", "l", a.regime ? (RISK_REGIME[a.regime] || "●") + " " + a.regime : (a.analysable ? "—" : "historique court")));
+    tr.append(el("td", "", a.range_low_pct === null ? "—" : signed(a.range_low_pct, 1) + " % à " + signed(a.range_high_pct, 1) + " %"));
+    body.append(tr);
+  });
+  if (!rows.length) { const tr = el("tr"), td = el("td", "empty", "Aucun actif ne correspond."); td.colSpan = 10; tr.append(td); body.append(tr); }
+  document.getElementById("cat-count").textContent = rows.length + " actif(s) sur " + catalogue.assets.length;
+  document.querySelectorAll("#cat-table th").forEach(th => th.setAttribute("aria-sort",
+    th.dataset.key === catSort.key ? (catSort.dir > 0 ? "ascending" : "descending") : "none"));
+}
+const RISK_REGIME = { "calme": "✓", "tendu": "▲", "crise": "▼" };
+
+async function loadCatalogue() {
+  try {
+    const response = await fetch("catalogue.json?ts=" + Date.now(), { cache: "no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const fresh = await response.json();
+    if (catalogue && fresh.generated_at === catalogue.generated_at) return;
+    catalogue = fresh;
+    const select = document.getElementById("cat-category"), chosen = select.value;
+    select.replaceChildren(new Option("Toutes les catégories", ""));
+    (catalogue.categories || []).forEach(c => select.append(new Option(c, c)));
+    select.value = chosen;
+    document.getElementById("cat-note").textContent = "Catalogue calculé à " + hour(catalogue.generated_at)
+      + ", renouvelé toutes les trois heures environ. Cliquez sur un en-tête pour trier. « Fourchette à 1 mois » : intervalle "
+      + "dans lequel le cours devrait se trouver 4 fois sur 5 ; ce n'est pas une prévision de sens. Pour analyser un actif absent "
+      + "de la liste de lancement, choisissez AUTRE et saisissez son symbole.";
+    renderCatalogue();
+  } catch (error) {
+    if (!catalogue) document.getElementById("cat-body").replaceChildren(Object.assign(el("tr"), { innerHTML: "" }));
+    if (!catalogue) document.getElementById("cat-note").textContent = "Catalogue indisponible pour le moment.";
+  }
+}
+document.getElementById("cat-search").addEventListener("input", renderCatalogue);
+document.getElementById("cat-category").addEventListener("change", renderCatalogue);
+document.querySelectorAll("#cat-table th").forEach(th => th.addEventListener("click", () => {
+  const numeric = !["name", "category", "regime"].includes(th.dataset.key);
+  if (catSort.key === th.dataset.key) catSort.dir = -catSort.dir;
+  else catSort = { key: th.dataset.key, dir: numeric ? -1 : 1 };  // un chiffre se trie d'abord du plus grand au plus petit
+  renderCatalogue();
+}));
+
 function showTab(name) {
   document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   document.querySelectorAll(".panel").forEach(p => { p.hidden = p.dataset.panel !== name; });
+  if (name === "catalogue") loadCatalogue();
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   window.scrollTo({ top: 0 });
 }
@@ -532,6 +655,7 @@ async function load() {
 
 load();
 setInterval(load, RELOAD_MS);
+setInterval(() => { if (!document.querySelector('.panel[data-panel="catalogue"]').hidden) loadCatalogue(); }, RELOAD_MS);
 setInterval(tick, 30 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 </script>

@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      WATCHLIST: ${{ vars.WATCHLIST || 'SPY,BTC-USD' }}
+      WATCHLIST: ${{ vars.WATCHLIST || 'SPY,BTC-USD,ANT' }}
       DISPLAY_MODE: ${{ vars.DISPLAY_MODE }}
       BASE_CURRENCY: ${{ vars.BASE_CURRENCY }}
     steps:

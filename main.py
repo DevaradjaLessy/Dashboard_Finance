@@ -120,6 +120,9 @@ def run_journal(tickers: list[str], send: bool = False) -> None:
     for ticker in dict.fromkeys(t.strip().upper() for t in tickers if t.strip()):
         try:
             close = closes(ticker)
+            if len(close) < 320:  # actif trop récent : aucune fourchette validée à enregistrer
+                log.info("journal : %s ignoré (%d séances seulement)", ticker, len(close))
+                continue
             made_on = close.index[-1].strftime("%Y-%m-%d")
             for role, specs in (("champion", [forecasting.CHAMPION]), ("challenger", forecasting.CHALLENGERS)):
                 for spec in specs:

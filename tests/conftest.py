@@ -127,3 +127,12 @@ def _no_preflight_network(monkeypatch):
 
     monkeypatch.setattr(preflight, "check", lambda n_assets, settings=None: {
         "ok": True, "notes": [], "blocking": [], "served_by": {}})
+
+
+@pytest.fixture(autouse=True)
+def _no_catalogue_network(monkeypatch):
+    """Le catalogue interroge la source de cours pour des centaines d'actifs : neutralisé hors de ses tests."""
+    import catalogue
+
+    monkeypatch.setattr(catalogue, "load_or_build", lambda url=None, **kwargs: {
+        "generated_at": "2026-12-23T08:00:00Z", "categories": [], "assets": [], "failed": []})
