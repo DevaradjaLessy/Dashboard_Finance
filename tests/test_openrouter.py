@@ -81,7 +81,6 @@ def test_seconde_tentative_puis_echec_si_schema_non_respecte(sent):
 
 @pytest.mark.parametrize("status, body, expected", [
     (401, {"error": {"message": "No cookie auth credentials found", "code": 401}}, "clé OpenRouter refusée"),
-    (402, {"error": {"message": "Insufficient credits", "code": 402}}, "crédit OpenRouter insuffisant"),
     (404, {"error": {"message": "No endpoints found", "code": 404}}, "modèle inconnu"),
     (429, {"error": {"message": "Rate limited", "code": 429}}, "quota atteint"),
     (200, {"error": {"message": "Provider returned error", "code": 502}}, "erreur OpenRouter 502"),
@@ -91,6 +90,18 @@ def test_erreurs_lisibles(sent, status, body, expected):
     queue.append(FakeResponse(body, status))
     with pytest.raises(orc.OpenRouterError, match=expected):
         orc.structured("claude-opus-5-6", "high", "k", "s", "u", Avis, "agent risk")
+
+
+def test_solde_insuffisant_nouvelle_tentative_a_plafond_reduit(sent):
+    calls, queue = sent
+    refused = FakeResponse({"error": {"message": "This request's maximum cost exceeds your available credits.", "code": 402}}, 402)
+    queue += [refused, FakeResponse(answer(json.dumps({"resume": "ok", "note": 2})))]
+    assert orc.structured("openai/gpt-6.3-astra", "high", "k", "s", "u", Avis, "agent risk").note == 2
+    assert [c["payload"]["max_tokens"] for c in calls] == [orc.MAX_TOKENS, orc.REDUCED_MAX_TOKENS]
+    queue += [refused, refused]  # même le plafond réduit ne passe pas : erreur claire, sans troisième essai
+    with pytest.raises(orc.BudgetError, match="crédit OpenRouter insuffisant pour openai/gpt-6.3-astra"):
+        orc.structured("openai/gpt-6.3-astra", "high", "k", "s", "u", Avis, "agent risk")
+    assert len(calls) == 4
 
 
 def test_cle_absente_reponse_coupee_et_refus(sent):
@@ -140,20 +151,33 @@ def test_boucle_interrompue_au_maximum(sent):
 
 
 def clear_keys(monkeypatch):
-    for name in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "LLM_PROVIDER", "ANTHROPIC_API_KEY_CIO", "OPENROUTER_API_KEY_CIO",
+    for name in ("MODEL_NEWS", "MODEL_RISK", "MODEL_CIO", "MODEL_ASSISTANT","ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "LLM_PROVIDER", "ANTHROPIC_API_KEY_CIO", "OPENROUTER_API_KEY_CIO",
                  "ANTHROPIC_API_KEY_ASSISTANT", "OPENROUTER_API_KEY_ASSISTANT"):
         monkeypatch.delenv(name, raising=False)
 
 
-def test_choix_du_fournisseur(monkeypatch):
+def test_choix_du_fournisseur_et_du_modele(monkeypatch):
     clear_keys(monkeypatch)
-    assert get_settings().provider_for("cio") == "anthropic" and not get_settings().has_llm_key()
+    lineup = lambda: {r: (get_settings().model_for(r), get_settings().provider_for(r)) for r in ("news", "risk", "cio")}  # noqa: E731
+    # Aucune clé : tout Claude, par l'API Anthropic (qui signalera l'absence d'identifiants).
+    assert lineup() == {"news": ("claude-sonnet-5-6", "anthropic"), "risk": ("claude-opus-5-6", "anthropic"),
+                        "cio": ("claude-opus-5-6", "anthropic")}
+    assert not get_settings().has_llm_key()
+    # Clé OpenRouter seule : trois éditeurs, tous servis par OpenRouter.
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
-    assert get_settings().provider_for("cio") == "openrouter" and get_settings().has_llm_key()
-    monkeypatch.setenv("ANTHROPIC_API_KEY_CIO", "sk-ant-test")
-    assert get_settings().provider_for("cio") == "anthropic" and get_settings().provider_for("news") == "openrouter"
+    assert lineup() == {"news": ("google/gemini-3.8-flash", "openrouter"), "risk": ("openai/gpt-6.3-astra", "openrouter"),
+                        "cio": ("claude-opus-5-6", "openrouter")}
+    assert get_settings().has_llm_key("cio") and get_settings().has_llm_key("news")
+    # Les deux clés : Claude passe par l'API Anthropic, les autres éditeurs restent chez OpenRouter.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    assert lineup()["cio"] == ("claude-opus-5-6", "anthropic") and lineup()["risk"] == ("openai/gpt-6.3-astra", "openrouter")
     monkeypatch.setenv("LLM_PROVIDER", "openrouter")
-    assert get_settings().provider_for("cio") == "openrouter"
+    assert lineup()["cio"][1] == "openrouter"
+    # Clé Anthropic seule : tout Claude. Un modèle d'un autre éditeur exigerait la clé OpenRouter.
+    monkeypatch.delenv("OPENROUTER_API_KEY"); monkeypatch.delenv("LLM_PROVIDER")
+    assert lineup()["news"] == ("claude-sonnet-5-6", "anthropic") and get_settings().has_llm_key("news")
+    monkeypatch.setenv("MODEL_RISK", "openai/gpt-6.3-astra")
+    assert lineup()["risk"][1] == "openrouter" and not get_settings().has_llm_key("risk")
 
 
 def test_agents_et_assistant_passent_par_openrouter(monkeypatch, sent):
@@ -163,6 +187,9 @@ def test_agents_et_assistant_passent_par_openrouter(monkeypatch, sent):
     queue.append(FakeResponse(answer(json.dumps({"resume": "ok", "note": 3}))))
     assert llm_client.call_structured("cio", "s", "u", Avis).note == 3
     assert calls[0]["payload"]["model"] == "anthropic/claude-opus-5.6" and calls[0]["payload"]["reasoning"]["effort"] == "high"
+    queue.append(FakeResponse(answer(json.dumps({"resume": "ok", "note": 4}))))
+    assert llm_client.call_structured("risk", "s", "u", Avis).note == 4
+    assert calls[-1]["payload"]["model"] == "openai/gpt-6.3-astra"
 
     queue.append(FakeResponse({"error": {"message": "x", "code": 401}}, 401))
     with pytest.raises(llm_client.LLMError, match="clé OpenRouter refusée"):

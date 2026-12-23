@@ -36,6 +36,14 @@ DEFAULT_MODELS = {
     "assistant": "claude-opus-5-6",  # assistant à questions libres (hors chaîne d'analyse)
 }
 DEFAULT_EFFORTS = {"news": "medium", "risk": "high", "cio": "high", "assistant": "medium"}
+# Répartition par défaut quand une clé OpenRouter est fournie (voir README, « Modèles »).
+# Trois éditeurs différents, pour que les angles morts de l'un ne soient pas ceux des autres :
+# - news : modèle rapide et peu cher, suffisant pour lire et classer des titres (≈ 0,01 $ par analyse) ;
+# - risk : l'avocat du diable vient d'une autre famille que le décideur (≈ 0,23 $) ;
+# - cio et assistant : Claude Opus (valeurs de DEFAULT_MODELS), par l'API Anthropic si une clé
+#   Anthropic existe, sinon par OpenRouter (≈ 0,14 $ par décision).
+# Identifiants vérifiés dans le catalogue OpenRouter le 2026-12-23.
+OPENROUTER_MODELS: dict[str, str] = {"news": "google/gemini-3.8-flash", "risk": "openai/gpt-6.3-astra"}
 
 
 def _env(name: str, default: str = "") -> str:
@@ -144,8 +152,15 @@ class Settings:
     llm_fallbacks: str = field(default_factory=lambda: _env("ANTHROPIC_FALLBACKS", "auto"))
 
     def model_for(self, role: str) -> str:
-        """Modèle du rôle : MODEL_NEWS / MODEL_RISK / MODEL_CIO, sinon valeur par défaut."""
-        return _env(f"MODEL_{role.upper()}", DEFAULT_MODELS[role])
+        """Modèle du rôle : MODEL_NEWS / MODEL_RISK / MODEL_CIO / MODEL_ASSISTANT, sinon valeur par défaut.
+
+        Avec une clé OpenRouter, la répartition par défaut mêle plusieurs éditeurs
+        (voir OPENROUTER_MODELS) ; sans elle, tous les rôles utilisent Claude.
+        """
+        default = DEFAULT_MODELS[role]
+        if self.openrouter_key_for(role):
+            default = OPENROUTER_MODELS.get(role, default)
+        return _env(f"MODEL_{role.upper()}", default)
 
     def effort_for(self, role: str) -> str:
         """Niveau d'effort du rôle : EFFORT_NEWS / EFFORT_RISK / EFFORT_CIO."""
@@ -155,22 +170,33 @@ class Settings:
         """Clé OpenRouter du rôle (OPENROUTER_API_KEY_<ROLE>), sinon la clé commune."""
         return _env(f"OPENROUTER_API_KEY_{role.upper()}", "") or _env("OPENROUTER_API_KEY", "") or None
 
+    def anthropic_key_available(self, role: str) -> bool:
+        """Vrai si une clé Anthropic est fournie pour ce rôle (clé dédiée ou clé commune)."""
+        return bool(self.api_key_for(role) or _env("ANTHROPIC_API_KEY", ""))
+
     def provider_for(self, role: str) -> str:
         """Service qui sert le modèle du rôle : "anthropic" (API directe) ou "openrouter".
 
-        LLM_PROVIDER force le choix. Sinon : l'API Anthropic si une clé Anthropic est
-        fournie, OpenRouter si seule une clé OpenRouter l'est.
+        - Un identifiant avec éditeur (« openai/… », « google/… », « anthropic/… ») ne
+          peut passer que par OpenRouter.
+        - Un modèle Claude sans éditeur (« claude-opus-5-6 ») passe par l'API Anthropic
+          si une clé Anthropic existe, sinon par OpenRouter.
+        - LLM_PROVIDER=anthropic ou openrouter force le choix pour les modèles Claude.
         """
+        if "/" in self.model_for(role):
+            return "openrouter"
         forced = _env("LLM_PROVIDER", "auto").lower()
         if forced in ("anthropic", "openrouter"):
             return forced
-        if self.api_key_for(role):
+        if self.anthropic_key_available(role):
             return "anthropic"
         return "openrouter" if self.openrouter_key_for(role) else "anthropic"
 
     def has_llm_key(self, role: str = "cio") -> bool:
-        """Vrai si une clé (Anthropic ou OpenRouter) est disponible pour ce rôle."""
-        return bool(self.api_key_for(role) or self.openrouter_key_for(role))
+        """Vrai si la clé du service qui sert ce rôle est disponible."""
+        if self.provider_for(role) == "openrouter":
+            return bool(self.openrouter_key_for(role))
+        return self.anthropic_key_available(role)
 
     def api_key_for(self, role: str) -> str | None:
         """Clé du rôle si elle existe (ANTHROPIC_API_KEY_NEWS, ...), sinon None.

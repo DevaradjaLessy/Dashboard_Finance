@@ -35,11 +35,18 @@ TIMEOUT_SECONDS = 600
 # La réflexion du modèle est prélevée sur ce budget (jusqu'à 80 % en effort « high ») :
 # il doit rester assez de place pour la réponse elle-même.
 MAX_TOKENS = 32000
+# OpenRouter refuse une requête dont le coût MAXIMAL (plafond de réponse compris) dépasse
+# le crédit restant. On retente alors une fois avec un plafond réduit.
+REDUCED_MAX_TOKENS = 12000
 TITLE = "Copilote d'investissement"
 
 
 class OpenRouterError(RuntimeError):
     """Échec d'un appel, avec un message lisible par l'utilisateur."""
+
+
+class BudgetError(OpenRouterError):
+    """Le coût maximal de la requête dépasse le crédit restant du compte."""
 
 
 def model_id(model: str) -> str:
@@ -83,19 +90,37 @@ def _post(payload: dict, api_key: str | None, who: str) -> dict:
         model = payload.get("model")
         messages = {
             401: f"{who} : clé OpenRouter refusée. Vérifiez OPENROUTER_API_KEY.",
-            402: f"{who} : crédit OpenRouter insuffisant. Rechargez votre compte.",
             403: f"{who} : accès refusé au modèle {model} ({detail}).",
             404: f"{who} : modèle inconnu chez OpenRouter « {model} » ({detail}).",
             429: f"{who} : quota atteint, réessayez plus tard.",
         }
+        if code == 402:
+            raise BudgetError(
+                f"{who} : crédit OpenRouter insuffisant pour {model} (le coût maximal de la requête dépasse le "
+                "solde). Rechargez le compte sur openrouter.ai, ou choisissez un modèle moins cher pour ce rôle."
+            )
         raise OpenRouterError(messages.get(code, f"{who} : erreur OpenRouter {code} — {detail}"))
     choices = body.get("choices") or []
     if not choices:
         raise OpenRouterError(f"{who} : réponse vide d'OpenRouter.")
     usage = body.get("usage") or {}
-    log.info("%s (%s) : %s jetons en entrée, %s en sortie", who, body.get("model"),
-             usage.get("prompt_tokens"), usage.get("completion_tokens"))
+    cost = f", coût {usage['cost']:.4f} $" if isinstance(usage.get("cost"), (int, float)) else ""
+    log.info("%s (%s) : %s jetons en entrée, %s en sortie%s", who, body.get("model"),
+             usage.get("prompt_tokens"), usage.get("completion_tokens"), cost)
     return choices[0]
+
+
+def _post_within_budget(payload: dict, api_key: str | None, who: str) -> dict:
+    """Comme `_post`, avec une seconde tentative à plafond réduit si le solde ne couvre pas le plafond normal."""
+    try:
+        return _post(payload, api_key, who)
+    except BudgetError:
+        if payload.get("max_tokens", 0) <= REDUCED_MAX_TOKENS:
+            raise
+        log.warning("%s : solde OpenRouter trop bas pour le plafond habituel, nouvelle tentative à %d jetons",
+                    who, REDUCED_MAX_TOKENS)
+        payload["max_tokens"] = REDUCED_MAX_TOKENS
+        return _post(payload, api_key, who)
 
 
 def structured(model: str, effort: str, api_key: str | None, system: str, user: str, schema: type[T], who: str) -> T:
@@ -119,7 +144,7 @@ def structured(model: str, effort: str, api_key: str | None, system: str, user: 
     }
     problem = "réponse vide"
     for attempt in (1, 2):  # seconde tentative si la sortie ne respecte pas le schéma
-        choice = _post(payload, api_key, who)
+        choice = _post_within_budget(payload, api_key, who)
         reason = choice.get("finish_reason")
         content = (choice.get("message") or {}).get("content")
         if reason == "content_filter" or (choice.get("message") or {}).get("refusal"):
@@ -158,7 +183,7 @@ def tool_loop(model: str, effort: str, api_key: str | None, system: str, user: s
     }
     used: list[str] = []
     for _ in range(max_iterations):
-        choice = _post(payload, api_key, who)
+        choice = _post_within_budget(payload, api_key, who)
         message = choice.get("message") or {}
         calls = message.get("tool_calls") or []
         if not calls:

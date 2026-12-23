@@ -66,6 +66,8 @@ d'une position à effet de levier ;
 récente, excès de confiance devant un pourcentage précis.
 
 Règles : appuie chaque critique sur un chiffre ou un élément fourni, en le citant tel quel. \
+Décris chaque donnée en français courant, jamais par son nom technique : écris « le test glissant ne montre \
+aucun avantage à 30 jours », pas « skill_pct de -5,5 ». \
 N'invente aucun chiffre, aucun événement, aucune date. Si une information manque pour juger un risque, \
 dis qu'elle manque. Sois concret et direct ; des objections vagues ne servent à rien.
 
