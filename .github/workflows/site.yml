@@ -84,6 +84,8 @@ jobs:
           SPEND_ALERT_STEP_EUR: ${{ vars.SPEND_ALERT_STEP_EUR }}
           MONTHLY_BUDGET_EUR: ${{ vars.MONTHLY_BUDGET_EUR }}
           PUBLISH_API_USAGE: ${{ vars.PUBLISH_API_USAGE }}
+          ANTHROPIC_MONTHLY_CREDITS_USD: ${{ vars.ANTHROPIC_MONTHLY_CREDITS_USD }}
+          RESERVE_ANALYSES: ${{ vars.RESERVE_ANALYSES }}
         run: python site_builder.py --out _site -v
 
       # Même si la suite échoue : ce que le veilleur vient de lire, payer et envoyer n'est pas refait.

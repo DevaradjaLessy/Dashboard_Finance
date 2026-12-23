@@ -419,9 +419,10 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
         <p style="margin-top:0">Avant d'acheter ou de vendre, lancez une analyse à plusieurs modèles sur l'actif qui vous intéresse.
         Un premier modèle lit les actualités, un deuxième joue l'avocat du diable, un troisième tranche : thèse haussière et
         baissière, trois scénarios, niveau qui invaliderait l'idée, taille de position, puis conclusion.</p>
-        <ul id="lineup" class="plain"></ul>
         <div id="readiness"></div>
+        <div id="levels-analyses" class="duo" style="margin:12px 0"></div>
         <p id="launch-holder"></p>
+        <details><summary>Modèles utilisés si le niveau n'est pas choisi</summary><div class="fold"><ul id="lineup" class="plain"></ul></div></details>
         <p class="note">Ce que cette analyse ne fait pas : elle ne prédit pas le sens du cours mieux que le hasard documenté
         dans l'onglet « Fiabilité ». Elle sert à vérifier qu'une décision résiste à la contradiction et que le risque est
         mesuré. Chaque conclusion est ensuite jugée à 7 et 30 jours sur les cours réels.</p>
@@ -449,6 +450,12 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
       <div class="section-head"><h2>Clés de modèles et dépenses</h2><span class="sub" id="api-sub"></span></div>
       <div id="api-alerts"></div>
       <div id="api" class="ribbon" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))"></div>
+      <div id="budget-box" hidden>
+        <div class="section-head" style="margin-top:22px"><h2>Budget des analyses</h2><span class="sub" id="budget-sub"></span></div>
+        <div id="budget-tiles" class="ribbon" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))"></div>
+        <div id="levels-budget" class="duo" style="margin-top:12px"></div>
+        <p class="note" id="budget-note"></p>
+      </div>
       <div id="api-models" style="margin-top:14px"></div>
       <p class="note">Dépenses enregistrées par cet outil à chaque appel de modèle. Le coût est exact pour OpenRouter et
       estimé d'après les tarifs publics pour l'API Anthropic, dont le solde ne se consulte que dans sa console.
@@ -948,7 +955,7 @@ function render() {
   const errors = document.getElementById("errors"); errors.replaceChildren();
   Object.entries(data.errors || {}).forEach(([ticker, message]) => errors.append(el("p", "note", ticker + " : indisponible (" + message + ")")));
 
-  renderReliability(); renderApi(); renderAnalyses();
+  renderReliability(); renderApi(); renderBudget(); renderAnalyses();
   previous = current; firstRender = false;
   tick();
 }
@@ -1132,6 +1139,7 @@ function analysisCard(a) {
 
   view("essentiel", "L'essentiel", () => {
     const box = el("div"), facts = el("div", "facts");
+    if (b.question) box.append(callout("Votre question", b.question, "info"));
     if (b.risk_level) facts.append(fact("Risque, selon l'avocat du diable", badge(toneOf(b.risk_level), toneOf(b.risk_level) === "serious" ? "▼" : toneOf(b.risk_level) === "warning" ? "▲" : "✓", b.risk_level, "small")));
     if (b.news.available && b.news.sentiment) facts.append(fact("Ton des actualités", badge(toneOf(b.news.sentiment), toneOf(b.news.sentiment) === "serious" ? "▼" : toneOf(b.news.sentiment) === "good" ? "✓" : "●", b.news.sentiment, "small"),
                                                     b.news.headlines ? b.news.headlines + " titres lus" : ""));
@@ -1202,8 +1210,53 @@ function analysisCard(a) {
     button.addEventListener("click", () => { chosenView.set(a.ticker, v.id); show(v.id); }); tabsBar.append(button); });
   card.append(tabsBar, panel); show(chosenView.get(a.ticker));
   const models = Object.values(b.models || {}).filter(Boolean);
-  if (models.length) card.append(el("p", "note", "Analyse produite par " + models.join(", ") + ". Cette fiche range les éléments du rapport ; elle n'ajoute aucun calcul."));
+  if (models.length) card.append(el("p", "note", (b.level ? "Niveau « " + b.level + " »" + (b.level_reason ? " (" + b.level_reason + "). " : ". ") : "")
+    + "Analyse produite par " + models.join(", ") + ". Cette fiche range les éléments du rapport ; elle n'ajoute aucun calcul."));
   return card;
+}
+
+/* Budget des analyses : trois niveaux, leur coût estimé et ce que les crédits restants permettent. */
+const LEVEL_TEXT = {
+  rapide: ["Rapide", "Premier avis : modèles les moins chers, raisonnement court."],
+  standard: ["Standard", "L'analyse de référence : contradicteur et décision par les modèles Claude."],
+  approfondie: ["Approfondie", "Contradicteur d'une autre famille de modèles quand le solde le permet, lecture des actualités renforcée."],
+};
+function levelCards(holder, budget) {
+  holder.replaceChildren();
+  (budget.levels || []).forEach(level => {
+    const text = LEVEL_TEXT[level.level] || [level.level, ""], col = el("div", "col " + (level.available ? "pro" : "mid")), head = el("h4");
+    head.append(document.createTextNode(text[0]), el("span", "n", "≈ " + num(level.cost_usd, 2) + " $"));
+    col.append(head, el("div", "muted", text[1]));
+    col.lastChild.style.fontSize = ".86rem";
+    const line = el("div", "", level.available ? "Environ " + level.possible + " analyse(s) possibles avec ce qui reste" : "Indisponible : " + level.why);
+    line.style.cssText = "font-size:.9rem;font-weight:600;margin-top:8px"; if (!level.available) line.classList.add("down");
+    col.append(line);
+    if (level.level === "approfondie" && level.available && !level.other_family)
+      col.append(el("div", "note", "Solde OpenRouter insuffisant pour le contradicteur d'une autre famille : Claude Opus le remplace."));
+    holder.append(col);
+  });
+}
+function renderBudget() {
+  const budget = data.api && data.api.budget, box = document.getElementById("budget-box"), inAnalyses = document.getElementById("levels-analyses");
+  box.hidden = !budget; inAnalyses.hidden = !budget;
+  if (!budget) return;
+  levelCards(document.getElementById("levels-budget"), budget); levelCards(inAnalyses, budget);
+  const tiles = document.getElementById("budget-tiles"); tiles.replaceChildren();
+  if (budget.anthropic_left !== null && budget.anthropic_left !== undefined)
+    tiles.append(tile("Crédits Anthropic restants ce mois", num(budget.anthropic_left, 2) + " $",
+      "sur " + num(budget.anthropic_monthly, 0) + " $ · " + num(budget.anthropic_spent, 2) + " $ comptés par l'outil",
+      meter(budget.anthropic_left / (budget.anthropic_monthly || 1) * 100, budget.anthropic_left < budget.reserve_usd ? "serious" : "good")));
+  if (budget.openrouter_left !== null && budget.openrouter_left !== undefined)
+    tiles.append(tile("Solde OpenRouter", num(budget.openrouter_left, 2) + " $", "sert le contradicteur d'une autre famille (niveau approfondi)"));
+  tiles.append(tile("Réserve pour vos demandes", num(budget.reserve_usd, 2) + " $",
+    num(budget.reserve_analyses, 0) + " analyses standard : la veille et l'automatique n'y touchent pas"));
+  tiles.append(tile("Analyses automatiques", budget.automatic.allowed ? "autorisées" : "en pause",
+    budget.automatic.allowed ? "au niveau « " + budget.automatic.level + " », hors réserve" : "le surplus hors réserve ne suffit pas aujourd'hui"));
+  stagger(tiles);
+  document.getElementById("budget-sub").textContent = budget.days_left + " jour(s) avant le renouvellement du mois";
+  document.getElementById("budget-note").textContent = "Coûts estimés d'après les appels réellement facturés quand il y en a assez, sinon d'après les tarifs publics. "
+    + "Le reste Anthropic est calculé (crédits du mois moins ce que cet outil a compté) : le solde exact se lit dans la console Anthropic. "
+    + "Au lancement, « auto » sert le niveau standard, ou le niveau inférieur si les crédits ne suffisent plus, et l'écrit dans le rapport.";
 }
 
 function verdictBadge(a) {
@@ -1226,8 +1279,8 @@ function renderAnalyses() {
   if (data.analysis_url) {
     const link = el("a", "btn", "Lancer une analyse avancée"); link.href = data.analysis_url; link.target = "_blank"; link.rel = "noopener";
     link.append(el("span", "", "↗"));
-    holder.append(link, el("span", "muted", "  Ouvre GitHub : cliquez sur « Run workflow », choisissez l'actif dans la liste, puis sur le bouton vert « Run workflow ». "
-      + "Le résultat apparaît ici quelques minutes plus tard. Coût : environ " + (data.analysis_cost || "0,40 $") + " par actif."));
+    holder.append(link, el("span", "muted", "  Ouvre GitHub : cliquez sur « Run workflow », choisissez l'actif et le niveau, posez votre question si vous en avez une, "
+      + "puis cliquez sur le bouton vert « Run workflow ». Le résultat apparaît ici quelques minutes plus tard."));
   } else {
     holder.append(el("span", "muted", "En local : bouton « Analyse avancée » du tableau de bord, ou python main.py SYMBOLE."));
   }

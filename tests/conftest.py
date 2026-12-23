@@ -115,7 +115,8 @@ def _isolation(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "predictions_test.db"))
     monkeypatch.setenv("PORTFOLIO_DB_PATH", str(tmp_path / "portfolio_test.db"))
     # Variables que le code règle lui-même pendant une exécution : remises à zéro après chaque test.
-    for name in ("LLM_PROVIDER", "LLM_PROVIDER_AUTO", "MODEL_NEWS", "MODEL_RISK", "MODEL_CIO", "MODEL_ASSISTANT"):
+    for name in ("LLM_PROVIDER", "LLM_PROVIDER_AUTO", "MODEL_NEWS", "MODEL_RISK", "MODEL_CIO", "MODEL_ASSISTANT",
+                 "EFFORT_NEWS", "EFFORT_RISK", "EFFORT_CIO"):
         monkeypatch.delenv(name, raising=False)
     import usage_log
 
@@ -139,6 +140,18 @@ def _ni_reseau_ni_cles(monkeypatch):
     for name in list(os.environ):
         if name in ("API", "API_KEYS", "WATCH_STATE_PATH", "SITE_URL") or "API_KEY" in name or name.startswith("TELEGRAM_"):
             monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _budget_sans_reseau(monkeypatch):
+    """Le budget lit un solde en ligne et l'état de la veille : remplacés par un portefeuille bien garni,
+    sauf dans les tests du budget lui-même (qui construisent leurs propres portefeuilles)."""
+    import budget
+    import main
+    monkeypatch.setattr(main, "_openrouter_account", lambda settings: None)
+    monkeypatch.setattr(main, "_watch_spend", lambda: 0.0)
+    monkeypatch.setattr(budget, "wallets", lambda *args, **kwargs: budget.Wallets(
+        anthropic_left=100.0, openrouter_left=None, anthropic_spent=0.0, claude_via="anthropic", reserve_usd=2.0, days_left=10))
 
 
 @pytest.fixture(autouse=True)

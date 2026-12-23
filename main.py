@@ -163,13 +163,35 @@ def _step_failed(subject: str, what: str, exc: Exception | None = None, detail: 
         print(f"::warning::{message}", flush=True)
 
 
+def _openrouter_account(settings) -> dict | None:
+    """Solde OpenRouter lu en direct, pour le calcul du budget."""
+    import usage_log
+
+    return usage_log.openrouter_account(settings.openrouter_key_for("cio"))
+
+
+def _watch_spend() -> float:
+    """Dépense de la veille des actualités ce mois-ci, lue dans son état publié (0 si illisible)."""
+    try:
+        import site_builder
+        import watcher
+
+        base = site_builder._catalogue_url()
+        state, _ = watcher.load_state(os.environ.get("WATCH_STATE_PATH", "").strip() or None,
+                                      base.replace("catalogue.json", "watch.json") if base else None)
+        usage = (state or {}).get("usage") or {}
+        return float(usage.get("cost_usd") or 0.0) if usage.get("month") == datetime.now(timezone.utc).strftime("%Y-%m") else 0.0
+    except Exception:
+        return 0.0
+
+
 def run_spend(send: bool = False) -> None:
     """Dépense de modèles du mois, solde OpenRouter, et alerte à chaque nouveau palier franchi."""
     import usage_log
 
     settings = get_settings()
     account = usage_log.openrouter_account(settings.openrouter_key_for("cio"))
-    status = usage_log.spend_status(settings=settings, rate=usage_log.eur_per_usd(), account=account)
+    status = usage_log.spend_status(settings=settings, rate=usage_log.eur_per_usd(), account=account, extra_usd=_watch_spend())
     print(f"\n=== Dépense de modèles, {status['month']} : {status['amount']:.2f} {status['currency']} "
           f"(prochain palier d'alerte : {status['next_level']:.0f}) ===")
     for provider, cost in status["by_provider"].items():
@@ -229,14 +251,52 @@ def analyse_tickers(tickers: list[str], args: argparse.Namespace) -> tuple[list[
     if not args.force:
         import usage_log
 
-        if usage_log.spend_status(settings=settings, rate=usage_log.eur_per_usd())["over_budget"]:
+        if usage_log.spend_status(settings=settings, rate=usage_log.eur_per_usd(), extra_usd=_watch_spend())["over_budget"]:
             print(f"\nPlafond mensuel de {settings.monthly_budget_eur:.0f} EUR atteint : aucune analyse rédigée "
                   "n'est lancée (--force pour passer outre, MONTHLY_BUDGET_EUR pour le modifier).")
             return results, failures
+    import budget
     import preflight
+    import usage_log
+
+    # Demande rédigée librement : un petit modèle la met en forme ; ce qu'il propose est borné par le code.
+    demand = None
+    if getattr(args, "question", ""):
+        demand = budget.interpret(args.question, settings)
+        if demand["interpreted"]:
+            print(f"Demande comprise : « {demand['question']} » — niveau suggéré : {demand['niveau']} ({demand['raison']})")
+        if getattr(args, "from_question", False):
+            tickers = demand["actifs"]
+            if not tickers:
+                message = "Aucun actif précis n'a été reconnu dans votre demande : choisissez-en un dans la liste, ou citez son symbole."
+                print("\n" + message)
+                database.record_incident("demande", message)
+                return results, failures + 1
+            print("Actifs retenus d'après la demande : " + ", ".join(tickers))
+    requested = getattr(args, "level", "auto") or "auto"
+    if demand and requested == "auto":
+        requested = demand["niveau"]
+    manual = bool(getattr(args, "manual", False))
 
     shown: set[str] = set()
     for position, ticker in enumerate(tickers):
+        # Budget : quel niveau servir pour cet actif, avec quels modèles. Calcul en code, refait à chaque
+        # actif (le reste à dépenser baisse au fil des analyses). « libre » garde les modèles réglés à la main.
+        request = {"question": demand["question"]} if demand and demand["question"] else None
+        if requested != "libre":
+            account = _openrouter_account(settings)
+            ready = preflight.prefer_anthropic(settings)
+            wallet = budget.wallets(get_settings(), account, _watch_spend(), anthropic_ready=bool(ready))
+            plan = budget.decide(requested, manual, wallet, budget.measured_costs(settings.db_path))
+            if plan["level"] is None:
+                remaining = tickers[position:]
+                print(f"\nAnalyse non lancée pour {', '.join(remaining)} — {plan['reason']}")
+                database.record_incident(", ".join(remaining), f"Analyse non lancée — {plan['reason']}")
+                return results, failures + len(remaining)
+            budget.apply(plan)
+            settings = get_settings()
+            print(f"\n{ticker} — niveau « {plan['level']} » ({plan['reason']}), coût estimé " + f"{plan['cost']:.2f} $".replace(".", ","))
+            request = {**(request or {}), "level": plan["level"], "reason": plan["reason"]}
         # Contrôle gratuit avant de payer quoi que ce soit, refait pour chaque actif : le solde baisse
         # au fil des analyses, et mieux vaut s'arrêter avant un actif que de le payer à moitié.
         report = preflight.check(1, settings)
@@ -266,6 +326,7 @@ def analyse_tickers(tickers: list[str], args: argparse.Namespace) -> tuple[list[
         try:
             result = run_analysis(
                 ticker,
+                request=request,
                 save=not args.no_save,
                 skip_if_recorded=not args.force and not args.no_save,
                 on_step=lambda name, t=ticker: log.info("%s : %s", t, name),
@@ -324,6 +385,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--spend", action="store_true",
                         help="affiche la dépense de modèles du mois et signale les paliers franchis")
     parser.add_argument("--force", action="store_true", help="relance l'analyse même si elle existe déjà")
+    parser.add_argument("--level", default="auto", choices=["auto", "rapide", "standard", "approfondie", "libre"],
+                        help="niveau d'analyse : auto (défaut), rapide, standard, approfondie ; libre garde MODEL_* tels quels")
+    parser.add_argument("--question", default="", help="demande en texte libre, reformulée et transmise à l'analyse")
+    parser.add_argument("--from-question", action="store_true", help="tire les actifs à analyser de la demande (--question)")
+    parser.add_argument("--manual", action="store_true",
+                        help="demande de l'utilisateur : peut entamer la réserve (sinon, analyse automatique)")
     parser.add_argument("-v", "--verbose", action="store_true", help="journal détaillé")
     args = parser.parse_args(argv)
 
@@ -335,7 +402,10 @@ def main(argv: list[str] | None = None) -> int:
     # Majuscules et dédoublonnage : « aaa » et « AAA » ne font qu'une analyse.
     requested = list(args.tickers) + (list(get_settings().watchlist) if args.watchlist else [])
     tickers = list(dict.fromkeys(t.strip().upper() for t in requested if t.strip()))
-    if not (tickers or args.evaluate or args.stats or args.html or args.alerts or args.journal or args.spend or args.check):
+    from_question = bool(args.from_question and args.question.strip())  # les actifs viendront de la demande
+    if args.from_question:
+        tickers = []  # jamais la liste de suivi entière à la place des actifs de la demande
+    if not (tickers or from_question or args.evaluate or args.stats or args.html or args.alerts or args.journal or args.spend or args.check):
         parser.print_help()
         return 2
 
@@ -384,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as exc:
                 failures += 1
                 log.error("%s : %s", ticker, exc)
-    elif tickers:
+    elif tickers or from_question:
         results, failures = analyse_tickers(tickers, args)
 
     if args.spend:  # après les analyses, pour compter les appels qui viennent d'avoir lieu

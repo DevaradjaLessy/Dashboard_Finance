@@ -78,6 +78,7 @@ def build(row: dict) -> dict | None:
     if not isinstance(decision, dict) or not decision:
         return None
     risk, news = _load(row.get("risk_json")), _load(row.get("news_json"))
+    request = stored.get("request") if isinstance(stored.get("request"), dict) else {}
     reading = news.get("analyse") if isinstance(news.get("analyse"), dict) else {}
     return {
         "confidence_cap": _number(recommendation.get("confidence_cap")),
@@ -113,4 +114,5 @@ def build(row: dict) -> dict | None:
         },
         "accounts": _accounts(stored.get("fundamentals") if isinstance(stored.get("fundamentals"), dict) else {}),
         "models": _load(row.get("models")),
+        "level": _text(request.get("level")), "level_reason": _text(request.get("reason")), "question": _text(request.get("question")),
     }

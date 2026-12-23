@@ -234,6 +234,20 @@ avancée s'affiche en fiche à onglets (l'essentiel, pour et contre, scénarios,
 comptes, rapport complet) : `brief.py` range les éléments déjà enregistrés par l'analyse, sans
 rappeler aucun modèle.
 
+**Budget des analyses** (`budget.py`). Trois niveaux d'analyse avancée : « rapide » (environ 0,07 $,
+modèles les moins chers), « standard » (environ 0,20 $, contradicteur et décision par Claude) et
+« approfondie » (environ 0,35 $, contradicteur d'une autre famille de modèles quand le solde
+OpenRouter le permet). Le calcul est du code, pas un modèle : crédits Anthropic du mois moins ce que
+le journal a compté, solde OpenRouter lu en direct, et une réserve (`RESERVE_ANALYSES`, 10 analyses
+standard par défaut) que seules vos demandes peuvent entamer ; la veille et les analyses automatiques
+ne dépensent que le surplus, étalé sur les jours restants. Au lancement, « auto » sert le niveau
+standard, ou le niveau inférieur si les crédits ne suffisent plus, et l'écrit dans le rapport. Une
+question en français courant peut accompagner la demande : un petit modèle la met en forme (actifs,
+niveau suggéré, question précise), le code valide et borne ce qu'il propose, puis la décision y répond
+en tête du rapport. Réglages : `ANTHROPIC_MONTHLY_CREDITS_USD` (100), `RESERVE_ANALYSES` (10),
+`MONTHLY_BUDGET_EUR` (plafond global, 0 = aucun). En ligne de commande :
+`python main.py NVDA --manual --level standard --question "Est-ce le moment de renforcer ?"`.
+
 **Veille des actualités** (`watcher.py`). À chaque régénération de la page, les titres de presse
 des actifs suivis sont relus ; un modèle peu cher (`claude-haiku-5-5`, environ 0,0003 $ par
 lecture) n'est appelé que si des titres ont réellement été publiés depuis la lecture précédente.

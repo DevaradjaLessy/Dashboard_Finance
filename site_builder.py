@@ -90,6 +90,16 @@ def _analysis(row: dict, display_mode: str) -> dict:
     }
 
 
+def _budget(settings: Settings, account: dict | None, watch_usd: float) -> dict | None:
+    try:
+        import budget
+
+        return budget.snapshot(settings, account, watch_usd)
+    except Exception as exc:
+        log.warning("budget des analyses illisible : %s", exc)
+        return None
+
+
 def _api_usage(settings: Settings, watch: dict | None = None) -> dict | None:
     """Consommation des clés de modèles : montants seulement, jamais un identifiant de clé.
 
@@ -116,6 +126,8 @@ def _api_usage(settings: Settings, watch: dict | None = None) -> dict | None:
         "openrouter": {**summary["providers"]["openrouter"], "account": account},
         "anthropic": summary["providers"]["anthropic"],
         "models": summary["models"][:12],
+        # Budget des analyses : restes, réserve, et ce que chaque niveau permet (montants, jamais d'identifiant).
+        "budget": _budget(settings, account, float(watch_usage.get("cost_usd") or 0.0)),
         "watch": {"calls": watch_usage.get("calls", 0), "cost_usd": watch_usage.get("cost_usd", 0.0),
                   "budget_usd": settings.watch_monthly_budget_usd, "model": (watch or {}).get("model")},
         "eur_per_usd": rate,

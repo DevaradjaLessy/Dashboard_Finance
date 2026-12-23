@@ -205,6 +205,11 @@ class Settings:
     watch_monthly_budget_usd: float = field(default_factory=lambda: _env_float("WATCH_MONTHLY_BUDGET_USD", 5.0, 0.0, 10_000.0))
     # Signalements envoyés sur le téléphone : "important" (défaut) ou "tout" (aussi les « à surveiller »).
     watch_notify_level: str = field(default_factory=lambda: _env("WATCH_NOTIFY_LEVEL", "important").lower())
+    # --- Budget des analyses (budget.py) ---
+    # Crédits de l'API Anthropic disponibles chaque mois (100 $ avec l'abonnement Max), en dollars.
+    anthropic_monthly_credits_usd: float = field(default_factory=lambda: _env_float("ANTHROPIC_MONTHLY_CREDITS_USD", 100.0, 0.0, 1_000_000.0))
+    # Réserve gardée pour vos demandes, en nombre d'analyses standard : l'automatique ne l'entame jamais.
+    reserve_analyses: float = field(default_factory=lambda: _env_float("RESERVE_ANALYSES", 10.0, 0.0, 10_000.0))
 
     # --- LLM ---
     # "auto" : active le repli automatique côté serveur quand le modèle le prend en charge.

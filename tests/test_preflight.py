@@ -247,3 +247,77 @@ def test_toute_panne_anthropic_declenche_le_repli(monkeypatch, sent):  # noqa: F
         assert seen == expected
     incident = database.recent_incidents()[0]
     assert incident["subject"] == "cio" and "API Anthropic en échec" in incident["message"] and "sk-" not in incident["message"]
+
+
+# --------------------------------------------------------------------------- #
+# Orchestrateur de budget
+# --------------------------------------------------------------------------- #
+def _wallet(**overrides):
+    import budget
+
+    base = dict(anthropic_left=50.0, openrouter_left=5.0, anthropic_spent=50.0, claude_via="anthropic", reserve_usd=1.8, days_left=10)
+    return budget.Wallets(**{**base, **overrides})
+
+
+def test_budget_niveaux_et_couts():
+    import budget
+
+    costs = {level: budget.level_cost(level, other_family=True)["total"] for level in budget.LEVELS}
+    assert costs["rapide"] < costs["standard"] < costs["approfondie"] and costs["rapide"] < 0.10 and costs["approfondie"] < 1.0
+    deep = budget.level_cost("approfondie", other_family=True)
+    assert deep["models"]["risk"] == budget.OTHER_FAMILY and deep["openrouter"] > 0 and deep["anthropic"] > 0
+    # Sans contradicteur d'une autre famille, tout est servi par Claude.
+    assert budget.level_cost("approfondie", other_family=False)["models"]["risk"] == budget.SAME_FAMILY_RISK
+    # Dès que le journal contient assez d'appels réels, la mesure remplace l'estimation.
+    measured = {("cio", "claude-opus-5-6"): [0.30, 0.32, 0.31]}
+    assert budget.role_cost("cio", "claude-opus-5-6", "high", measured) == pytest.approx(0.31)
+    assert budget.role_cost("cio", "claude-opus-5-6", "high", {("cio", "claude-opus-5-6"): [0.30]}) < 0.30  # trop peu de mesures
+    assert budget.role_cost("cio", "modele-inconnu", "high") >= budget.role_cost("cio", "claude-opus-5-6", "high")  # inconnu : jamais sous-estimé
+
+
+def test_budget_decision_manuelle_automatique_et_degradation():
+    import budget
+
+    plan = budget.decide("auto", manual=True, wallet=_wallet())
+    assert plan["level"] == "standard" and not plan["degraded"] and plan["models"]["cio"] == "claude-opus-5-6"
+    deep = budget.decide("approfondie", manual=True, wallet=_wallet())
+    assert deep["level"] == "approfondie" and deep["other_family"] and deep["models"]["risk"] == budget.OTHER_FAMILY
+    # Solde OpenRouter trop bas pour le contradicteur externe : niveau gardé, contradicteur remplacé, et c'est dit.
+    thin = budget.decide("approfondie", manual=True, wallet=_wallet(openrouter_left=0.2))
+    assert thin["level"] == "approfondie" and thin["models"]["risk"] == budget.SAME_FAMILY_RISK and "OpenRouter" in thin["reason"]
+    # Crédits presque épuisés : la demande est servie au niveau qui reste finançable, et la raison est écrite.
+    low = budget.decide("approfondie", manual=True, wallet=_wallet(anthropic_left=0.10, openrouter_left=None))
+    assert low["level"] == "rapide" and low["degraded"] and "impossible" in low["reason"]
+    assert budget.decide("standard", manual=True, wallet=_wallet(anthropic_left=0.001, openrouter_left=None))["level"] is None
+    # Automatique : la réserve n'est jamais entamée, et le surplus est étalé sur les jours restants.
+    assert budget.decide("standard", manual=False, wallet=_wallet(anthropic_left=1.5, reserve_usd=1.8))["level"] is None
+    assert budget.decide("standard", manual=True, wallet=_wallet(anthropic_left=1.5, reserve_usd=1.8))["level"] == "standard"
+    spread = budget.decide("standard", manual=False, wallet=_wallet(anthropic_left=3.0, reserve_usd=1.8, days_left=10))
+    assert spread["level"] == "rapide"  # 1,20 $ de surplus sur 10 jours : 0,12 $ par jour, pas de quoi payer un standard
+    # Plafond mensuel fixé par l'utilisateur : il prime.
+    capped = budget.decide("standard", manual=True, wallet=_wallet(monthly_cap_left=0.01))
+    assert capped["level"] is None and "plafond mensuel" in capped["reason"]
+    # Seulement OpenRouter : les modèles Claude y passent aussi, avec sa règle de solde.
+    only_or = budget.decide("standard", manual=True, wallet=_wallet(anthropic_left=None, claude_via="openrouter", openrouter_left=5.0))
+    assert only_or["level"] == "standard"
+    assert budget.decide("standard", manual=True, wallet=_wallet(anthropic_left=None, claude_via="openrouter", openrouter_left=0.3))["level"] in ("rapide", None)
+    assert budget.lowest("approfondie", "rapide", "auto") == "rapide" and budget.lowest("auto") == "auto"
+
+
+def test_budget_demande_libre_bornee_par_le_code(monkeypatch):
+    import budget
+    from agents.llm_client import LLMError
+
+    def ask(role, system, user, schema, settings):
+        assert role == "veille" and "<demande>" in user
+        return schema(actifs=["nvda", "MC.PA", "rm -rf /", "<script>", "AAPL", "MSFT"], niveau="approfondie",
+                      question="Faut-il **acheter** <b>NVIDIA</b> maintenant ?", raison="Décision d'achat.")
+
+    read = budget.interpret("jveux savoir si jachete nvidia la", ask=ask)
+    assert read["actifs"] == ["NVDA", "MC.PA", "AAPL"]  # format contrôlé, trois au plus
+    assert read["question"] == "Faut-il acheter b NVIDIA /b maintenant ?" and read["niveau"] == "approfondie" and read["interpreted"]
+    # Panne du petit modèle : la demande est gardée telle quelle, au niveau standard.
+    kept = budget.interpret("Que penser de LVMH ?", ask=lambda *a: (_ for _ in ()).throw(LLMError("panne")))
+    assert kept == {"actifs": [], "niveau": "standard", "question": "Que penser de LVMH ?", "raison": "demande gardée telle quelle", "interpreted": False}
+    assert budget.interpret("   ")["question"] == ""
+    assert len(budget.clean_question("x" * 1000)) == budget.MAX_QUESTION

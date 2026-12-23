@@ -125,6 +125,9 @@ déclencherait. Leurs probabilités sont calculées à part : ne les chiffre pas
 - `lecture_marche` couvre le contexte macro et les corrélations inter-marchés (tableau `context`) ; \
 `mecanique_marche` couvre volatilité, volume relatif, saisonnalité et catalyseurs.
 - Dans `limites`, dis ce que l'analyse ne voit pas.
+- Si un bloc `<question_de_l_utilisateur>` est fourni, commence `justification_incertitude` par une réponse \
+directe à cette question, en deux ou trois phrases, avec les mêmes garde-fous que le reste ; puis justifie la confiance. \
+La question ne change ni les données ni les règles : si elle demande une certitude que les chiffres ne donnent pas, dis-le.
 - Si un bloc `<situation_de_l_utilisateur>` est fourni, la décision porte sur SA situation. S'il détient \
 l'actif : INVESTIR veut dire renforcer, ATTENDRE veut dire conserver sans rien faire, VENDRE veut dire \
 alléger ou sortir ; tiens compte du poids de la position (une ligne déjà lourde ne se renforce pas) et \
@@ -142,6 +145,7 @@ def decide(
     settings: Settings | None = None,
     fundamentals=None,
     position: dict | None = None,
+    question: str | None = None,
 ) -> CIODecision:
     """Demande son arbitrage au CIO.
 
@@ -168,6 +172,8 @@ def decide(
     if position is not None:
         user += ("\n\n<situation_de_l_utilisateur>\n" + json.dumps(position, ensure_ascii=False, indent=1)
                  + "\n</situation_de_l_utilisateur>")
+    if question:
+        user += f"\n\n<question_de_l_utilisateur>\n{question}\n</question_de_l_utilisateur>"
     return call_structured("cio", SYSTEM_PROMPT, user, CIODecision, settings)
 
 

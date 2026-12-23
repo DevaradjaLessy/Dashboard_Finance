@@ -49,6 +49,7 @@ class AnalysisResult:
     saved: bool = False
     skipped: bool = False  # recommandation déjà enregistrée pour cette séance
     models: dict[str, str] = field(default_factory=dict)
+    request: dict | None = None  # niveau d'analyse servi, sa raison et la question posée (budget.py)
 
 
 def _record(result: AnalysisResult) -> dict:
@@ -81,11 +82,27 @@ def _record(result: AnalysisResult) -> dict:
                 "decision": result.decision.model_dump(),
                 "recommendation": reco.model_dump(),
                 "fundamentals": result.fundamentals.model_dump() if result.fundamentals else None,
+                "request": result.request,
             },
             ensure_ascii=False,
         ),
         "report_md": result.report_md,
     }
+
+
+def _with_request(report_md: str, request: dict | None) -> str:
+    """Rappelle en tête du rapport la question posée et le niveau d'analyse servi."""
+    if not request:
+        return report_md
+    lines = []
+    if request.get("question"):
+        lines.append(f"**Votre question :** {request['question']}")
+    if request.get("level"):
+        lines.append(f"_Niveau d'analyse : {request['level']} — {request.get('reason', '')}_".replace(" — _", "_"))
+    if not lines:
+        return report_md
+    head, _, rest = report_md.partition("\n\n")
+    return head + "\n\n" + "\n\n".join(lines) + "\n\n" + rest
 
 
 def _cached(schema, ticker: str, entry_date: str, role: str, settings: Settings):
@@ -106,6 +123,7 @@ def run_analysis(
     skip_if_recorded: bool = False,
     on_step: Callable[[str], None] | None = None,
     position: dict | None = None,
+    request: dict | None = None,
 ) -> AnalysisResult:
     """Analyse complète d'un actif.
 
@@ -168,7 +186,9 @@ def run_analysis(
         step("Avocat du diable (déjà fait pour cette séance, réutilisé)")
 
     step("Arbitrage du CIO")
-    result.decision = cio_agent.decide(quant, result.news, result.risk, settings, result.fundamentals, position)
+    question = (request or {}).get("question") or None
+    result.decision = cio_agent.decide(quant, result.news, result.risk, settings, result.fundamentals, position, question)
+    result.request = request
     result.reco = cio_agent.finalize(result.decision, quant, position)
     result.models = {role: settings.model_for(role) for role in ROLES}
 
@@ -176,6 +196,8 @@ def run_analysis(
         quant, result.news, result.risk, result.decision, result.reco, settings.display_mode,
         result.fundamentals, position,
     )
+
+    result.report_md = _with_request(result.report_md, request)
 
     if save:
         step("Enregistrement")

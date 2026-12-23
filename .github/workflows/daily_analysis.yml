@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       actif:
-        description: "Analyse avancée (payante, environ 0,40 $) — actif à analyser"
+        description: "Actif à analyser (ou AUTRE)"
         type: choice
         required: true
         default: "SPY"
@@ -40,7 +40,22 @@ on:
           - "ETH-USD"
           - "AUTRE"
       autre:
-        description: "Seulement si vous avez choisi AUTRE : symbole Yahoo (ex. SAN.PA)"
+        description: "Seulement si vous avez choisi AUTRE : symbole Yahoo (ex. SAN.PA). Vide si votre question nomme l'actif."
+        type: string
+        required: false
+        default: ""
+      niveau:
+        description: "Niveau : auto (recommandé), rapide ≈ 0,07 $, standard ≈ 0,20 $, approfondie ≈ 0,35 $"
+        type: choice
+        required: true
+        default: "auto"
+        options:
+          - "auto"
+          - "rapide"
+          - "standard"
+          - "approfondie"
+      question:
+        description: "Votre question (facultatif), en français courant : « Est-ce le moment de renforcer ? »"
         type: string
         required: false
         default: ""
@@ -63,8 +78,14 @@ jobs:
     env:
       # Lancement manuel : l'actif choisi (ou le symbole saisi avec AUTRE). Exécution planifiée : la liste de suivi.
       WATCHLIST: ${{ inputs.autre || (inputs.actif != 'AUTRE' && inputs.actif) || vars.WATCHLIST || 'SPY,BTC-USD,ANT' }}
-      # AUTRE sans symbole : rien de payant ne doit partir.
-      SYMBOLE_MANQUANT: ${{ inputs.actif == 'AUTRE' && inputs.autre == '' }}
+      # AUTRE sans symbole ni question : rien de payant ne doit partir.
+      SYMBOLE_MANQUANT: ${{ inputs.actif == 'AUTRE' && inputs.autre == '' && inputs.question == '' }}
+      # AUTRE sans symbole mais avec une question : les actifs sont tirés de la question.
+      DEPUIS_QUESTION: ${{ inputs.actif == 'AUTRE' && inputs.autre == '' && inputs.question != '' }}
+      NIVEAU: ${{ inputs.niveau || 'auto' }}
+      # Crédits Anthropic mensuels et réserve gardée pour vos demandes (voir budget.py).
+      ANTHROPIC_MONTHLY_CREDITS_USD: ${{ vars.ANTHROPIC_MONTHLY_CREDITS_USD }}
+      RESERVE_ANALYSES: ${{ vars.RESERVE_ANALYSES }}
       MODEL_NEWS: ${{ vars.MODEL_NEWS }}
       MODEL_RISK: ${{ vars.MODEL_RISK }}
       MODEL_CIO: ${{ vars.MODEL_CIO }}
@@ -111,7 +132,7 @@ jobs:
       - name: Signaler un symbole manquant
         if: env.SYMBOLE_MANQUANT == 'true'
         run: |
-          echo "::warning::Vous avez choisi AUTRE sans saisir de symbole : aucune analyse avancée n'est lancée."
+          echo "::warning::Vous avez choisi AUTRE sans saisir de symbole ni de question : aucune analyse avancée n'est lancée."
 
       # L'analyse à plusieurs modèles est la seule étape payante. Elle ne tourne que sur demande
       # (bouton « Run workflow », ou bouton « Lancer une analyse avancée » de la page), sauf si la
@@ -130,8 +151,16 @@ jobs:
           ANTHROPIC_API_KEY_CIO: ${{ secrets.ANTHROPIC_API_KEY_CIO }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Texte libre saisi par l'utilisateur : transmis par variable, jamais recopié dans la commande.
+          QUESTION: ${{ inputs.question }}
         timeout-minutes: 20  # un modèle qui ne répond pas ne doit pas empêcher la sauvegarde de la base
-        run: python main.py --watchlist --telegram -v
+        run: |
+          options=(--telegram -v --level "$NIVEAU")
+          # Lancement à la main : la demande peut entamer la réserve ; l'analyse automatique du soir ne le peut pas.
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then options+=(--manual); fi
+          if [ -n "$QUESTION" ]; then options+=(--question "$QUESTION"); fi
+          if [ "$DEPUIS_QUESTION" = "true" ]; then options+=(--from-question); else options+=(--watchlist); fi
+          python main.py "${options[@]}"
 
       # Dépense du mois et alerte à chaque palier franchi (10 € par défaut).
       - name: Suivre les dépenses de modèles

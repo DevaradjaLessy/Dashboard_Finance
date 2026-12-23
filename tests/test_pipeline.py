@@ -193,3 +193,21 @@ def test_sans_fondamentaux_le_rapport_le_dit(pipeline):
     result = orchestrator.run_analysis("TEST", get_settings(), save=False)
     assert result.fundamentals is None
     assert "uniquement technique" in result.report_md
+
+
+def test_analyse_lancee_au_niveau_choisi_avec_la_question(pipeline, monkeypatch, capsys):
+    import budget
+    import main
+    import orchestrator
+
+    calls, state = pipeline
+    monkeypatch.setattr(budget, "interpret", lambda text, settings=None, ask=None: {
+        "actifs": ["TEST"], "niveau": "rapide", "question": "Faut-il renforcer TEST ?", "raison": "Point de situation.", "interpreted": True})
+    seen = {}
+    real = orchestrator.cio_agent.decide
+    monkeypatch.setattr(orchestrator.cio_agent, "decide", lambda *args, **kwargs: seen.update(question=args[6] if len(args) > 6 else kwargs.get("question")) or real(*args, **kwargs))
+    code = main.main(["--from-question", "--question", "je renforce test ?", "--manual", "--no-save"])
+    out = capsys.readouterr().out
+    assert code == 0 and "niveau « rapide »" in out and "Votre question :** Faut-il renforcer TEST ?" in out
+    assert seen["question"] == "Faut-il renforcer TEST ?"
+    assert get_settings().model_for("cio") == "claude-sonnet-5-6" and get_settings().effort_for("risk") == "low"  # modèles du niveau rapide
