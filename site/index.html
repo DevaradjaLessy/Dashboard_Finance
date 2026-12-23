@@ -4,10 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1420" media="(prefers-color-scheme: dark)">
 <title>Copilote — tableau de marché</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23257de0'/%3E%3Cpath d='M7 21l6-7 4 4 8-9' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
+/* ------------------------------------------------------------------ Couleurs et mesures */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --page:#f6f7f9; --card:#ffffff; --text:#14171f; --muted:#5b6472; --line:#dfe3e9; --soft:#eef1f5;
   --accent:#257de0; --accent-soft:#e9f2fd; --accent-text:#1757a6;
   --good:#0aac23; --good-soft:#e6f6e9; --good-text:#006c10;
@@ -15,154 +19,317 @@
   --serious:#f18a59; --serious-soft:#fdeee6; --serious-text:#99421a;
   --critical:#dc3c3d; --critical-soft:#fdeaea; --critical-text:#a32424;
   --shadow:0 1px 2px rgba(20,23,31,.05), 0 4px 14px rgba(20,23,31,.04);
+  --shadow-lift:0 2px 4px rgba(20,23,31,.06), 0 12px 28px rgba(20,23,31,.10);
+  --glass:rgba(246,247,249,.82);
+  --ease:cubic-bezier(.2,.7,.2,1); --radius:16px;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --page:#0f1420; --card:#171d2b; --text:#eef1f6; --muted:#9aa4b5; --line:#2a3344; --soft:#1f2636;
     --accent:#4c9bf0; --accent-soft:#172a45; --accent-text:#8fc1f8;
     --good:#2fc24a; --good-soft:#12301b; --good-text:#7fe093;
     --warning:#fbb315; --warning-soft:#3a2c08; --warning-text:#fbd26b;
     --serious:#f18a59; --serious-soft:#3a2216; --serious-text:#f7b596;
     --critical:#ee5b5c; --critical-soft:#3b1819; --critical-text:#f7a3a3;
-    --shadow:0 1px 2px rgba(0,0,0,.3);
+    --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-lift:0 10px 30px rgba(0,0,0,.45); --glass:rgba(15,20,32,.82);
   }
 }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page:#0f1420; --card:#171d2b; --text:#eef1f6; --muted:#9aa4b5; --line:#2a3344; --soft:#1f2636;
+  --accent:#4c9bf0; --accent-soft:#172a45; --accent-text:#8fc1f8;
+  --good:#2fc24a; --good-soft:#12301b; --good-text:#7fe093;
+  --warning:#fbb315; --warning-soft:#3a2c08; --warning-text:#fbd26b;
+  --serious:#f18a59; --serious-soft:#3a2216; --serious-text:#f7b596;
+  --critical:#ee5b5c; --critical-soft:#3b1819; --critical-text:#f7a3a3;
+  --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-lift:0 10px 30px rgba(0,0,0,.45); --glass:rgba(15,20,32,.82);
+}
+
+/* ------------------------------------------------------------------ Base */
 * { box-sizing:border-box; }
-body { margin:0; background:var(--page); color:var(--text);
-  font:16px/1.5 "Source Sans 3","Source Sans Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
-main { max-width:1180px; margin:0 auto; padding:28px 16px 64px; }
-header.top { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:14px; margin-bottom:22px; }
-.brand { font-weight:750; letter-spacing:-.01em; } .brand span { color:var(--accent); }
-.eyebrow { color:var(--accent-text); font-size:.76rem; font-weight:700; letter-spacing:.09em; text-transform:uppercase; margin-top:14px; }
-h1 { font-size:1.9rem; font-weight:700; letter-spacing:-.02em; margin:.1rem 0 0; }
-h2 { font-size:1.15rem; font-weight:700; margin:30px 0 12px; }
-.status { display:inline-flex; align-items:center; gap:8px; padding:7px 14px; border-radius:999px; font-size:.9rem;
-  font-weight:600; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow); }
+html { scroll-behavior:smooth; scroll-padding-top:120px; }
+body { margin:0; background:var(--page); color:var(--text); transition:background-color .3s var(--ease), color .3s var(--ease);
+  font:16px/1.5 "Source Sans 3","Source Sans Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-font-smoothing:antialiased; }
+main { max-width:1180px; margin:0 auto; padding:22px 16px 72px; }
+h2 { font-size:1.12rem; font-weight:700; letter-spacing:-.01em; margin:0; }
+a { color:var(--accent-text); }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:6px; }
+.muted { color:var(--muted); } .up { color:var(--good-text); } .down { color:var(--critical-text); } .flat { color:var(--muted); }
+.note { color:var(--muted); font-size:.84rem; margin:8px 0 0; }
+[hidden] { display:none !important; }
+
+/* ------------------------------------------------------------------ Barre fixe */
+#progress { position:fixed; inset:0 0 auto 0; height:2px; z-index:30; background:transparent; }
+#progress i { display:block; height:100%; width:0; background:linear-gradient(90deg, var(--accent), var(--good)); opacity:.75; }
+#progress.run i { animation:countdown var(--reload, 300s) linear forwards; }
+@keyframes countdown { from { width:0; } to { width:100%; } }
+.bar { position:sticky; top:0; z-index:20; background:var(--glass); -webkit-backdrop-filter:saturate(1.4) blur(14px);
+  backdrop-filter:saturate(1.4) blur(14px); border-bottom:1px solid transparent; transition:border-color .2s, box-shadow .2s; }
+.bar.scrolled { border-bottom-color:var(--line); box-shadow:0 6px 18px rgba(20,23,31,.05); }
+.bar-in { max-width:1180px; margin:0 auto; padding:12px 16px 6px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.brand { display:flex; align-items:center; gap:10px; font-weight:750; letter-spacing:-.015em; font-size:1.08rem; color:var(--text); text-decoration:none; }
+.brand svg { width:28px; height:28px; border-radius:8px; flex:none; }
+.brand small { font-weight:600; color:var(--muted); font-size:.82rem; letter-spacing:0; }
+.bar-right { display:flex; align-items:center; gap:8px; }
+.status { display:inline-flex; align-items:center; gap:8px; padding:6px 13px; border-radius:999px; font-size:.86rem; font-weight:600;
+  background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow); white-space:nowrap; transition:background-color .3s, border-color .3s, color .3s; }
 .status.stale { background:var(--warning-soft); border-color:var(--warning); color:var(--warning-text); }
 .status.offline { background:var(--critical-soft); border-color:var(--critical); color:var(--critical-text); }
-.dot { width:9px; height:9px; border-radius:50%; background:var(--good); }
-.status.stale .dot { background:var(--warning); } .status.offline .dot { background:var(--critical); }
-.strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
-.tile, .card { background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); }
-.tile { padding:12px 14px; }
-.tile .label { color:var(--muted); font-size:.8rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.tile .value { font-size:1.25rem; font-weight:700; font-variant-numeric:tabular-nums; }
+.dot { position:relative; width:9px; height:9px; border-radius:50%; background:var(--good); flex:none; }
+.dot::after { content:""; position:absolute; inset:-4px; border-radius:50%; border:2px solid var(--good); opacity:0; animation:pulse 2.4s ease-out infinite; }
+.status.stale .dot, .status.stale .dot::after { background:var(--warning); border-color:var(--warning); }
+.status.offline .dot { background:var(--critical); } .status.offline .dot::after { animation:none; }
+@keyframes pulse { 0% { transform:scale(.5); opacity:.7; } 80%,100% { transform:scale(1.5); opacity:0; } }
+.icon-btn { width:36px; height:36px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text);
+  font:inherit; font-size:1rem; cursor:pointer; display:grid; place-items:center; box-shadow:var(--shadow);
+  transition:transform .15s var(--ease), background-color .2s, border-color .2s; }
+.icon-btn:hover { background:var(--soft); } .icon-btn:active { transform:scale(.94); }
+.icon-btn svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.icon-btn.spin svg { animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+/* ------------------------------------------------------------------ Onglets */
+.tabs { position:relative; max-width:1180px; margin:0 auto; padding:0 10px; display:flex; gap:2px; overflow-x:auto; scrollbar-width:none; }
+.tabs::-webkit-scrollbar { display:none; }
+.tabs button { position:relative; font:inherit; font-weight:650; font-size:.94rem; color:var(--muted); background:none; border:0; white-space:nowrap;
+  padding:10px 12px 11px; cursor:pointer; border-radius:8px 8px 0 0; transition:color .2s; display:flex; align-items:center; gap:7px; }
+.tabs button:hover { color:var(--text); }
+.tabs button[aria-selected="true"] { color:var(--accent-text); }
+.tabs .count { font-size:.72rem; font-weight:700; padding:1px 7px; border-radius:999px; background:var(--soft); color:var(--muted); transition:background-color .2s, color .2s; }
+.tabs button[aria-selected="true"] .count { background:var(--accent-soft); color:var(--accent-text); }
+.tabs .ink { position:absolute; bottom:0; left:0; height:3px; width:40px; border-radius:3px 3px 0 0; background:var(--accent);
+  transition:transform .32s var(--ease), width .32s var(--ease); pointer-events:none; }
+.panel { animation:panel-in .28s var(--ease); }
+@keyframes panel-in { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+
+/* ------------------------------------------------------------------ Sections et cartes */
+section { margin:0 0 26px; }
+.section-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0 0 12px; flex-wrap:wrap; }
+.section-head .sub { color:var(--muted); font-size:.86rem; }
+.tile, .card { background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow);
+  transition:background-color .3s var(--ease), border-color .3s var(--ease), box-shadow .25s var(--ease), transform .25s var(--ease); }
+.card { padding:20px 22px; min-width:0; border-radius:var(--radius); position:relative; }
+article.card:hover { box-shadow:var(--shadow-lift); transform:translateY(-2px); }
+.card.tone::before { content:""; position:absolute; left:22px; right:22px; top:-1px; height:3px; border-radius:0 0 3px 3px; background:var(--tone); }
+.reveal > * { animation:rise .5s var(--ease) both; animation-delay:calc(var(--i, 0) * 55ms); }
+@keyframes rise { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+
+/* Repères de marché */
+.ribbon { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+.tile { padding:12px 14px; position:relative; overflow:hidden; }
+.tile:hover { border-color:var(--accent); }
+.tile .label { color:var(--muted); font-size:.8rem; font-weight:600; display:flex; align-items:center; gap:6px; min-width:0; }
+#markets .tile .label span:last-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.tile .value { font-size:1.25rem; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
 .tile .hint { color:var(--muted); font-size:.78rem; }
-#reliability { grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); }
-#reliability .tile .label { white-space:normal; }
+.session { width:6px; height:6px; border-radius:50%; background:var(--line); flex:none; } .session.open { background:var(--good); }
 .change { font-size:.88rem; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.up { color:var(--good-text); } .down { color:var(--critical-text); } .flat { color:var(--muted); }
+.live-num { display:inline-block; border-radius:6px; padding:0 3px; margin:0 -3px; }
+.tick-up { animation:flash-up 1.6s var(--ease); } .tick-down { animation:flash-down 1.6s var(--ease); }
+@keyframes flash-up { 0%,35% { background:var(--good-soft); color:var(--good-text); } 100% { background:transparent; } }
+@keyframes flash-down { 0%,35% { background:var(--critical-soft); color:var(--critical-text); } 100% { background:transparent; } }
+
+/* Fiches d'actifs */
 .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr)); gap:16px; }
-.card { padding:20px 22px; min-width:0; }
 .card-head { display:flex; justify-content:space-between; gap:14px; align-items:flex-start; }
-.card-head h3 { margin:0; font-size:1.15rem; font-weight:700; letter-spacing:-.01em; }
-.chip { display:inline-block; background:var(--soft); color:var(--muted); font-size:.74rem; font-weight:700; padding:2px 8px;
-  border-radius:6px; margin-top:6px; }
+.card-head h3 { margin:0; font-size:1.15rem; font-weight:700; letter-spacing:-.01em; line-height:1.25; }
+.chip { display:inline-block; background:var(--soft); color:var(--muted); font-size:.74rem; font-weight:700; padding:2px 8px; border-radius:6px; margin-top:6px; letter-spacing:.02em; }
 .price { text-align:right; white-space:nowrap; }
-.price .now { font-size:1.6rem; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.15; }
-.price .cur { font-size:.8rem; color:var(--muted); font-weight:600; margin-left:4px; }
+.price .now { font-size:1.6rem; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.15; letter-spacing:-.02em; }
+.price .cur { font-size:.8rem; color:var(--muted); font-weight:600; margin-left:4px; letter-spacing:0; }
 .price .when { color:var(--muted); font-size:.78rem; }
 .badge { display:inline-flex; align-items:center; gap:7px; padding:5px 12px 5px 10px; border-radius:999px; font-weight:650;
   font-size:.92rem; border:1px solid var(--line); background:var(--soft); margin:14px 0 4px; }
+.badge.small { margin:0 8px 4px 0; padding:2px 10px 2px 8px; font-size:.82rem; }
 .badge.good { background:var(--good-soft); border-color:var(--good); color:var(--good-text); }
 .badge.accent { background:var(--accent-soft); border-color:var(--accent); color:var(--accent-text); }
 .badge.warning { background:var(--warning-soft); border-color:var(--warning); color:var(--warning-text); }
 .badge.serious { background:var(--serious-soft); border-color:var(--serious); color:var(--serious-text); }
 .badge.critical { background:var(--critical-soft); border-color:var(--critical); color:var(--critical-text); }
 .reason { color:var(--muted); font-size:.9rem; margin:2px 0 14px; }
-.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin-bottom:14px; }
-.kpi { background:var(--page); border:1px solid var(--line); border-radius:10px; padding:9px 11px; }
+.kpis { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+.kpi { flex:1 1 150px; background:var(--page); border:1px solid var(--line); border-radius:10px; padding:9px 11px; transition:background-color .3s, border-color .3s; }
 .kpi .label { color:var(--muted); font-size:.76rem; font-weight:600; }
 .kpi .value { font-weight:700; font-size:1.05rem; font-variant-numeric:tabular-nums; }
 .kpi .hint { color:var(--muted); font-size:.74rem; }
-.chart-title { font-size:.84rem; font-weight:650; margin:12px 0 4px; }
-svg { display:block; width:100%; height:auto; overflow:visible; }
-svg text { fill:var(--muted); font-size:11px; font-family:inherit; font-variant-numeric:tabular-nums; }
-svg text.strong { fill:var(--text); font-weight:650; }
+.meter { position:relative; height:5px; border-radius:3px; background:var(--soft); margin:6px 0 4px; overflow:visible; }
+.meter i { display:block; height:100%; border-radius:3px; background:var(--accent); width:var(--w, 0%); transform-origin:left; animation:grow-x .9s var(--ease) both; }
+.meter.good i { background:var(--good); } .meter.warning i { background:var(--warning); } .meter.serious i { background:var(--serious); }
+.meter b { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--text); left:var(--target, 80%); border-radius:1px; }
+@keyframes grow-x { from { transform:scaleX(0); } to { transform:scaleX(1); } }
+.chart-title { font-size:.84rem; font-weight:650; margin:14px 0 4px; display:flex; justify-content:space-between; align-items:baseline; gap:4px 12px; flex-wrap:wrap; }
+.chart-title span { color:var(--muted); font-weight:500; font-variant-numeric:tabular-nums; }
+svg.chart { display:block; width:100%; height:auto; overflow:visible; touch-action:pan-y; }
+svg.chart text { fill:var(--muted); font-size:11px; font-family:inherit; font-variant-numeric:tabular-nums; }
+svg.chart text.strong { fill:var(--text); font-weight:650; }
+svg.chart .line { fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+svg.chart .area { fill:var(--accent-soft); opacity:.9; }
+.draw .line { stroke-dasharray:1; stroke-dashoffset:1; animation:draw 1.1s var(--ease) .15s forwards; }
+.draw .area { opacity:0; animation:fade .8s var(--ease) .7s forwards; }
+.draw .end { opacity:0; animation:fade .3s var(--ease) 1.1s forwards; }
+@keyframes draw { to { stroke-dashoffset:0; } } @keyframes fade { to { opacity:.9; } }
+svg.chart .band { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.5; transform-box:fill-box; }
+.draw .band { animation:grow-x .8s var(--ease) both; animation-delay:calc(var(--i, 0) * 90ms + .15s); }
+svg.chart .cursor { stroke:var(--muted); stroke-width:1; stroke-dasharray:3 3; opacity:0; transition:opacity .15s; }
+svg.chart .probe { fill:var(--card); stroke:var(--accent); stroke-width:2; opacity:0; transition:opacity .15s; }
+svg.chart.hover .cursor, svg.chart.hover .probe { opacity:1; }
 details { border-top:1px solid var(--line); margin-top:14px; padding-top:12px; }
-summary { cursor:pointer; font-weight:650; color:var(--accent-text); font-size:.94rem; }
-.report { font-size:.92rem; overflow-x:auto; } .report h1,.report h2 { font-size:1.05rem; margin:16px 0 6px; }
+summary { cursor:pointer; font-weight:650; color:var(--accent-text); font-size:.94rem; list-style:none; display:flex; align-items:center; gap:8px; }
+summary::-webkit-details-marker { display:none; }
+summary::before { content:"›"; display:inline-block; font-size:1.15rem; line-height:1; transition:transform .22s var(--ease); }
+details[open] > summary::before { transform:rotate(90deg); }
+.fold { overflow:hidden; }
+.report { font-size:.92rem; overflow-x:auto; padding-top:8px; } .report h1,.report h2 { font-size:1.05rem; margin:16px 0 6px; }
 .report h3,.report h4 { font-size:.98rem; margin:14px 0 4px; }
 .report table { border-collapse:collapse; font-size:.86rem; margin:8px 0; }
 .report th,.report td { border-bottom:1px solid var(--line); padding:5px 9px; text-align:left; vertical-align:top; }
-ul.plain { list-style:none; padding:0; margin:0; } ul.plain li { padding:8px 0; border-bottom:1px solid var(--line); font-size:.93rem; }
-ul.plain li:last-child { border-bottom:0; } .muted { color:var(--muted); }
-.note { color:var(--muted); font-size:.84rem; margin:6px 0 0; }
-.note a { color:var(--accent-text); }
-footer { color:var(--muted); font-size:.84rem; margin-top:34px; border-top:1px solid var(--line); padding-top:16px; }
-.empty { padding:26px; text-align:center; color:var(--muted); }
-.tabs { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 20px; border-bottom:1px solid var(--line); }
-.tabs button { font:inherit; font-weight:650; font-size:.95rem; color:var(--muted); background:none; border:0;
-  border-bottom:3px solid transparent; padding:9px 12px; cursor:pointer; margin-bottom:-1px; }
-.tabs button:hover { color:var(--text); }
-.tabs button[aria-selected="true"] { color:var(--accent-text); border-bottom-color:var(--accent); }
-.tabs button:focus-visible, .btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-.btn { display:inline-block; font:inherit; font-weight:650; font-size:.93rem; padding:8px 16px; border-radius:10px; cursor:pointer;
-  background:var(--accent); color:#fff; border:1px solid var(--accent); text-decoration:none; }
+ul.plain { list-style:none; padding:0; margin:0; } ul.plain li { padding:9px 0; border-bottom:1px solid var(--line); font-size:.93rem; }
+ul.plain li:last-child { border-bottom:0; }
+.last { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; border-top:1px solid var(--line); margin-top:14px; padding-top:12px; font-size:.92rem; }
+.btn { display:inline-flex; align-items:center; gap:8px; font:inherit; font-weight:650; font-size:.93rem; padding:8px 16px; border-radius:10px; cursor:pointer;
+  background:var(--accent); color:#fff; border:1px solid var(--accent); text-decoration:none; transition:transform .15s var(--ease), filter .2s, background-color .2s; }
+.btn:hover { filter:brightness(1.08); } .btn:active { transform:scale(.97); }
 .btn.ghost { background:none; color:var(--accent-text); border-color:var(--line); padding:6px 12px; font-size:.88rem; }
-.about h3 { font-size:1rem; margin:20px 0 6px; } .about ul { padding-left:1.2rem; margin:6px 0; } .about li { margin:.25rem 0; }
-.filters { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:0 0 12px; }
-.filters input, .filters select { font:inherit; font-size:.93rem; padding:8px 12px; border-radius:10px; border:1px solid var(--line);
-  background:var(--card); color:var(--text); min-width:0; }
-.filters input { flex:1 1 240px; }
-table.sortable th { cursor:pointer; user-select:none; white-space:nowrap; text-align:right; position:sticky; top:0; background:var(--soft); }
-table.sortable th.l, table.sortable td.l { text-align:left; }
-table.sortable th[aria-sort="ascending"]::after { content:" ▲"; } table.sortable th[aria-sort="descending"]::after { content:" ▼"; }
-table.sortable td { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-table.sortable { font-size:.84rem; } table.sortable th, table.sortable td { padding:7px 8px; }
-table.sortable td.name { white-space:normal; min-width:150px; max-width:230px; } table.sortable td .chip { margin:0 0 0 6px; }
-table.sortable td.cat { white-space:normal; max-width:130px; color:var(--muted); }
-table.sortable tbody tr:hover { background:var(--soft); }
-.last { display:flex; flex-wrap:wrap; align-items:center; gap:10px; border-top:1px solid var(--line); margin-top:14px; padding-top:12px; font-size:.92rem; }
-#api { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); } #api .tile .label { white-space:normal; }
+.btn.ghost:hover { background:var(--accent-soft); filter:none; }
 .banner { border-radius:12px; padding:10px 14px; margin:0 0 10px; font-weight:600; font-size:.93rem;
-  background:var(--warning-soft); border:1px solid var(--warning); color:var(--warning-text); }
-table.mini { border-collapse:collapse; width:100%; font-size:.88rem; margin-top:12px; }
+  background:var(--warning-soft); border:1px solid var(--warning); color:var(--warning-text); animation:rise .4s var(--ease) both; }
+.empty { padding:26px; text-align:center; color:var(--muted); }
+
+/* Squelettes de chargement */
+.skeleton { position:relative; overflow:hidden; background:var(--soft); border-radius:10px; border:0; box-shadow:none; }
+.skeleton::after { content:""; position:absolute; inset:0; transform:translateX(-100%);
+  background:linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent); animation:shimmer 1.4s infinite; }
+@keyframes shimmer { to { transform:translateX(100%); } }
+
+/* Catalogue */
+.filters { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:0 0 12px; }
+.filters input, .filters select { font:inherit; font-size:.93rem; padding:9px 12px; border-radius:10px; border:1px solid var(--line);
+  background:var(--card); color:var(--text); min-width:0; transition:border-color .2s, box-shadow .2s; }
+.filters input:focus, .filters select:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+.filters .search { position:relative; flex:1 1 240px; display:flex; } .filters .search input { flex:1; padding-right:38px; }
+.filters kbd { position:absolute; right:10px; top:50%; transform:translateY(-50%); font:600 .72rem/1 ui-monospace,monospace; color:var(--muted);
+  border:1px solid var(--line); border-radius:5px; padding:3px 6px; background:var(--soft); pointer-events:none; }
+.table-wrap { padding:0; overflow:auto; max-height:72vh; }
+table.mini { border-collapse:collapse; width:100%; font-size:.88rem; }
 table.mini th, table.mini td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); }
 table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-align:right; font-variant-numeric:tabular-nums; }
+table.sortable { font-size:.84rem; } table.sortable th, table.sortable td { padding:7px 8px; }
+table.sortable th { cursor:pointer; user-select:none; white-space:nowrap; text-align:right; position:sticky; top:0; z-index:1; background:var(--soft); transition:color .2s; }
+table.sortable th:hover { color:var(--text); }
+table.sortable th.l, table.sortable td.l { text-align:left; }
+table.sortable th::after { content:" ↕"; opacity:.35; } table.sortable th[aria-sort="ascending"]::after { content:" ▲"; opacity:1; color:var(--accent-text); }
+table.sortable th[aria-sort="descending"]::after { content:" ▼"; opacity:1; color:var(--accent-text); }
+table.sortable td { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+table.sortable td.name { white-space:normal; min-width:150px; max-width:230px; } table.sortable td .chip { margin:0 0 0 6px; }
+table.sortable td.cat { white-space:normal; max-width:130px; color:var(--muted); }
+table.sortable tbody tr { transition:background-color .15s; } table.sortable tbody tr:hover { background:var(--soft); }
+table.sortable td.heat { font-weight:600; }
+table.sortable td.heat.up { background:color-mix(in srgb, var(--good) var(--w, 0%), transparent); }
+table.sortable td.heat.down { background:color-mix(in srgb, var(--critical) var(--w, 0%), transparent); }
+.rows-in tr { animation:rise .35s var(--ease) both; animation-delay:calc(min(var(--i, 0), 14) * 18ms); }
+
+/* À propos, pied de page, retours d'information */
+.about h3 { font-size:1rem; margin:20px 0 6px; } .about ul { padding-left:1.2rem; margin:6px 0; } .about li { margin:.25rem 0; }
 .scroll { overflow-x:auto; }
+footer { color:var(--muted); font-size:.84rem; margin-top:34px; border-top:1px solid var(--line); padding-top:16px; }
+#toast { position:fixed; left:50%; bottom:22px; transform:translate(-50%, 20px); opacity:0; pointer-events:none; z-index:40;
+  background:var(--text); color:var(--page); padding:9px 16px; border-radius:999px; font-size:.88rem; font-weight:600;
+  box-shadow:var(--shadow-lift); transition:transform .35s var(--ease), opacity .35s var(--ease); }
+#toast.show { transform:translate(-50%, 0); opacity:1; }
+.fab { position:fixed; right:18px; bottom:18px; z-index:35; width:42px; height:42px; border-radius:50%; border:1px solid var(--line);
+  background:var(--card); color:var(--text); font-size:1.1rem; cursor:pointer; box-shadow:var(--shadow-lift);
+  transition:transform .2s var(--ease), opacity .2s; }
+.fab:hover { transform:translateY(-3px); }
+#tip { position:fixed; z-index:45; pointer-events:none; background:var(--text); color:var(--page); font-size:.78rem; font-weight:600;
+  padding:4px 9px; border-radius:7px; transform:translate(-50%, -130%); white-space:nowrap; opacity:0; transition:opacity .12s; font-variant-numeric:tabular-nums; }
+#tip.show { opacity:1; }
+
+/* Explications et légendes */
+.help { width:17px; height:17px; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--muted);
+  font:700 .68rem/1 inherit; cursor:help; padding:0; vertical-align:1px; transition:background-color .2s, color .2s, border-color .2s; }
+.help:hover, .help:focus-visible { background:var(--accent); border-color:var(--accent); color:#fff; }
+.plain-line { margin:0 0 14px; padding:10px 14px; border-radius:10px; background:var(--accent-soft); color:var(--text); font-size:.92rem;
+  border-left:3px solid var(--accent); }
+.legend { display:inline-flex; align-items:center; gap:5px; font-size:.78rem; white-space:nowrap; }
+.swatch { display:inline-block; width:12px; height:10px; border-radius:3px; border:1.5px solid; margin-left:8px; }
+.legend .swatch:first-child { margin-left:0; }
+.swatch.down { background:var(--serious-soft); border-color:var(--serious); } .swatch.up { background:var(--good-soft); border-color:var(--good); }
+.check { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; font-size:.72rem; font-weight:700; margin-right:8px; }
+.check.ok { background:var(--good-soft); color:var(--good-text); } .check.half { background:var(--warning-soft); color:var(--warning-text); }
+.check.ko { background:var(--critical-soft); color:var(--critical-text); }
+body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-index:-1; pointer-events:none;
+  background:radial-gradient(900px 300px at 12% -8%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 70%),
+             radial-gradient(700px 260px at 92% -12%, color-mix(in srgb, var(--good) 9%, transparent), transparent 70%); }
+
+@media (max-width:640px) {
+  .brand small { display:none; } .bar-in { padding:10px 12px 4px; } main { padding:16px 12px 64px; }
+  .ribbon { grid-auto-flow:column; grid-auto-columns:46%; grid-template-columns:none; overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:4px; scrollbar-width:none; }
+  .ribbon::-webkit-scrollbar { display:none; } .ribbon .tile { scroll-snap-align:start; }
+  .card { padding:16px; } .price .now { font-size:1.35rem; } .status { font-size:.8rem; padding:5px 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration:.01ms !important; animation-delay:0s !important; transition-duration:.01ms !important; scroll-behavior:auto !important; }
+  .draw .line { stroke-dashoffset:0; } #progress.run i { animation:none; width:0; }
+}
 </style>
 </head>
 <body>
-<main>
-  <header class="top">
-    <div>
-      <div class="brand"><span>◆</span> Copilote</div>
-      <div class="eyebrow">Mise à jour automatique</div>
-      <h1>Tableau de marché</h1>
+<div id="progress" aria-hidden="true"><i></i></div>
+<header class="bar" id="bar">
+  <div class="bar-in">
+    <a class="brand" href="#marche" aria-label="Copilote, retour à l'onglet Marché">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M7 21l6-7 4 4 8-9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Copilote <small>· tableau de marché</small></span>
+    </a>
+    <div class="bar-right">
+      <div id="status" class="status" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="status-text">Chargement des données…</span></div>
+      <button id="refresh" class="icon-btn" type="button" title="Actualiser maintenant" aria-label="Actualiser maintenant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></svg></button>
+      <button id="theme" class="icon-btn" type="button" title="Thème : automatique" aria-label="Changer de thème"><svg viewBox="0 0 24 24" aria-hidden="true"></svg></button>
     </div>
-    <div id="status" class="status" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="status-text">Chargement des données…</span></div>
-  </header>
-
+  </div>
   <nav class="tabs" role="tablist" aria-label="Rubriques">
-    <button role="tab" data-tab="marche" aria-selected="true">Marché</button>
-    <button role="tab" data-tab="catalogue" aria-selected="false">Catalogue</button>
-    <button role="tab" data-tab="analyses" aria-selected="false">Analyses avancées</button>
-    <button role="tab" data-tab="fiabilite" aria-selected="false">Fiabilité</button>
-    <button role="tab" data-tab="cles" aria-selected="false">Clés et dépenses</button>
-    <button role="tab" data-tab="apropos" aria-selected="false">À propos</button>
+    <button role="tab" id="tab-marche" data-tab="marche" aria-controls="panel-marche" aria-selected="true">Marché</button>
+    <button role="tab" id="tab-catalogue" data-tab="catalogue" aria-controls="panel-catalogue" aria-selected="false" tabindex="-1">Catalogue <span class="count" id="count-catalogue" hidden></span></button>
+    <button role="tab" id="tab-analyses" data-tab="analyses" aria-controls="panel-analyses" aria-selected="false" tabindex="-1">Analyses avancées <span class="count" id="count-analyses" hidden></span></button>
+    <button role="tab" id="tab-fiabilite" data-tab="fiabilite" aria-controls="panel-fiabilite" aria-selected="false" tabindex="-1">Fiabilité</button>
+    <button role="tab" id="tab-cles" data-tab="cles" aria-controls="panel-cles" aria-selected="false" tabindex="-1">Clés et dépenses</button>
+    <button role="tab" id="tab-apropos" data-tab="apropos" aria-controls="panel-apropos" aria-selected="false" tabindex="-1">À propos</button>
+    <span class="ink" aria-hidden="true"></span>
   </nav>
+</header>
 
-  <div class="panel" data-panel="marche">
-    <section aria-label="Repères de marché"><div id="markets" class="strip"></div></section>
+<main>
+  <div class="panel" role="tabpanel" id="panel-marche" data-panel="marche" aria-labelledby="tab-marche">
+    <section aria-label="Repères de marché">
+      <div class="section-head"><h2>Repères de marché</h2><span class="sub" id="markets-sub"></span></div>
+      <div id="markets" class="ribbon">
+        <div class="tile skeleton" style="height:78px"></div><div class="tile skeleton" style="height:78px"></div>
+        <div class="tile skeleton" style="height:78px"></div><div class="tile skeleton" style="height:78px"></div>
+      </div>
+    </section>
     <section id="watch-section" hidden>
-      <h2>Veille des actualités</h2>
+      <div class="section-head"><h2>Veille des actualités</h2><span class="sub" id="watch-sub"></span></div>
       <div class="card"><ul id="watch" class="plain"></ul><p class="note" id="watch-note" style="margin-bottom:0"></p></div>
     </section>
-    <section id="alerts-section" hidden><h2>Alertes récentes</h2><div class="card"><ul id="alerts" class="plain"></ul></div></section>
-    <h2>Actifs suivis</h2>
-    <div id="assets" class="cards"><div class="card empty">Chargement…</div></div>
-    <div id="errors"></div>
+    <section id="alerts-section" hidden>
+      <div class="section-head"><h2>Alertes récentes</h2></div>
+      <div class="card"><ul id="alerts" class="plain"></ul></div>
+    </section>
+    <section>
+      <div class="section-head"><h2>Actifs suivis</h2><span class="sub" id="assets-sub"></span></div>
+      <div id="assets" class="cards"><div class="card skeleton" style="height:420px"></div><div class="card skeleton" style="height:420px"></div></div>
+      <div id="errors"></div>
+    </section>
   </div>
 
-  <div class="panel" data-panel="catalogue" hidden>
-    <h2>Toutes les actions, ETF, indices et matières premières</h2>
+  <div class="panel" role="tabpanel" id="panel-catalogue" data-panel="catalogue" aria-labelledby="tab-catalogue" hidden>
+    <div class="section-head"><h2>Toutes les actions, ETF, indices et matières premières</h2><span class="sub" id="cat-count"></span></div>
     <div class="filters">
-      <input id="cat-search" type="search" placeholder="Rechercher un nom ou un symbole…" aria-label="Rechercher un actif">
+      <label class="search"><input id="cat-search" type="search" placeholder="Rechercher un nom ou un symbole…" aria-label="Rechercher un actif"><kbd aria-hidden="true">/</kbd></label>
       <select id="cat-category" aria-label="Catégorie"><option value="">Toutes les catégories</option></select>
-      <span id="cat-count" class="muted"></span>
     </div>
-    <div class="card scroll" style="padding:0">
+    <div class="card table-wrap">
       <table class="mini sortable" id="cat-table">
         <thead><tr>
           <th data-key="name" class="l">Actif</th><th data-key="category" class="l">Catégorie</th>
@@ -170,46 +337,50 @@ table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-al
           <th data-key="quarter_pct">3 mois</th><th data-key="year_pct">1 an</th><th data-key="volatility_pct">Volatilité</th>
           <th data-key="regime" class="l">Régime</th><th data-key="range_low_pct">Fourchette à 1 mois</th>
         </tr></thead>
-        <tbody id="cat-body"><tr><td colspan="10" class="empty">Chargement du catalogue…</td></tr></tbody>
+        <tbody id="cat-body"></tbody>
       </table>
     </div>
     <p class="note" id="cat-note"></p>
   </div>
 
-  <div class="panel" data-panel="analyses" hidden>
-    <h2>Analyse avancée, à la demande</h2>
-    <div class="card">
-      <p style="margin-top:0">Avant d'acheter ou de vendre, lancez une analyse à plusieurs modèles sur l'actif qui vous intéresse.
-      Un premier modèle lit les actualités, un deuxième joue l'avocat du diable, un troisième tranche : thèse haussière et
-      baissière, trois scénarios, niveau qui invaliderait l'idée, taille de position, puis conclusion.</p>
-      <ul id="lineup" class="plain"></ul>
-      <div id="readiness"></div>
-      <p id="launch-holder"></p>
-      <p class="note">Ce que cette analyse ne fait pas : elle ne prédit pas le sens du cours mieux que le hasard documenté
-      dans l'onglet « Fiabilité ». Elle sert à vérifier qu'une décision résiste à la contradiction et que le risque est
-      mesuré. Chaque conclusion est ensuite jugée à 7 et 30 jours sur les cours réels.</p>
-    </div>
-    <h2>Dernières analyses</h2>
-    <div id="analyses" class="cards"></div>
+  <div class="panel" role="tabpanel" id="panel-analyses" data-panel="analyses" aria-labelledby="tab-analyses" hidden>
+    <section>
+      <div class="section-head"><h2>Analyse avancée, à la demande</h2></div>
+      <div class="card">
+        <p style="margin-top:0">Avant d'acheter ou de vendre, lancez une analyse à plusieurs modèles sur l'actif qui vous intéresse.
+        Un premier modèle lit les actualités, un deuxième joue l'avocat du diable, un troisième tranche : thèse haussière et
+        baissière, trois scénarios, niveau qui invaliderait l'idée, taille de position, puis conclusion.</p>
+        <ul id="lineup" class="plain"></ul>
+        <div id="readiness"></div>
+        <p id="launch-holder"></p>
+        <p class="note">Ce que cette analyse ne fait pas : elle ne prédit pas le sens du cours mieux que le hasard documenté
+        dans l'onglet « Fiabilité ». Elle sert à vérifier qu'une décision résiste à la contradiction et que le risque est
+        mesuré. Chaque conclusion est ensuite jugée à 7 et 30 jours sur les cours réels.</p>
+      </div>
+    </section>
+    <section>
+      <div class="section-head"><h2>Dernières analyses</h2><span class="sub" id="analyses-sub"></span></div>
+      <div id="analyses" class="cards"></div>
+    </section>
     <section id="incidents-section" hidden>
-      <h2>Incidents récents</h2>
+      <div class="section-head"><h2>Incidents récents</h2></div>
       <div class="card"><ul id="incidents" class="plain"></ul></div>
       <p class="note">Pannes et replis survenus pendant les analyses, du plus récent au plus ancien.</p>
     </section>
   </div>
 
-  <div class="panel" data-panel="fiabilite" hidden>
-    <h2>Fiabilité mesurée</h2>
-    <div id="reliability" class="strip"></div>
+  <div class="panel" role="tabpanel" id="panel-fiabilite" data-panel="fiabilite" aria-labelledby="tab-fiabilite" hidden>
+    <div class="section-head"><h2>Fiabilité mesurée</h2><span class="sub">objectif des fourchettes : 80 %</span></div>
+    <div id="reliability" class="ribbon" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"></div>
     <p class="note" id="reliability-note"></p>
   </div>
 
-  <div class="panel" data-panel="cles" hidden>
+  <div class="panel" role="tabpanel" id="panel-cles" data-panel="cles" aria-labelledby="tab-cles" hidden>
     <section id="api-section" hidden>
-      <h2>Clés de modèles et dépenses</h2>
+      <div class="section-head"><h2>Clés de modèles et dépenses</h2><span class="sub" id="api-sub"></span></div>
       <div id="api-alerts"></div>
-      <div id="api" class="strip"></div>
-      <div id="api-models"></div>
+      <div id="api" class="ribbon" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))"></div>
+      <div id="api-models" style="margin-top:14px"></div>
       <p class="note">Dépenses enregistrées par cet outil à chaque appel de modèle. Le coût est exact pour OpenRouter et
       estimé d'après les tarifs publics pour l'API Anthropic, dont le solde ne se consulte que dans sa console.
       Mis à jour à chaque régénération de la page.</p>
@@ -217,8 +388,8 @@ table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-al
     <p id="api-empty" class="note">Suivi des dépenses non publié sur cette page.</p>
   </div>
 
-  <div class="panel" data-panel="apropos" hidden>
-    <h2>Ce que fait cet outil</h2>
+  <div class="panel" role="tabpanel" id="panel-apropos" data-panel="apropos" aria-labelledby="tab-apropos" hidden>
+    <div class="section-head"><h2>Ce que fait cet outil</h2></div>
     <div class="card about">
       <p style="margin-top:0">Outil personnel d'aide à la décision pour les actions, ETF, cryptos et matières premières.
       Il mesure le risque, annonce jusqu'où un cours peut aller, confronte une thèse à un contradicteur, et
@@ -254,20 +425,39 @@ table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-al
     Les fourchettes disent jusqu'où un cours peut aller, pas dans quel sens.
   </footer>
 </main>
-
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="tip" aria-hidden="true"></div>
+<button id="top" class="fab" type="button" aria-label="Revenir en haut" title="Revenir en haut" hidden>↑</button>
 <script>
 "use strict";
 const RELOAD_MS = 5 * 60 * 1000;
 const SVG = "http://www.w3.org/2000/svg";
+const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const TONES = {
   "Achat à étudier": ["accent", "◆"], "Renforcement possible": ["accent", "◆"], "Surveillance": ["", "●"],
   "Conserver": ["good", "✓"], "Attendre une correction": ["warning", "▲"], "Risque élevé": ["serious", "▼"],
   "Valorisation tendue": ["warning", "▲"], "Éviter pour le moment": ["critical", "✕"],
 };
 const VERDICT_TONES = { INVESTIR: ["good", "✓"], VENDRE: ["serious", "▼"], ATTENDRE: ["", "●"] };
-const RISK_TONES = { "faible": "✓", "modéré": "▲", "élevé": "▼" };
-let data = null, lastOk = null;
+const RISK_TONES = { "faible": ["good", "✓"], "modéré": ["warning", "▲"], "élevé": ["serious", "▼"] };
+const REGIME_TONES = { "calme": ["good", "✓"], "tendu": ["warning", "▲"], "crise": ["serious", "▼"] };
+const HELP = {
+  grille: "Part des critères de prudence remplis (tendance, risque, comptes, contexte). C'est une liste de contrôle, pas une prévision de hausse.",
+  risque: "Classé d'après la volatilité prévue : faible jusqu'à 15 % par an, modéré jusqu'à 30 %, élevé au-delà.",
+  fourchette: "Intervalle dans lequel le cours devrait se trouver 4 fois sur 5 à cet horizon. Il dit jusqu'où le cours peut aller, pas dans quel sens.",
+  regime: "Agitation actuelle de l'actif comparée à son propre passé : calme (sous sa médiane), tendu (au-dessus), crise (dans le dixième le plus agité).",
+  seuil: "Cours en dessous duquel l'analyse serait remise en cause. Un repère fixé à l'avance, pas un ordre.",
+};
+const MARKET_HELP = {
+  "^VIX": "Indice de volatilité : au-dessus de 20, les marchés sont nerveux ; au-dessus de 30, très inquiets.",
+  "^TNX": "Rendement des emprunts d'État américains à 10 ans, en % : quand il monte, les actions chères souffrent davantage.",
+  "EURUSD=X": "Combien de dollars vaut un euro : s'il baisse, vos actifs en dollars valent plus en euros.",
+  "SPY": "Fonds qui suit les 500 plus grandes entreprises américaines.", "^FCHI": "Indice des 40 plus grandes entreprises cotées à Paris.",
+  "GC=F": "Once d'or, en dollars.", "BTC-USD": "Un bitcoin, en dollars.",
+};
+let data = null, lastOk = null, firstRender = true, previous = new Map(), current = new Map();
 
+/* ------------------------------------------------------------------ Outils */
 function el(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -288,10 +478,13 @@ function signed(value, digits) {
   if (value === null || value === undefined) return "—";
   return (value > 0 ? "+" : value < 0 ? "−" : "") + num(Math.abs(value), digits === undefined ? 2 : digits);
 }
+function money(value, currency) {
+  if (value === null || value === undefined) return "—";
+  return num(value, 2) + (currency === "EUR" ? " €" : " $");
+}
 function changeNode(pct) {
   const cls = pct > 0 ? "up" : pct < 0 ? "down" : "flat";
-  const arrow = pct > 0 ? "▲" : pct < 0 ? "▼" : "●";
-  return el("span", "change " + cls, arrow + " " + signed(pct) + " %");
+  return el("span", "change " + cls, (pct > 0 ? "▲" : pct < 0 ? "▼" : "●") + " " + signed(pct) + " %");
 }
 function hour(iso) {
   if (!iso) return "";
@@ -300,189 +493,387 @@ function hour(iso) {
   const time = date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   return sameDay ? time : date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + " " + time;
 }
-function tile(label, value, hint) {
-  const node = el("div", "tile");
-  node.append(el("div", "label", label), el("div", "value", value));
-  if (hint) node.append(typeof hint === "string" ? el("div", "hint", hint) : hint);
+function day(iso) {
+  return iso ? new Date(iso + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }) : "";
+}
+function badge(tone, glyph, label, extra) {
+  const node = el("span", "badge " + (tone || "") + (extra ? " " + extra : ""));
+  const icon = el("span", "", glyph); icon.setAttribute("aria-hidden", "true");
+  node.append(icon, el("span", "", label));
+  return node;
+}
+function stagger(container) {
+  Array.from(container.children).forEach((child, i) => child.style.setProperty("--i", i));
+  if (firstRender) { container.classList.add("reveal"); setTimeout(() => container.classList.remove("reveal"), 1600); }
+}
+
+/* Chiffre qui s'anime et clignote quand sa valeur a changé depuis la dernière actualisation. */
+function liveNumber(key, value, format) {
+  const node = el("span", "live-num", format(value));
+  const old = previous.get(key);
+  current.set(key, value);
+  if (typeof value !== "number" || old === undefined || old === value) return node;
+  node.classList.add(value > old ? "tick-up" : "tick-down");
+  if (REDUCED) return node;
+  const start = performance.now(), duration = 700;
+  const step = now => {
+    const t = Math.min((now - start) / duration, 1), eased = 1 - Math.pow(1 - t, 3);
+    node.textContent = format(old + (value - old) * eased);
+    if (t < 1) requestAnimationFrame(step); else node.textContent = format(value);
+  };
+  requestAnimationFrame(step);
   return node;
 }
 
-function sparkline(values) {
-  const w = 480, h = 110, pad = 4, right = 92;
-  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, role: "img", "aria-label": "Cours sur un an" });
+/* Bulle d'explication : survol, focus clavier ou appui. */
+const tip = document.getElementById("tip");
+function showTip(text, x, y) { tip.textContent = text; tip.style.left = Math.min(Math.max(x, 90), window.innerWidth - 90) + "px"; tip.style.top = y + "px"; tip.classList.add("show"); }
+function hideTip() { tip.classList.remove("show"); }
+function help(key) {
+  const node = el("button", "help", "?"); node.type = "button"; node.setAttribute("aria-label", HELP[key]);
+  const open = () => { const r = node.getBoundingClientRect(); tip.style.whiteSpace = "normal"; tip.style.maxWidth = "260px"; showTip(HELP[key], r.left + r.width / 2, r.top); };
+  const close = () => { hideTip(); tip.style.whiteSpace = ""; tip.style.maxWidth = ""; };
+  node.addEventListener("mouseenter", open); node.addEventListener("focus", open);
+  node.addEventListener("mouseleave", close); node.addEventListener("blur", close);
+  node.addEventListener("click", event => { event.stopPropagation(); tip.classList.contains("show") ? close() : open(); });
+  return node;
+}
+
+/* Repli animé d'un bloc de détails. */
+function foldable(summaryText, content) {
+  const details = el("details"), summary = el("summary", "", summaryText), wrap = el("div", "fold");
+  wrap.append(content); details.append(summary, wrap);
+  summary.addEventListener("click", event => {
+    if (REDUCED || !wrap.animate) return;
+    event.preventDefault();
+    if (details.open) {
+      const animation = wrap.animate([{ height: wrap.scrollHeight + "px", opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 220, easing: "ease-in-out" });
+      animation.onfinish = () => { details.open = false; };
+    } else {
+      details.open = true;
+      wrap.animate([{ height: "0px", opacity: 0 }, { height: wrap.scrollHeight + "px", opacity: 1 }], { duration: 260, easing: "ease-out" });
+    }
+  });
+  return details;
+}
+
+function tile(label, valueNode, hint, extras) {
+  const node = el("div", "tile");
+  const head = el("div", "label"); head.append(el("span", "", label)); node.append(head);
+  const value = el("div", "value"); value.append(typeof valueNode === "string" ? document.createTextNode(valueNode) : valueNode); node.append(value);
+  if (extras) node.append(extras);
+  if (hint) node.append(typeof hint === "string" ? el("div", "hint", hint) : hint);
+  return node;
+}
+function meter(percent, tone, target) {
+  const node = el("div", "meter " + (tone || ""));
+  node.style.setProperty("--w", Math.max(0, Math.min(100, percent)) + "%");
+  node.append(el("i"));
+  if (target !== undefined) { node.style.setProperty("--target", target + "%"); node.append(el("b")); }
+  return node;
+}
+
+/* ------------------------------------------------------------------ Graphiques */
+let gradientId = 0;
+function sparkline(values, dates) {
+  const w = 480, h = 120, pad = 4, right = 8, top = 14, bottom = 16;
+  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, role: "img", class: "chart" + (firstRender ? " draw" : "") });
   if (!values || values.length < 2) return root;
-  const min = Math.min(...values), max = Math.max(...values), span = (max - min) || 1;
-  const x = i => pad + i * (w - right - pad) / (values.length - 1);
-  const y = v => pad + 10 + (1 - (v - min) / span) * (h - 2 * pad - 20);
-  const path = values.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
-  root.append(svg("path", { d: path + " L" + x(values.length - 1) + " " + (h - pad) + " L" + pad + " " + (h - pad) + " Z",
-                             fill: "var(--accent-soft)", stroke: "none" }));
-  root.append(svg("path", { d: path, fill: "none", stroke: "var(--accent)", "stroke-width": 2, "stroke-linejoin": "round" }));
-  const last = values[values.length - 1];
-  root.append(svg("circle", { cx: x(values.length - 1), cy: y(last), r: 3.5, fill: "var(--accent)" }));
-  const hi = svg("text", { x: w - right + 8, y: y(max) + 4 }); hi.textContent = "haut " + num(max);
-  const lo = svg("text", { x: w - right + 8, y: y(min) + 4 }); lo.textContent = "bas " + num(min);
-  root.append(hi, lo);
+  const clean = values.map((v, i) => (v === null ? (values[i - 1] ?? values.find(x => x !== null)) : v));
+  const min = Math.min(...clean), max = Math.max(...clean), span = (max - min) || 1, n = clean.length;
+  const x = i => pad + i * (w - right - pad) / (n - 1);
+  const y = v => top + (1 - (v - min) / span) * (h - top - bottom);
+  const path = clean.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+  const id = "g" + (++gradientId), gradient = svg("linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 });
+  gradient.append(svg("stop", { offset: "0%", "stop-color": "var(--accent)", "stop-opacity": .28 }),
+                  svg("stop", { offset: "100%", "stop-color": "var(--accent)", "stop-opacity": 0 }));
+  const defs = svg("defs", {}); defs.append(gradient); root.append(defs);
+  root.setAttribute("aria-label", "Cours : de " + num(clean[0]) + " à " + num(clean[n - 1]) + ", plus haut " + num(max) + ", plus bas " + num(min));
+  root.append(svg("path", { class: "area", d: path + " L" + x(n - 1) + " " + (h - bottom) + " L" + pad + " " + (h - bottom) + " Z", fill: "url(#" + id + ")" }));
+  root.append(svg("path", { class: "line", d: path, pathLength: 1 }));
+  const iMax = clean.indexOf(max), iMin = clean.indexOf(min);
+  const anchor = i => (x(i) < 70 ? "start" : x(i) > w - 70 ? "end" : "middle");
+  const hi = svg("text", { x: x(iMax), y: y(max) - 5, "text-anchor": anchor(iMax) }); hi.textContent = "plus haut " + num(max);
+  const lo = svg("text", { x: x(iMin), y: y(min) + 13, "text-anchor": anchor(iMin) }); lo.textContent = "plus bas " + num(min);
+  root.append(hi, lo, svg("circle", { class: "end", cx: x(n - 1), cy: y(clean[n - 1]), r: 3.5, fill: "var(--accent)" }));
+  const cursor = svg("line", { class: "cursor", y1: top - 4, y2: h - bottom }), probe = svg("circle", { class: "probe", r: 4 });
+  root.append(cursor, probe);
+  const move = event => {
+    const box = root.getBoundingClientRect(), px = (event.clientX - box.left) / box.width * w;
+    const i = Math.max(0, Math.min(n - 1, Math.round((px - pad) / (w - right - pad) * (n - 1))));
+    cursor.setAttribute("x1", x(i)); cursor.setAttribute("x2", x(i)); probe.setAttribute("cx", x(i)); probe.setAttribute("cy", y(clean[i]));
+    root.classList.add("hover");
+    const when = dates && dates[i] ? day(dates[i]) + " : " : "";
+    showTip(when + num(clean[i]), box.left + x(i) / w * box.width, box.top + y(clean[i]) / h * box.height);
+  };
+  root.addEventListener("pointermove", move); root.addEventListener("pointerdown", move);
+  root.addEventListener("pointerleave", () => { root.classList.remove("hover"); hideTip(); });
   return root;
 }
 
+/* Fourchettes : la partie sous le cours actuel (baisse possible) et la partie au-dessus (hausse possible) ont chacune leur teinte. */
 function rangeChart(ranges, price) {
-  const rows = ranges.length, rowH = 34, w = 480, left = 78, right = 8, h = rows * rowH + 22;
-  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, role: "img", "aria-label": "Fourchettes de cours à 80 %" });
+  const rows = ranges.length, rowH = 36, w = 480, left = 74, right = 6, h = rows * rowH + 24;
+  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, role: "img", class: "chart" + (firstRender ? " draw" : ""),
+                            "aria-label": "Fourchettes de cours à 80 % : " + ranges.map(r => r.horizon + " de " + signed(r.low_pct, 1) + " % à " + signed(r.high_pct, 1) + " %").join(" ; ") });
   if (!rows) return root;
   const lows = ranges.map(r => r.low), highs = ranges.map(r => r.high);
-  const min = Math.min(price, ...lows), max = Math.max(price, ...highs), margin = (max - min) * 0.2 || 1;
+  const min = Math.min(price, ...lows), max = Math.max(price, ...highs), margin = (max - min) * 0.22 || 1;
   const x = v => left + (v - (min - margin)) / ((max + margin) - (min - margin)) * (w - left - right);
   ranges.forEach((r, i) => {
-    const y = 20 + i * rowH;
-    const label = svg("text", { x: 0, y: y + 14, class: "strong" }); label.textContent = r.horizon;
-    root.append(label);
-    root.append(svg("rect", { x: x(r.low), y: y, width: Math.max(x(r.high) - x(r.low), 2), height: 20, rx: 5,
-                               fill: "var(--accent-soft)", stroke: "var(--accent)", "stroke-width": 1.5,
-                               "stroke-dasharray": r.calibrated === false ? "4 3" : "none" }));
-    const lo = svg("text", { x: x(r.low) - 5, y: y + 14, "text-anchor": "end" }); lo.textContent = signed(r.low_pct, 1) + " %";
-    const hi = svg("text", { x: x(r.high) + 5, y: y + 14 }); hi.textContent = signed(r.high_pct, 1) + " %";
-    if (x(r.low) - left > 46) root.append(lo);
-    if (w - x(r.high) > 46) root.append(hi);
+    const y = 22 + i * rowH, xl = x(r.low), xh = x(r.high), xp = x(price), dashed = r.calibrated === false ? "4 3" : "none";
+    const label = svg("text", { x: 0, y: y + 14, class: "strong" }); label.textContent = r.horizon; root.append(label);
+    const down = svg("rect", { class: "band", x: xl, y, width: Math.max(xp - xl, 1), height: 20, rx: 5, "stroke-dasharray": dashed });
+    down.style.fill = "var(--serious-soft)"; down.style.stroke = "var(--serious)"; down.style.transformOrigin = "right center"; down.style.setProperty("--i", i);
+    const up = svg("rect", { class: "band", x: xp, y, width: Math.max(xh - xp, 1), height: 20, rx: 5, "stroke-dasharray": dashed });
+    up.style.fill = "var(--good-soft)"; up.style.stroke = "var(--good)"; up.style.transformOrigin = "left center"; up.style.setProperty("--i", i);
+    const title = svg("title", {}); title.textContent = r.horizon + " : de " + num(r.low) + " à " + num(r.high);
+    down.append(title); root.append(down, up);
+    const lo = svg("text", { x: xl - 5, y: y + 14, "text-anchor": "end" }); lo.textContent = signed(r.low_pct, 1) + " %";
+    const hi = svg("text", { x: xh + 5, y: y + 14 }); hi.textContent = signed(r.high_pct, 1) + " %";
+    if (xl - left > 44) root.append(lo);
+    if (w - xh > 44) root.append(hi);
   });
-  root.append(svg("line", { x1: x(price), x2: x(price), y1: 12, y2: h - 4, stroke: "var(--text)", "stroke-width": 2 }));
-  const here = svg("text", { x: x(price), y: 9, "text-anchor": "middle" }); here.textContent = "cours actuel";
+  root.append(svg("line", { x1: x(price), x2: x(price), y1: 14, y2: h - 2, stroke: "var(--text)", "stroke-width": 2, "stroke-linecap": "round" }));
+  const here = svg("text", { x: x(price), y: 10, "text-anchor": "middle", class: "strong" }); here.textContent = "cours actuel";
   root.append(here);
   return root;
 }
 
-function simpleCard(asset) {
-  const card = el("article", "card"), head = el("div", "card-head"), left = el("div"), live = asset.live || {};
+/* ------------------------------------------------------------------ Fiches */
+function cardHead(asset) {
+  const head = el("div", "card-head"), left = el("div"), live = asset.live || {}, value = live.price !== undefined ? live.price : asset.price;
   left.append(el("h3", "", asset.name || asset.ticker), el("span", "chip", asset.ticker));
-  const price = el("div", "price"), now = el("div", "now", num(live.price));
-  now.append(el("span", "cur", asset.currency)); price.append(now);
+  const price = el("div", "price"), now = el("div", "now");
+  now.append(liveNumber("a:" + asset.ticker, value, num), el("span", "cur", asset.currency));
+  price.append(now);
   if (live.change_pct !== undefined) price.append(changeNode(live.change_pct));
-  price.append(el("div", "when", (live.session_open ? "séance en cours · " : "séance close · ") + hour(live.time)));
-  head.append(left, price); card.append(head);
-  const badge = el("div", "badge"), icon = el("span", "", "●"); icon.setAttribute("aria-hidden", "true");
-  badge.append(icon, el("span", "", "Suivi simple, sans analyse")); card.append(badge);
-  card.append(el("p", "reason", asset.note || ""));
-  if ((asset.history || []).length > 1) card.append(el("div", "chart-title", "Cours depuis la première cotation"), sparkline(asset.history));
+  const when = el("div", "when"), state = el("span", "session" + (live.session_open ? " open" : "")); state.setAttribute("aria-hidden", "true");
+  state.style.display = "inline-block"; state.style.marginRight = "6px"; state.style.verticalAlign = "middle";
+  when.append(state, document.createTextNode((live.session_open ? "séance en cours · " : "séance close · ") + hour(live.time)));
+  price.append(when); head.append(left, price);
+  return head;
+}
+
+function yearChange(values) {
+  const clean = (values || []).filter(v => v !== null);
+  if (clean.length < 2) return null;
+  return (clean[clean.length - 1] / clean[0] - 1) * 100;
+}
+function chartTitle(label, pct, suffix) {
+  const node = el("div", "chart-title"); node.append(el("b", "", label));
+  if (pct !== null && pct !== undefined) node.append(el("span", pct > 0 ? "up" : pct < 0 ? "down" : "", signed(pct, 1) + " % " + suffix));
+  return node;
+}
+
+function simpleCard(asset) {
+  const card = el("article", "card tone"); card.style.setProperty("--tone", "var(--line)");
+  card.append(cardHead(asset), badge("", "●", "Suivi simple, sans analyse"), el("p", "reason", asset.note || ""));
+  if ((asset.history || []).length > 1)
+    card.append(chartTitle("Cours depuis la première cotation", yearChange(asset.history), "depuis le début"), sparkline(asset.history, asset.history_dates));
   return card;
+}
+
+function plainSummary(asset) {
+  const month = (asset.ranges || []).find(r => r.horizon === "1 mois"), parts = [];
+  if (month) parts.push("d'ici un mois, le cours devrait rester entre " + num(month.low) + " et " + num(month.high) + " " + asset.currency + ", 4 fois sur 5.");
+  const mood = { calme: "L'actif est plutôt calme en ce moment.", tendu: "Il est plus agité que d'habitude.", crise: "Il traverse une période très agitée." }[asset.regime];
+  if (mood) parts.push(mood);
+  parts.push("Risque " + asset.risk_level + ".");
+  return parts.join(" ");
 }
 
 function assetCard(asset) {
   if (asset.simple) return simpleCard(asset);
-  const card = el("article", "card");
-  const head = el("div", "card-head");
-  const left = el("div");
-  left.append(el("h3", "", asset.name || asset.ticker), el("span", "chip", asset.ticker));
-  const live = asset.live || {};
-  const price = el("div", "price");
-  const now = el("div", "now", num(live.price !== undefined ? live.price : asset.price));
-  now.append(el("span", "cur", asset.currency));
-  price.append(now);
-  if (live.change_pct !== undefined) price.append(changeNode(live.change_pct));
-  price.append(el("div", "when", (live.session_open ? "séance en cours · " : "séance close · ") + hour(live.time)));
-  head.append(left, price);
-  card.append(head);
-
-  const tone = TONES[asset.category] || ["", "●"];
-  const badge = el("div", "badge " + tone[0]);
-  const icon = el("span", "", tone[1]); icon.setAttribute("aria-hidden", "true");
-  badge.append(icon, el("span", "", asset.category));
-  card.append(badge, el("p", "reason", asset.category_reason));
+  const tone = TONES[asset.category] || ["", "●"], card = el("article", "card tone");
+  card.style.setProperty("--tone", tone[0] ? "var(--" + tone[0] + ")" : "var(--line)");
+  card.append(cardHead(asset), badge(tone[0], tone[1], asset.category), el("p", "reason", asset.category_reason));
+  const plain = el("p", "plain-line"); plain.append(el("strong", "", "En clair : "), document.createTextNode(plainSummary(asset))); card.append(plain);
 
   const kpis = el("div", "kpis");
-  const kpi = (label, value, hint) => { const k = el("div", "kpi"); k.append(el("div", "label", label), el("div", "value", value));
-                                        if (hint) k.append(el("div", "hint", hint)); kpis.append(k); };
-  kpi("Grille de lecture", asset.score + "/100", "critères de prudence, pas une prévision");
-  kpi("Risque", (RISK_TONES[asset.risk_level] || "●") + " " + asset.risk_level, "volatilité prévue " + num(asset.volatility_pct, 1) + " % par an");
+  const kpi = (label, key, valueNode, hint, extra) => {
+    const k = el("div", "kpi"), head = el("div", "label"); head.append(el("span", "", label + " "), help(key));
+    const value = el("div", "value"); value.append(valueNode); k.append(head, value);
+    if (extra) k.append(extra);
+    if (hint) k.append(el("div", "hint", hint)); kpis.append(k);
+  };
+  kpi("Grille de lecture", "grille", document.createTextNode(asset.score + "/100"), "critères de prudence remplis",
+      meter(asset.score, asset.score >= 65 ? "good" : asset.score >= 45 ? "warning" : "serious"));
+  const risk = RISK_TONES[asset.risk_level] || ["", "●"];
+  kpi("Risque", "risque", badge(risk[0], risk[1], asset.risk_level, "small"), "volatilité prévue " + num(asset.volatility_pct, 1) + " % par an");
   const month = (asset.ranges || []).find(r => r.horizon === "1 mois");
-  if (month) kpi("Fourchette à 1 mois", signed(month.low_pct, 1) + " % à " + signed(month.high_pct, 1) + " %", "de " + num(month.low) + " à " + num(month.high));
-  if (asset.regime) kpi("Régime de volatilité", asset.regime, asset.regime_detail || "");
-  kpi("Seuil d'invalidation", num(asset.invalidation), "niveau qui remet l'analyse en cause");
+  if (month) kpi("Fourchette à 1 mois", "fourchette", document.createTextNode(signed(month.low_pct, 1) + " % à " + signed(month.high_pct, 1) + " %"),
+                 "de " + num(month.low) + " à " + num(month.high));
+  if (asset.regime) { const reg = REGIME_TONES[asset.regime] || ["", "●"];
+    kpi("Régime de volatilité", "regime", badge(reg[0], reg[1], asset.regime, "small"), asset.regime_detail || ""); }
+  kpi("Seuil d'invalidation", "seuil", document.createTextNode(num(asset.invalidation)), "niveau qui remet l'analyse en cause");
   card.append(kpis);
 
-  card.append(el("div", "chart-title", "Cours sur un an"), sparkline(asset.history));
-  card.append(el("div", "chart-title", "Où le cours peut aller — fourchettes à 80 %"), rangeChart(asset.ranges || [], asset.price));
+  card.append(chartTitle("Cours sur un an", yearChange(asset.history), "sur la période"), sparkline(asset.history, asset.history_dates));
+  const legend = el("div", "chart-title"); legend.append(el("b", "", "Où le cours peut aller (4 fois sur 5)"));
+  const key = el("span", "legend"); key.append(el("i", "swatch down"), document.createTextNode("baisse possible "), el("i", "swatch up"), document.createTextNode("hausse possible"));
+  legend.append(key); card.append(legend, rangeChart(asset.ranges || [], asset.price));
   if ((asset.ranges || []).some(r => r.calibrated === false))
     card.append(el("p", "note", "Contour en pointillés : peu d'historique à cet horizon, bornes surtout tirées d'une référence multi-actifs."));
 
   if (asset.checks && asset.checks.length) {
-    const d = el("details"); d.append(el("summary", "", "Détail de la grille de lecture"));
     const list = el("ul", "plain");
-    asset.checks.forEach(c => { const li = el("li");
-      li.append(el("strong", "", (c.passed >= 1 ? "✓ " : c.passed > 0 ? "◐ " : "✕ ") + c.label), el("span", "muted", " — " + c.detail)); list.append(li); });
-    d.append(list); card.append(d);
+    asset.checks.forEach(c => { const li = el("li"), mark = el("span", "check " + (c.passed >= 1 ? "ok" : c.passed > 0 ? "half" : "ko"), c.passed >= 1 ? "✓" : c.passed > 0 ? "◐" : "✕");
+      mark.setAttribute("aria-label", c.passed >= 1 ? "rempli" : c.passed > 0 ? "à moitié rempli" : "non rempli");
+      li.append(mark, el("strong", "", c.label), el("span", "muted", " — " + c.detail)); list.append(li); });
+    card.append(foldable("Détail de la grille de lecture (" + asset.checks.filter(c => c.passed >= 1).length + " critères remplis sur " + asset.checks.length + ")", list));
   }
   const last = el("div", "last");
-  if (asset.analysis) {
-    last.append(el("span", "", "Analyse avancée du " + asset.analysis.date + (asset.analysis.label ? " : " + asset.analysis.label : "")));
-  } else {
-    last.append(el("span", "muted", "Aucune analyse avancée pour cet actif."));
-  }
+  last.append(asset.analysis ? el("span", "", "Analyse avancée du " + day(asset.analysis.date) + (asset.analysis.label ? " : " + asset.analysis.label : ""))
+                             : el("span", "muted", "Aucune analyse avancée pour cet actif."));
   const open = el("button", "btn ghost", asset.analysis ? "Lire l'analyse" : "En demander une");
   open.type = "button"; open.addEventListener("click", () => showTab("analyses"));
   last.append(open); card.append(last);
   return card;
 }
 
+/* ------------------------------------------------------------------ Rendu des onglets */
 function render() {
   if (!data) return;
+  current = new Map();
   document.getElementById("cadence").textContent = data.refresh_minutes;
+
   const markets = document.getElementById("markets"); markets.replaceChildren();
-  data.markets.forEach(m => markets.append(tile(m.label, num(m.price), changeNode(m.change_pct))));
+  data.markets.forEach(m => {
+    const node = tile(m.label, liveNumber("m:" + m.ticker, m.price, num), changeNode(m.change_pct));
+    const state = el("span", "session" + (m.session_open ? " open" : "")); state.title = m.session_open ? "marché ouvert" : "marché fermé";
+    node.querySelector(".label").prepend(state);
+    node.title = (MARKET_HELP[m.ticker] ? MARKET_HELP[m.ticker] + " " : "") + "Cours de " + hour(m.time) + (m.session_open ? ", marché ouvert." : ", marché fermé.");
+    markets.append(node);
+  });
+  const open = data.markets.filter(m => m.session_open).length;
+  document.getElementById("markets-sub").textContent = open + " marché(s) ouvert(s) sur " + data.markets.length;
+  stagger(markets);
 
   const alertSection = document.getElementById("alerts-section"), alertList = document.getElementById("alerts");
   alertList.replaceChildren(); alertSection.hidden = !data.alerts.length;
   data.alerts.forEach(a => { const li = el("li"); li.append(el("strong", "", a.ticker + " "), el("span", "", a.message),
                                                            el("span", "muted", " — séance du " + a.bar_date)); alertList.append(li); });
-
   renderWatch();
+
   const assets = document.getElementById("assets"); assets.replaceChildren();
   if (!data.assets.length) assets.append(el("div", "card empty", "Aucun actif n'a pu être calculé."));
   data.assets.forEach(a => assets.append(assetCard(a)));
-
+  document.getElementById("assets-sub").textContent = data.assets.length + " actif(s) · données de " + hour(data.generated_at);
+  stagger(assets);
   const errors = document.getElementById("errors"); errors.replaceChildren();
   Object.entries(data.errors || {}).forEach(([ticker, message]) => errors.append(el("p", "note", ticker + " : indisponible (" + message + ")")));
 
+  renderReliability(); renderApi(); renderAnalyses();
+  previous = current; firstRender = false;
+  tick();
+}
+
+function renderWatch() {
+  const section = document.getElementById("watch-section"), list = document.getElementById("watch"), w = data.watch;
+  section.hidden = !w; list.replaceChildren();
+  if (!w) return;
+  const tones = { "important": ["serious", "▼"], "à surveiller": ["warning", "▲"] };
+  (w.signals || []).forEach(s => {
+    const li = el("li"), tone = tones[s.niveau] || ["", "●"];
+    li.append(badge(tone[0], tone[1], s.niveau, "small"), el("strong", "", s.name + " "), el("span", "muted", "· " + hour(s.at)), el("div", "", s.resume));
+    (s.titres || []).forEach(t => {
+      const line = el("div", "note");
+      if (t.link) { const a = el("a", "", t.title); a.href = t.link; a.target = "_blank"; a.rel = "noopener noreferrer"; line.append(a); }
+      else line.append(el("span", "", t.title));
+      line.append(el("span", "", " — " + t.source)); li.append(line);
+    });
+    list.append(li);
+  });
+  if (!(w.signals || []).length) list.append(el("li", "muted", "Aucun événement notable détecté pour l'instant sur les actifs suivis."));
+  const count = (w.signals || []).length;
+  document.getElementById("watch-sub").textContent = (count ? count + " signalement(s) · " : "") + "dernière lecture à " + hour(w.checked_at);
+  const usage = (data.api && data.api.watch) || null;
+  document.getElementById("watch-note").textContent = "Un modèle ne lit que les titres nouveaux ; il ne voit pas les articles et peut se tromper."
+    + (usage ? " Ce mois-ci : " + usage.calls + " lecture(s), " + num(usage.cost_usd, 3) + " $." : "")
+    + (w.telegram ? " Les signalements importants sont aussi envoyés sur Telegram." : " Telegram n'est pas configuré : les signalements n'apparaissent qu'ici.")
+    + ((w.notes || []).length ? " " + w.notes.join(" ") : "");
+}
+
+function renderReliability() {
   const rel = document.getElementById("reliability"); rel.replaceChildren();
   const perf = data.performance || { global: {} };
   [["7", "Analyses : réussite à 7 jours"], ["30", "Analyses : réussite à 30 jours"]].forEach(([key, label]) => {
-    const p = perf.global[key];
-    rel.append(tile(label, p && p.taux_reussite_pct !== null ? num(p.taux_reussite_pct, 1) + " %" : "—",
-                    p ? p.gagnantes + " sur " + p.n + " évaluées" : "aucune évaluation échue"));
+    const p = perf.global[key], known = p && p.taux_reussite_pct !== null;
+    rel.append(tile(label, known ? num(p.taux_reussite_pct, 1) + " %" : "—", p ? p.gagnantes + " sur " + p.n + " évaluées" : "aucune évaluation échue",
+                    known ? meter(p.taux_reussite_pct, "") : null));
   });
   rel.append(tile("Évaluations en attente", String(perf.en_attente || 0), "échéance non atteinte"));
-  (data.calibration || []).forEach(c => rel.append(tile("Fourchettes · " + c.horizon, c.coverage_pct !== null ? num(c.coverage_pct, 1) + " %" : "—", c.hint)));
+  (data.calibration || []).forEach(c => {
+    const known = c.coverage_pct !== null && c.coverage_pct !== undefined;
+    const tone = !known ? "" : Math.abs(c.coverage_pct - 80) <= 5 ? "good" : Math.abs(c.coverage_pct - 80) <= 12 ? "warning" : "serious";
+    rel.append(tile("Fourchettes · " + c.horizon, known ? num(c.coverage_pct, 1) + " %" : "—", c.hint, known ? meter(c.coverage_pct, tone, 80) : null));
+  });
+  stagger(rel);
   document.getElementById("reliability-note").textContent = data.calibration_note ||
     "Chaque analyse est jugée à 7 et 30 jours sur les cours réels ; ces taux sont ceux réellement mesurés, pas des promesses.";
-  renderApi();
-  renderAnalyses();
-  tick();
+}
+
+function renderApi() {
+  const section = document.getElementById("api-section"), api = data.api;
+  section.hidden = !api; document.getElementById("api-empty").hidden = !!api;
+  if (!api) return;
+  const alerts = document.getElementById("api-alerts"); alerts.replaceChildren();
+  (api.status.messages || []).forEach(m => alerts.append(el("div", "banner", "▲ " + m)));
+  if (api.keys) [["openrouter", "Clé OpenRouter", "OPENROUTER_API_KEY"], ["anthropic", "Clé Anthropic", "ANTHROPIC_API_KEY"]].forEach(([id, label, secret]) => {
+    const ok = api.keys[id], b = badge(ok ? "good" : "", ok ? "✓" : "✕", label + (ok ? " détectée" : " absente (secret " + secret + ", ou clé dans le secret API)"));
+    b.style.marginRight = "8px"; alerts.append(b);
+  });
+  const box = document.getElementById("api"); box.replaceChildren();
+  const st = api.status, or = api.openrouter, an = api.anthropic, account = or.account || {}, unit = st.currency === "EUR" ? " €" : " $";
+  const within = st.step > 0 ? ((st.amount % st.step) / st.step) * 100 : 0;
+  box.append(tile("Dépense du mois (les deux clés)", liveNumber("spend", st.amount, v => money(v, st.currency)),
+                  "prochaine alerte à " + num(st.next_level, 0) + unit + (st.budget > 0 ? " · plafond " + num(st.budget, 0) + " €" : ""),
+                  meter(within, within > 80 ? "warning" : "")));
+  const hasBalance = account.balance !== undefined && account.balance !== null;
+  box.append(tile("OpenRouter — solde du compte", hasBalance ? liveNumber("balance", account.balance, v => money(v, "USD")) : "—",
+                  hasBalance ? "lu en direct chez OpenRouter" : "clé absente ou solde illisible",
+                  hasBalance ? meter(Math.min(account.balance / 5 * 100, 100), account.balance < 1.5 ? "serious" : "good") : null));
+  box.append(tile("OpenRouter — dépensé par l'outil", money(or.days_30, "USD"), "30 jours · " + or.calls + " appel(s) · aujourd'hui " + money(or.today, "USD")));
+  box.append(tile("Anthropic — dépensé par l'outil", money(an.days_30, "USD"), "30 jours, estimation · " + an.calls + " appel(s) · aujourd'hui " + money(an.today, "USD")));
+  if (api.watch) box.append(tile("Veille des actualités — ce mois", num(api.watch.cost_usd, 3) + " $",
+                  api.watch.calls + " lecture(s)" + (api.watch.model ? " · " + api.watch.model : ""),
+                  api.watch.budget_usd > 0 ? meter(api.watch.cost_usd / api.watch.budget_usd * 100, "") : null));
+  stagger(box);
+  document.getElementById("api-sub").textContent = "mois de " + new Date(st.month + "-15").toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+  const holder = document.getElementById("api-models"); holder.replaceChildren();
+  if (api.models && api.models.length) {
+    const wrap = el("div", "card scroll"), table = el("table", "mini"), head = el("tr"); wrap.style.padding = "8px 12px";
+    ["Service", "Modèle", "Rôle", "Appels", "Jetons lus", "Jetons écrits", "Coût ($)"].forEach((h, i) => head.append(el("th", i > 2 ? "n" : "", h)));
+    table.append(head);
+    api.models.forEach(m => { const tr = el("tr");
+      [m.provider, m.model, m.role].forEach(v => tr.append(el("td", "", v)));
+      [m.calls, m.tokens_in, m.tokens_out].forEach(v => tr.append(el("td", "n", v.toLocaleString("fr-FR"))));
+      tr.append(el("td", "n", num(m.cost_usd, 4))); table.append(tr); });
+    wrap.append(table); holder.append(wrap);
+  }
 }
 
 function verdictBadge(a) {
   const vt = VERDICT_TONES[a.verdict] || ["", "●"];
-  const badge = el("div", "badge " + vt[0]);
-  const icon = el("span", "", vt[1]); icon.setAttribute("aria-hidden", "true");
-  badge.append(icon, el("span", "", a.label + (a.confidence !== null && a.confidence !== undefined ? " · confiance " + a.confidence + "/100" : "")));
-  return badge;
+  return badge(vt[0], vt[1], a.label + (a.confidence !== null && a.confidence !== undefined ? " · confiance " + a.confidence + "/100" : ""));
 }
 
 function renderAnalyses() {
   const lineup = document.getElementById("lineup"); lineup.replaceChildren();
   (data.lineup || []).forEach(l => { const li = el("li");
-    li.append(el("strong", "", l.role + " : "), el("span", "", l.model), el("span", "muted", l.service ? " — servi par " + l.service : ""));
-    lineup.append(li); });
+    li.append(el("strong", "", l.role + " : "), el("span", "", l.model), el("span", "muted", l.service ? " — servi par " + l.service : "")); lineup.append(li); });
   const ready = document.getElementById("readiness"); ready.replaceChildren();
   if (data.readiness) {
-    const ok = data.readiness.ok, badge = el("div", "badge " + (ok ? "good" : "warning"));
-    const icon = el("span", "", ok ? "✓" : "▲"); icon.setAttribute("aria-hidden", "true");
-    badge.append(icon, el("span", "", ok ? "Prêt : une analyse peut partir" : "Une analyse ne partirait pas maintenant"));
-    ready.append(badge);
+    const ok = data.readiness.ok;
+    ready.append(badge(ok ? "good" : "warning", ok ? "✓" : "▲", ok ? "Prêt : une analyse peut partir" : "Une analyse ne partirait pas maintenant"));
     (data.readiness.blocking || []).forEach(t => ready.append(el("p", "note", t)));
     (data.readiness.notes || []).forEach(t => ready.append(el("p", "note", t)));
   }
   const holder = document.getElementById("launch-holder"); holder.replaceChildren();
   if (data.analysis_url) {
     const link = el("a", "btn", "Lancer une analyse avancée"); link.href = data.analysis_url; link.target = "_blank"; link.rel = "noopener";
+    link.append(el("span", "", "↗"));
     holder.append(link, el("span", "muted", "  Ouvre GitHub : cliquez sur « Run workflow », choisissez l'actif dans la liste, puis sur le bouton vert « Run workflow ». "
       + "Le résultat apparaît ici quelques minutes plus tard. Coût : environ " + (data.analysis_cost || "0,40 $") + " par actif."));
   } else {
@@ -491,30 +882,38 @@ function renderAnalyses() {
   const incidents = document.getElementById("incidents"); incidents.replaceChildren();
   document.getElementById("incidents-section").hidden = !(data.incidents || []).length;
   (data.incidents || []).forEach(i => { const li = el("li");
-    li.append(el("strong", "", i.subject + " "), el("span", "", i.message), el("span", "muted", " — " + hour(i.created_at)));
-    incidents.append(li); });
-  const box = document.getElementById("analyses"); box.replaceChildren();
-  if (!(data.analyses || []).length) box.append(el("div", "card empty", "Aucune analyse avancée enregistrée pour l'instant."));
-  (data.analyses || []).forEach(a => {
-    const card = el("article", "card");
-    const head = el("div", "card-head"), left = el("div");
+    li.append(el("strong", "", i.subject + " "), el("span", "", i.message), el("span", "muted", " — " + hour(i.created_at))); incidents.append(li); });
+  const box = document.getElementById("analyses"), list = data.analyses || []; box.replaceChildren();
+  if (!list.length) box.append(el("div", "card empty", "Aucune analyse avancée enregistrée pour l'instant."));
+  list.forEach(a => {
+    const vt = VERDICT_TONES[a.verdict] || ["", "●"], card = el("article", "card tone");
+    card.style.setProperty("--tone", vt[0] ? "var(--" + vt[0] + ")" : "var(--line)");
+    const head = el("div", "card-head"), left = el("div"), right = el("div", "price");
     left.append(el("h3", "", a.name || a.ticker), el("span", "chip", a.ticker));
-    const right = el("div", "price"); right.append(el("div", "when", "séance du " + a.date));
-    head.append(left, right); card.append(head);
+    right.append(el("div", "when", "séance du " + day(a.date))); head.append(left, right); card.append(head);
     if (a.label) card.append(verdictBadge(a));
-    const d = el("details"); d.append(el("summary", "", "Lire le rapport complet"));
     const report = el("div", "report");
     report.innerHTML = a.report_html;  // HTML produit et échappé côté serveur par le convertisseur du projet
-    d.append(report); card.append(d); box.append(card);
+    card.append(foldable("Lire le rapport complet", report)); box.append(card);
   });
+  stagger(box);
+  const counter = document.getElementById("count-analyses"); counter.hidden = !list.length; counter.textContent = list.length;
+  document.getElementById("analyses-sub").textContent = list.length ? list.length + " analyse(s), de la plus récente à la plus ancienne" : "";
 }
 
-let catalogue = null, catSort = { key: null, dir: 1 };
+/* ------------------------------------------------------------------ Catalogue */
+let catalogue = null, catSort = { key: null, dir: 1 }, catFirst = true;
+const RISK_REGIME = { "calme": "✓", "tendu": "▲", "crise": "▼" };
 
-function pctCell(value) {
-  const td = el("td", "", value === null || value === undefined ? "—" : signed(value, 1) + " %");
+function pctCell(value, scale) {
+  const td = el("td", "heat", value === null || value === undefined ? "—" : signed(value, 1) + " %");
   if (value > 0) td.classList.add("up"); else if (value < 0) td.classList.add("down");
+  if (value) td.style.setProperty("--w", (Math.min(Math.abs(value) / scale, 1) * 24).toFixed(1) + "%");  // 24 % au plus : le chiffre reste lisible
   return td;
+}
+function scaleOf(rows, key) {  // 9e décile des valeurs absolues : une valeur extrême n'écrase pas les autres
+  const values = rows.map(r => Math.abs(r[key] || 0)).sort((a, b) => a - b);
+  return values.length ? Math.max(values[Math.floor(values.length * 0.9)], 0.5) : 1;
 }
 
 function renderCatalogue() {
@@ -532,26 +931,36 @@ function renderCatalogue() {
       return (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "fr")) * catSort.dir;
     });
   }
+  const scales = { day_pct: scaleOf(rows, "day_pct"), month_pct: scaleOf(rows, "month_pct"), quarter_pct: scaleOf(rows, "quarter_pct"), year_pct: scaleOf(rows, "year_pct") };
   const body = document.getElementById("cat-body"); body.replaceChildren();
-  rows.forEach(a => {
-    const tr = el("tr"), name = el("td", "l name");
+  rows.forEach((a, i) => {
+    const tr = el("tr"), name = el("td", "l name"); tr.style.setProperty("--i", i);
     name.append(el("strong", "", a.name), el("span", "chip", a.ticker));
     tr.append(name, el("td", "l cat", a.category));
-    const price = el("td", "", num(a.price) + (a.currency ? " " + a.currency : "")); price.title = "cours du " + a.date; tr.append(price);
-    tr.append(pctCell(a.day_pct), pctCell(a.month_pct), pctCell(a.quarter_pct), pctCell(a.year_pct));
+    const price = el("td", "", num(a.price) + (a.currency ? " " + a.currency : "")); price.title = "cours du " + day(a.date); tr.append(price);
+    tr.append(pctCell(a.day_pct, scales.day_pct), pctCell(a.month_pct, scales.month_pct), pctCell(a.quarter_pct, scales.quarter_pct), pctCell(a.year_pct, scales.year_pct));
     tr.append(el("td", "", a.volatility_pct === null ? "—" : num(a.volatility_pct, 1) + " %"));
-    tr.append(el("td", "l", a.regime ? (RISK_REGIME[a.regime] || "●") + " " + a.regime : (a.analysable ? "—" : "historique court")));
+    const regime = el("td", "l");
+    if (a.regime) { const tone = REGIME_TONES[a.regime] || ["", "●"]; regime.append(badge(tone[0], tone[1], a.regime, "small")); regime.firstChild.style.margin = "0"; }
+    else regime.textContent = a.analysable ? "—" : "historique court";
+    tr.append(regime);
     tr.append(el("td", "", a.range_low_pct === null ? "—" : signed(a.range_low_pct, 1) + " % à " + signed(a.range_high_pct, 1) + " %"));
     body.append(tr);
   });
-  if (!rows.length) { const tr = el("tr"), td = el("td", "empty", "Aucun actif ne correspond."); td.colSpan = 10; tr.append(td); body.append(tr); }
+  if (!rows.length) { const tr = el("tr"), td = el("td", "empty", "Aucun actif ne correspond à cette recherche."); td.colSpan = 10; tr.append(td); body.append(tr); }
+  body.classList.remove("rows-in"); void body.offsetWidth; body.classList.add("rows-in");
   document.getElementById("cat-count").textContent = rows.length + " actif(s) sur " + catalogue.assets.length;
   document.querySelectorAll("#cat-table th").forEach(th => th.setAttribute("aria-sort",
     th.dataset.key === catSort.key ? (catSort.dir > 0 ? "ascending" : "descending") : "none"));
 }
-const RISK_REGIME = { "calme": "✓", "tendu": "▲", "crise": "▼" };
+
+function catalogueSkeleton() {
+  const body = document.getElementById("cat-body"); body.replaceChildren();
+  for (let i = 0; i < 9; i++) { const tr = el("tr"), td = el("td"); td.colSpan = 10; const bar = el("div", "skeleton"); bar.style.height = "22px"; td.append(bar); tr.append(td); body.append(tr); }
+}
 
 async function loadCatalogue() {
+  if (!catalogue) catalogueSkeleton();
   try {
     const response = await fetch("catalogue.json?ts=" + Date.now(), { cache: "no-store" });
     if (!response.ok) throw new Error("HTTP " + response.status);
@@ -560,112 +969,94 @@ async function loadCatalogue() {
     catalogue = fresh;
     const select = document.getElementById("cat-category"), chosen = select.value;
     select.replaceChildren(new Option("Toutes les catégories", ""));
-    (catalogue.categories || []).forEach(c => select.append(new Option(c, c)));
+    (catalogue.categories || []).forEach(c => select.append(new Option(c + " (" + catalogue.assets.filter(a => a.category === c).length + ")", c)));
     select.value = chosen;
+    const counter = document.getElementById("count-catalogue"); counter.hidden = false; counter.textContent = catalogue.assets.length;
     document.getElementById("cat-note").textContent = "Catalogue calculé à " + hour(catalogue.generated_at)
-      + ", renouvelé toutes les trois heures environ. Cliquez sur un en-tête pour trier. « Fourchette à 1 mois » : intervalle "
-      + "dans lequel le cours devrait se trouver 4 fois sur 5 ; ce n'est pas une prévision de sens. Pour analyser un actif absent "
-      + "de la liste de lancement, choisissez AUTRE et saisissez son symbole.";
+      + ", renouvelé toutes les trois heures environ. Cliquez sur un en-tête pour trier ; plus la case est colorée, plus la variation est forte. "
+      + "« Fourchette à 1 mois » : intervalle dans lequel le cours devrait se trouver 4 fois sur 5, pas une prévision de sens. "
+      + "Pour analyser un actif absent de la liste de lancement, choisissez AUTRE et saisissez son symbole.";
     renderCatalogue();
   } catch (error) {
-    if (!catalogue) document.getElementById("cat-body").replaceChildren(Object.assign(el("tr"), { innerHTML: "" }));
-    if (!catalogue) document.getElementById("cat-note").textContent = "Catalogue indisponible pour le moment.";
+    if (!catalogue) { document.getElementById("cat-body").replaceChildren(); document.getElementById("cat-note").textContent = "Catalogue indisponible pour le moment."; }
   }
 }
 document.getElementById("cat-search").addEventListener("input", renderCatalogue);
 document.getElementById("cat-category").addEventListener("change", renderCatalogue);
-document.querySelectorAll("#cat-table th").forEach(th => th.addEventListener("click", () => {
-  const numeric = !["name", "category", "regime"].includes(th.dataset.key);
-  if (catSort.key === th.dataset.key) catSort.dir = -catSort.dir;
-  else catSort = { key: th.dataset.key, dir: numeric ? -1 : 1 };  // un chiffre se trie d'abord du plus grand au plus petit
-  renderCatalogue();
-}));
+document.querySelectorAll("#cat-table th").forEach(th => {
+  th.tabIndex = 0; th.setAttribute("role", "columnheader");
+  const sort = () => {
+    const numeric = !["name", "category", "regime"].includes(th.dataset.key);
+    if (catSort.key === th.dataset.key) catSort.dir = -catSort.dir;
+    else catSort = { key: th.dataset.key, dir: numeric ? -1 : 1 };  // un chiffre se trie d'abord du plus grand au plus petit
+    renderCatalogue();
+  };
+  th.addEventListener("click", sort);
+  th.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); sort(); } });
+});
 
-function showTab(name) {
-  document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+/* ------------------------------------------------------------------ Onglets, thème, barre */
+const tabs = Array.from(document.querySelectorAll(".tabs button")), ink = document.querySelector(".tabs .ink");
+function moveInk() {
+  const active = tabs.find(b => b.getAttribute("aria-selected") === "true");
+  if (!active) return;
+  ink.style.width = active.offsetWidth - 20 + "px"; ink.style.transform = "translateX(" + (active.offsetLeft + 10) + "px)";
+}
+function showTab(name, keepScroll) {
+  tabs.forEach(b => { const on = b.dataset.tab === name; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
   document.querySelectorAll(".panel").forEach(p => { p.hidden = p.dataset.panel !== name; });
+  moveInk();
+  const active = tabs.find(b => b.dataset.tab === name);
+  if (active && active.scrollIntoView) active.scrollIntoView({ block: "nearest", inline: "center", behavior: REDUCED ? "auto" : "smooth" });
   if (name === "catalogue") loadCatalogue();
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
-  window.scrollTo({ top: 0 });
+  if (!keepScroll) window.scrollTo({ top: 0 });
 }
-document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
-if (document.querySelector('.panel[data-panel="' + location.hash.slice(1) + '"]')) showTab(location.hash.slice(1));
-
-function renderWatch() {
-  const section = document.getElementById("watch-section"), list = document.getElementById("watch"), w = data.watch;
-  section.hidden = !w; list.replaceChildren();
-  if (!w) return;
-  const tones = { "important": ["serious", "▼"], "à surveiller": ["warning", "▲"] };
-  (w.signals || []).forEach(s => {
-    const li = el("li"), tone = tones[s.niveau] || ["", "●"], badge = el("span", "badge " + tone[0]);
-    badge.style.margin = "0 8px 4px 0"; badge.style.padding = "2px 10px 2px 8px"; badge.style.fontSize = ".82rem";
-    const icon = el("span", "", tone[1]); icon.setAttribute("aria-hidden", "true");
-    badge.append(icon, el("span", "", s.niveau));
-    li.append(badge, el("strong", "", s.name + " "), el("span", "muted", "· " + hour(s.at)), el("div", "", s.resume));
-    (s.titres || []).forEach(t => {
-      const line = el("div", "note");
-      if (t.link) { const a = el("a", "", t.title); a.href = t.link; a.target = "_blank"; a.rel = "noopener noreferrer"; line.append(a); }
-      else line.append(el("span", "", t.title));
-      line.append(el("span", "", " — " + t.source)); li.append(line);
-    });
-    list.append(li);
+tabs.forEach((b, i) => {
+  b.addEventListener("click", () => showTab(b.dataset.tab));
+  b.addEventListener("keydown", event => {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    const next = tabs[(i + step + tabs.length) % tabs.length]; next.focus(); showTab(next.dataset.tab);
   });
-  if (!(w.signals || []).length) list.append(el("li", "muted", "Aucun événement notable détecté pour l'instant sur les actifs suivis."));
-  const usage = (data.api && data.api.watch) || null;
-  document.getElementById("watch-note").textContent = "Dernière lecture des titres à " + hour(w.checked_at)
-    + ". Un modèle ne lit que les titres nouveaux ; il ne voit pas les articles et peut se tromper."
-    + (usage ? " Ce mois-ci : " + usage.calls + " lecture(s), " + num(usage.cost_usd, 3) + " $." : "")
-    + (w.telegram ? " Les signalements sont aussi envoyés sur Telegram." : " Telegram n'est pas configuré : les signalements n'apparaissent qu'ici.")
-    + ((w.notes || []).length ? " " + w.notes.join(" ") : "");
+});
+window.addEventListener("resize", moveInk);
+window.addEventListener("hashchange", () => { const name = location.hash.slice(1); if (document.querySelector('.panel[data-panel="' + name + '"]')) showTab(name); });
+document.addEventListener("keydown", event => {
+  if (event.key !== "/" || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+  event.preventDefault(); showTab("catalogue", true); document.getElementById("cat-search").focus();
+});
+
+const THEMES = [
+  ["auto", "automatique", [["circle", { cx: 12, cy: 12, r: 8.5 }], ["path", { d: "M12 3.5a8.5 8.5 0 0 0 0 17z", fill: "currentColor", stroke: "none" }]]],
+  ["light", "clair", [["circle", { cx: 12, cy: 12, r: 4 }], ["path", { d: "M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" }]]],
+  ["dark", "sombre", [["path", { d: "M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z" }]]],
+];
+function applyTheme(name) {
+  const entry = THEMES.find(t => t[0] === name) || THEMES[0], button = document.getElementById("theme");
+  if (entry[0] === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", entry[0]);
+  button.firstElementChild.replaceChildren(...entry[2].map(([tag, attrs]) => svg(tag, attrs)));
+  button.title = "Thème : " + entry[1] + " (cliquer pour changer)";
+  try { localStorage.setItem("copilote-theme", entry[0]); } catch (error) { /* stockage indisponible : le choix vaut pour cette visite */ }
+}
+document.getElementById("theme").addEventListener("click", () => {
+  const now = document.documentElement.getAttribute("data-theme") || "auto";
+  applyTheme(THEMES[(THEMES.findIndex(t => t[0] === now) + 1) % THEMES.length][0]);
+});
+try { applyTheme(localStorage.getItem("copilote-theme") || "auto"); } catch (error) { applyTheme("auto"); }
+
+const bar = document.getElementById("bar"), topButton = document.getElementById("top");
+window.addEventListener("scroll", () => { bar.classList.toggle("scrolled", window.scrollY > 8); topButton.hidden = window.scrollY < 700; }, { passive: true });
+topButton.addEventListener("click", () => window.scrollTo({ top: 0, behavior: REDUCED ? "auto" : "smooth" }));
+document.addEventListener("click", hideTip);
+
+let toastTimer = null;
+function toast(text) {
+  const node = document.getElementById("toast"); node.textContent = text; node.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => node.classList.remove("show"), 3200);
 }
 
-function money(value, currency) {
-  if (value === null || value === undefined) return "—";
-  return num(value, 2) + (currency === "EUR" ? " €" : " $");
-}
-
-function renderApi() {
-  const section = document.getElementById("api-section"), api = data.api;
-  section.hidden = !api;
-  document.getElementById("api-empty").hidden = !!api;
-  if (!api) return;
-  const alerts = document.getElementById("api-alerts"); alerts.replaceChildren();
-  (api.status.messages || []).forEach(m => alerts.append(el("div", "banner", "▲ " + m)));
-  if (api.keys) {
-    [["openrouter", "Clé OpenRouter", "OPENROUTER_API_KEY"], ["anthropic", "Clé Anthropic", "ANTHROPIC_API_KEY"]].forEach(([id, label, secret]) => {
-      const ok = api.keys[id], badge = el("div", "badge " + (ok ? "good" : ""));
-      const icon = el("span", "", ok ? "✓" : "✕"); icon.setAttribute("aria-hidden", "true");
-      badge.append(icon, el("span", "", label + (ok ? " détectée" : " absente (secret " + secret + ", ou clé dans le secret API)")));
-      badge.style.marginRight = "8px"; alerts.append(badge);
-    });
-  }
-  const box = document.getElementById("api"); box.replaceChildren();
-  const st = api.status, or = api.openrouter, an = api.anthropic, account = or.account || {};
-  box.append(tile("Dépense du mois (les deux clés)", money(st.amount, st.currency),
-                  "prochaine alerte à " + num(st.next_level, 0) + (st.currency === "EUR" ? " €" : " $")
-                  + (st.budget > 0 ? " · plafond " + num(st.budget, 0) + " €" : "")));
-  box.append(tile("OpenRouter — solde du compte", account.balance !== undefined ? money(account.balance, "USD") : "—",
-                  account.balance !== undefined ? "lu en direct chez OpenRouter" : "clé absente ou solde illisible"));
-  box.append(tile("OpenRouter — dépensé par l'outil", money(or.days_30, "USD"),
-                  "30 jours · " + or.calls + " appel(s) · aujourd'hui " + money(or.today, "USD")));
-  box.append(tile("Anthropic — dépensé par l'outil", money(an.days_30, "USD"),
-                  "30 jours, estimation · " + an.calls + " appel(s) · aujourd'hui " + money(an.today, "USD")));
-  if (api.watch) box.append(tile("Veille des actualités — ce mois", num(api.watch.cost_usd, 3) + " $",
-                  api.watch.calls + " lecture(s)" + (api.watch.budget_usd > 0 ? " · plafond " + num(api.watch.budget_usd, 2) + " $" : "")
-                  + (api.watch.model ? " · " + api.watch.model : "")));
-  const holder = document.getElementById("api-models"); holder.replaceChildren();
-  if (api.models && api.models.length) {
-    const wrap = el("div", "card scroll"), table = el("table", "mini"), head = el("tr");
-    ["Service", "Modèle", "Rôle", "Appels", "Jetons lus", "Jetons écrits", "Coût ($)"].forEach(h => head.append(el("th", "", h)));
-    table.append(head);
-    api.models.forEach(m => { const tr = el("tr");
-      [m.provider, m.model, m.role].forEach(v => tr.append(el("td", "", v)));
-      [m.calls, m.tokens_in, m.tokens_out].forEach(v => tr.append(el("td", "n", v.toLocaleString("fr-FR"))));
-      tr.append(el("td", "n", num(m.cost_usd, 4))); table.append(tr); });
-    wrap.append(table); holder.append(wrap);
-  }
-}
-
+/* ------------------------------------------------------------------ Chargement et état des données */
 function tick() {
   const status = document.getElementById("status"), text = document.getElementById("status-text");
   if (!data) return;
@@ -674,27 +1065,43 @@ function tick() {
   const offline = lastOk !== null && Date.now() - lastOk > 3 * RELOAD_MS;
   status.className = "status" + (offline ? " offline" : age > 4 * data.refresh_minutes ? " stale" : "");
   text.textContent = offline ? "Connexion perdue · dernières données " + ago
-    : "Données de " + hour(data.generated_at) + " · " + ago + (age > 4 * data.refresh_minutes ? " · marchés fermés ou mise à jour en retard" : "");
+    : "Données de " + hour(data.generated_at) + " · " + ago + (age > 4 * data.refresh_minutes ? " · mise à jour en retard" : "");
 }
 
-async function load() {
+function restartCountdown() {
+  const progress = document.getElementById("progress");
+  progress.style.setProperty("--reload", RELOAD_MS / 1000 + "s");
+  progress.classList.remove("run"); void progress.offsetWidth; progress.classList.add("run");
+}
+
+async function load(manual) {
+  const button = document.getElementById("refresh");
+  if (manual) button.classList.add("spin");
   try {
     const response = await fetch("data.json?ts=" + Date.now(), { cache: "no-store" });
     if (!response.ok) throw new Error("HTTP " + response.status);
     const fresh = await response.json();
     lastOk = Date.now();
-    if (!data || fresh.generated_at !== data.generated_at) { data = fresh; render(); }
+    const changed = !data || fresh.generated_at !== data.generated_at, wasLoaded = !!data;
+    if (changed) { data = fresh; render(); if (wasLoaded) toast("Données mises à jour à " + hour(data.generated_at)); }
+    else if (manual) toast("Déjà à jour : prochaines données attendues sous " + data.refresh_minutes + " minutes");
   } catch (error) {
     if (!data) document.getElementById("status-text").textContent = "Données indisponibles pour le moment";
+    else if (manual) toast("Actualisation impossible : connexion indisponible");
   }
-  tick();
+  button.classList.remove("spin");
+  restartCountdown(); tick(); moveInk();
 }
+document.getElementById("refresh").addEventListener("click", () => load(true));
 
+const initial = location.hash.slice(1);
+if (document.querySelector('.panel[data-panel="' + initial + '"]')) showTab(initial, true); else moveInk();
 load();
 setInterval(load, RELOAD_MS);
-setInterval(() => { if (!document.querySelector('.panel[data-panel="catalogue"]').hidden) loadCatalogue(); }, RELOAD_MS);
 setInterval(tick, 30 * 1000);
+setInterval(() => { if (!document.getElementById("panel-catalogue").hidden) loadCatalogue(); }, RELOAD_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveInk);
 </script>
 </body>
 </html>

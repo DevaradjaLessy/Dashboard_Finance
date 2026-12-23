@@ -213,15 +213,15 @@ def spend_status(db_path: Path | str | None = None, settings=None, rate: float |
     over = bool(budget > 0 and amount >= budget)
     messages = []
     if level > 0:
-        messages.append(f"Dépense de modèles ce mois-ci : {amount:.2f} {currency} — palier de {level:.0f} {currency} franchi."
-                        .replace(".", ","))
+        messages.append(f"Dépense de modèles ce mois-ci : {f'{amount:.2f}'.replace('.', ',')} {currency} — "
+                        f"palier de {level:.0f} {currency} franchi.")
     if over:
         messages.append(f"Plafond mensuel de {budget:.0f} EUR atteint : les analyses rédigées automatiques sont suspendues "
                         "jusqu'au mois prochain (MONTHLY_BUDGET_EUR pour le modifier).")
     balance = (account or {}).get("balance")
     if isinstance(balance, (int, float)) and balance < LOW_BALANCE_USD:
-        messages.append(f"Solde OpenRouter bas : {balance:.2f} $. Rechargez le compte pour que les analyses continuent."
-                        .replace(".", ","))
+        messages.append(f"Solde OpenRouter bas : {f'{balance:.2f}'.replace('.', ',')} $. "
+                        "Rechargez le compte pour que les analyses continuent.")
     return {"month": month, "usd": usd, "amount": amount, "currency": currency, "by_provider": by_provider,
             "step": step, "level": level, "next_level": level + step, "budget": budget, "over_budget": over,
             "messages": messages}

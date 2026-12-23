@@ -40,8 +40,8 @@ log = logging.getLogger(__name__)
 TEMPLATE = Path(__file__).resolve().parent / "site" / "index.html"
 REFRESH_MINUTES = 30  # cadence du workflow, affichée sur la page
 MARKETS = {  # bandeau de contexte : libellé -> symbole
-    "S&P 500 (ETF)": "SPY", "CAC 40": "^FCHI", "Indice de peur (VIX)": "^VIX",
-    "Taux américain à 10 ans": "^TNX", "Euro en dollars": "EURUSD=X", "Or": "GC=F", "Bitcoin": "BTC-USD",
+    "S&P 500 (ETF)": "SPY", "CAC 40": "^FCHI", "Peur (VIX)": "^VIX",
+    "Taux US à 10 ans": "^TNX", "Euro en dollars": "EURUSD=X", "Or": "GC=F", "Bitcoin": "BTC-USD",
 }
 
 
@@ -56,13 +56,14 @@ def _clean(value):
     return value
 
 
-def _history(ticker: str, points: int = 252) -> list[float]:
-    """Clôtures de la dernière année, pour la courbe de la fiche."""
+def _history(ticker: str, points: int = 252) -> tuple[list[float], list[str]]:
+    """Clôtures de la dernière année et leurs dates, pour la courbe de la fiche."""
     try:
         frame, _ = fetch_ohlcv(ticker, years=2)
-        return [round(float(v), 6) for v in frame["Close"].iloc[-points:]]
+        close = frame["Close"].dropna().iloc[-points:]
+        return [round(float(v), 6) for v in close], [stamp.strftime("%Y-%m-%d") for stamp in close.index]
     except Exception:
-        return []
+        return [], []
 
 
 def _analysis(row: dict, display_mode: str) -> dict:
@@ -134,10 +135,10 @@ def build_data(settings: Settings | None = None, now: datetime | None = None, wa
         quote = live_quote(ticker)
         if not quote:
             continue
-        history = _history(ticker)
+        history, dates = _history(ticker)
         simple.append({
             "ticker": ticker, "name": get_metadata(ticker).get("name") or ticker, "currency": get_metadata(ticker).get("currency", ""),
-            "price": quote["price"], "live": quote, "history": history, "simple": True,
+            "price": quote["price"], "live": quote, "history": history, "history_dates": dates, "simple": True,
             "note": f"Suivi simple : {len(history)} séances de cotation seulement. Il en faut environ 320 (quinze mois) pour "
                     "calculer des fourchettes, un régime de volatilité et une analyse. Seuls le cours et sa variation sont affichés.",
         })
@@ -148,7 +149,7 @@ def build_data(settings: Settings | None = None, now: datetime | None = None, wa
         item = card.model_dump(exclude={"scenarios", "checks"})
         item["checks"] = [c.model_dump() for c in card.checks]
         item["live"] = live_quote(card.ticker)
-        item["history"] = _history(card.ticker)
+        item["history"], item["history_dates"] = _history(card.ticker)
         item["instrument_type"] = get_metadata(card.ticker).get("instrument_type", "")
         item["analysis"] = _analysis(stored[card.ticker], settings.display_mode) if card.ticker in stored else None
         assets.append(item)

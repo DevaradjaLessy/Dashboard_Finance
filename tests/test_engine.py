@@ -222,7 +222,7 @@ def test_page_web(monkeypatch, tmp_path):
     monkeypatch.setattr(opportunity, "scan", lambda tickers, capital, settings: ([card], {"ZZZ": "symbole inconnu"}))
     monkeypatch.setattr(site_builder, "live_quote", lambda ticker: {"price": 101.0, "previous_close": 100.0, "change_pct": 1.0,
                                                                    "time": "2026-12-22T16:00:00Z", "session_open": False})
-    monkeypatch.setattr(site_builder, "_history", lambda ticker, points=252: [1.0, float("nan"), 3.0])
+    monkeypatch.setattr(site_builder, "_history", lambda ticker, points=252: ([1.0, float("nan"), 3.0], ["2026-01-05", "2026-01-06", "2026-01-07"]))
     monkeypatch.setenv("DB_PATH", str(tmp_path / "p.db"))
     target = site_builder.write_site(tmp_path / "site")
     payload = json.loads(target.read_text(encoding="utf-8"))  # JSON strict : pas de NaN
@@ -368,7 +368,7 @@ def test_suivi_simple_d_un_actif_trop_recent(monkeypatch, tmp_path):
         [], {"ANT": "historique trop court pour ANT : 23 séances (320 au minimum)", "ZZZ": "symbole inconnu"}))
     monkeypatch.setattr(site_builder, "live_quote", lambda ticker: {"price": 137.85, "previous_close": 148.5, "change_pct": -7.17,
                                                                    "time": "2026-12-22T21:00:00Z", "session_open": False})
-    monkeypatch.setattr(site_builder, "_history", lambda ticker, points=252: [100.0 + i for i in range(23)])
+    monkeypatch.setattr(site_builder, "_history", lambda ticker, points=252: ([100.0 + i for i in range(23)], [f"2026-11-{i + 1:02d}" for i in range(23)]))
     monkeypatch.setattr(site_builder, "get_metadata", lambda ticker: {"name": "Anthropic, PBC", "currency": "USD"})
     monkeypatch.setenv("GITHUB_REPOSITORY", "Proprio/Depot")
     assert site_builder._catalogue_url() == "https://proprio.github.io/Depot/catalogue.json"
