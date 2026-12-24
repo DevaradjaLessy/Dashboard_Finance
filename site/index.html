@@ -513,7 +513,7 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
       </table></div>
       <h3>Comment la page se met à jour</h3>
       <ul>
-        <li>Les données sont régénérées par GitHub environ toutes les trente minutes en semaine (quand son horloge ne saute pas d'exécution : voir l'onglet « Fiabilité »), toutes les deux heures sinon ; cette page les recharge seule toutes les cinq minutes.</li>
+        <li>Les données sont régénérées par GitHub tous les quarts d'heure en semaine, de 6 h à 22 h UTC, et environ toutes les deux heures sinon (la régularité réelle se lit dans l'onglet « Fiabilité ») ; cette page les recharge seule toutes les cinq minutes.</li>
         <li>Les cours viennent de Yahoo Finance, différés d'environ quinze minutes : ce n'est pas un flux à la seconde.</li>
         <li>Chaque soir : jugement des analyses passées, vérification des alertes, enregistrement des fourchettes du jour.</li>
         <li>Les analyses à plusieurs modèles ne tournent que sur demande, pour maîtriser la dépense.</li>
@@ -531,7 +531,7 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
   <footer>
     Outil personnel d'aide à la décision : aucun ordre n'est exécuté et rien ici n'est un conseil personnalisé.
     Cours différés d'environ 15 minutes (Yahoo Finance) ; les données sont régénérées automatiquement par GitHub,
-    environ toutes les <span id="cadence">30</span> minutes en semaine, et cette page les recharge seule.
+    environ toutes les <span id="cadence">15</span> minutes en ce moment (tous les quarts d'heure en semaine de 6 h à 22 h UTC, toutes les deux heures sinon), et cette page les recharge seule.
     Les fourchettes disent jusqu'où un cours peut aller, pas dans quel sens.
   </footer>
 </main>
@@ -1086,13 +1086,13 @@ function renderRuns() {
     tr.append(el("td", "", hour(run.at)));
     const cell = el("td", "n", gap === null ? "—" : gap < 60 ? gap + " min" : Math.floor(gap / 60) + " h " + (gap % 60) + " min");
     if (gap !== null && gap > 3 * data.refresh_minutes) cell.classList.add("down"); tr.append(cell);
-    tr.append(el("td", "", (names[run.event] || run.event) + (run.workflow === "Analyse quotidienne" ? " (travail du soir)" : "")));
+    tr.append(el("td", "", (run.loop ? "boucle de cadence" : names[run.event] || run.event) + (run.workflow === "Analyse quotidienne" ? " (travail du soir)" : "")));
     tr.append(el("td", "", (run.number ? "n° " + run.number : "—") + (skipped > 0 ? " · " + skipped + " exécution(s) sans publication avant celle-ci" : "")));
     table.append(tr);
   });
   const sorted = gaps.slice().sort((a, b) => a - b), median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
-  document.getElementById("runs-sub").textContent = median === null ? "" : "écart médian : " + (median < 60 ? median + " min" : Math.floor(median / 60) + " h " + (median % 60) + " min") + " · prévu : " + data.refresh_minutes + " min en semaine";
-  document.getElementById("runs-note").textContent = "Les mises à jour sont lancées par l'horloge de GitHub, qui retarde ou saute parfois ses exécutions planifiées sans prévenir. "
+  document.getElementById("runs-sub").textContent = median === null ? "" : "écart médian : " + (median < 60 ? median + " min" : Math.floor(median / 60) + " h " + (median % 60) + " min") + " · prévu : 15 min en semaine, de 6 h à 22 h UTC";
+  document.getElementById("runs-note").textContent = "En semaine, de 6 h à 22 h UTC, une boucle relance la mise à jour tous les quarts d'heure. Le reste du temps, elle dépend de l'horloge de GitHub, qui retarde ou saute souvent ses exécutions planifiées. "
     + "Un grand écart avec des numéros d'exécution qui se suivent signifie que rien n'a démarré entre-temps ; des numéros manquants, que des exécutions ont échoué ou ont été annulées.";
 }
 

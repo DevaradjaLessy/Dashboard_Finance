@@ -10,12 +10,10 @@ name: Page en direct
 
 on:
   schedule:
-    # En semaine, de 6 h à 21 h UTC (Europe puis États-Unis) : quatre tentatives par heure. L'objectif est
-    # une page régénérée toutes les 30 minutes environ ; GitHub saute une grande partie de ses exécutions
-    # planifiées (deux publications en six heures le 23 décembre 2026), d'où les tentatives en surnombre.
-    # La régularité réelle se lit dans l'onglet « Fiabilité » de la page.
-    - cron: "7,22,37,52 6-21 * * 1-5"
-    # Le reste du temps (nuit, week-end), toutes les deux heures : les cryptos cotent en continu.
+    # En semaine, de 6 h à 22 h UTC, la page est régénérée tous les quarts d'heure par la boucle
+    # « Cadence de la page » (cadence.yml), parce que l'horloge de GitHub saute la plupart de ses exécutions
+    # planifiées. Ce passage planifié reste comme secours, et sert seul la nuit et le week-end (les cryptos
+    # cotent en continu). La régularité réelle se lit dans l'onglet « Fiabilité » de la page.
     - cron: "17 */2 * * *"
   push:
   workflow_dispatch:

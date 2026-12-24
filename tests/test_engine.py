@@ -230,7 +230,7 @@ def test_page_web(monkeypatch, tmp_path):
     assert asset["ticker"] == "AAA" and asset["history"] == [1.0, None, 3.0] and asset["analysis"] is None
     assert [r["horizon"] for r in asset["ranges"]] == list(fc.HORIZONS) and asset["regime"]
     assert "scenarios" not in asset and payload["errors"] == {"ZZZ": "symbole inconnu"}
-    assert len(payload["markets"]) == len(site_builder.MARKETS) and payload["refresh_minutes"] == 30
+    assert len(payload["markets"]) == len(site_builder.MARKETS) and payload["refresh_minutes"] in (15, 120)
     assert {c["horizon"] for c in payload["calibration"]} <= set(fc.HORIZONS)
     html = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     assert 'fetch("data.json?ts="' in html and "<script src=" not in html  # aucune ressource externe
@@ -568,7 +568,13 @@ def test_journal_des_publications(tmp_path, monkeypatch):
     # Hors GitHub et sans dossier conservé : une seule ligne, rien d'écrit.
     for name in ("WATCH_STATE_PATH", "GITHUB_WORKFLOW", "GITHUB_EVENT_NAME", "GITHUB_RUN_NUMBER", "RUN_SCHEDULE"):
         monkeypatch.delenv(name, raising=False)
-    assert site_builder._record_run("2026-12-24T08:00:00Z") == [{"at": "2026-12-24T08:00:00Z", "workflow": "local", "event": "local", "schedule": "", "number": None, "attempt": None}]
+    assert site_builder._record_run("2026-12-24T08:00:00Z") == [{"at": "2026-12-24T08:00:00Z", "workflow": "local", "event": "local", "schedule": "", "number": None, "attempt": None, "loop": False}]
+    # Lancement par la boucle de cadence : déclenché « à la main » mais par le robot de GitHub.
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("GITHUB_ACTOR", "github-actions[bot]")
+    assert site_builder._record_run("2026-12-24T08:15:00Z")[-1]["loop"] is True
+    monkeypatch.setenv("GITHUB_ACTOR", "DevaradjaLessy")
+    assert site_builder._record_run("2026-12-24T08:30:00Z")[-1]["loop"] is False
 
 
 def _listing():
@@ -658,3 +664,11 @@ def test_fiche_detaillee_d_un_actif_du_catalogue():
     assert catalogue.safe_name("^FCHI") == "_FCHI" and catalogue.safe_name("GC=F") == "GC_F" and catalogue.safe_name("MC.PA") == "MC.PA"
     built = catalogue.build({"Actions": ["AAA"]}, fetch=lambda t: (frame, {"name": "Société A", "currency": "EUR"}), workers=1)
     assert set(built["details"]) == {"AAA"} and built["assets"][0]["ticker"] == "AAA"
+
+
+def test_delai_attendu_selon_l_heure():
+    import site_builder
+
+    assert site_builder.refresh_minutes(datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc)) == 15    # jeudi, en séance
+    assert site_builder.refresh_minutes(datetime(2026, 12, 24, 23, 0, tzinfo=timezone.utc)) == 120  # jeudi soir
+    assert site_builder.refresh_minutes(datetime(2026, 12, 26, 9, 0, tzinfo=timezone.utc)) == 120   # samedi

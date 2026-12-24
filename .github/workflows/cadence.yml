@@ -1,0 +1,79 @@
+# Cadence de la page : une boucle qui se relance elle-même.
+#
+# Pourquoi : l'horloge de GitHub (déclencheur « schedule ») retarde de plusieurs heures ou saute la plupart
+# des exécutions planifiées de ce dépôt (mesuré les 23 et 24 décembre 2026 : aucune exécution planifiée en
+# plus d'une heure, malgré quatre tentatives par heure). Une page prévue toutes les 30 minutes n'était
+# régénérée que toutes les deux heures ou plus.
+#
+# Comment : chaque exécution demande la régénération de la page, attend le prochain quart d'heure, puis
+# demande sa propre relance. La cadence ne dépend donc plus de l'horloge de GitHub, sauf pour le premier
+# démarrage de la journée.
+#
+# Limites voulues :
+#   - seulement en semaine, de 6 h à 22 h UTC (Europe puis États-Unis) ; en dehors, la boucle s'arrête
+#     d'elle-même et la page retombe sur ses passages planifiés toutes les deux heures ;
+#   - une seule boucle à la fois (groupe de concurrence) : un démarrage en double remplace le précédent ;
+#   - pour l'arrêter : variable de dépôt CADENCE = 0 (Settings > Secrets and variables > Actions > Variables),
+#     ou suppression de ce fichier.
+name: Cadence de la page
+
+on:
+  # Démarrages de secours : plusieurs par heure, car l'horloge en saute la plupart. Celui qui passe lance
+  # la boucle ; si elle tourne déjà, il est simplement absorbé.
+  schedule:
+    - cron: "3,18,33,48 5-21 * * 1-5"
+  # Relance par elle-même, ou lancement à la main.
+  workflow_dispatch:
+  # Mise en service : la boucle démarre quand ce fichier est modifié.
+  push:
+    paths:
+      - ".github/workflows/cadence.yml"
+
+permissions:
+  actions: write  # demander l'exécution de « Page en direct » et sa propre relance
+  contents: read
+
+concurrency:
+  group: cadence
+  cancel-in-progress: false
+
+jobs:
+  tour:
+    # Seulement depuis la branche par défaut, et tant que la boucle n'est pas arrêtée par la variable CADENCE.
+    if: github.ref_name == github.event.repository.default_branch && vars.CADENCE != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DEPOT: ${{ github.repository }}
+      BRANCHE: ${{ github.ref_name }}
+    steps:
+      - name: Vérifier les heures d'activité
+        id: heures
+        run: |
+          jour=$(date -u +%u)   # 1 = lundi … 7 = dimanche
+          heure=$(date -u +%-H)
+          if [ "$jour" -le 5 ] && [ "$heure" -ge 6 ] && [ "$heure" -lt 22 ]; then
+            echo "actif=oui" >> "$GITHUB_OUTPUT"
+          else
+            echo "actif=non" >> "$GITHUB_OUTPUT"
+            echo "::notice::Hors des heures d'activité (semaine, 6 h à 22 h UTC) : la boucle s'arrête jusqu'au prochain démarrage."
+          fi
+
+      - name: Demander la régénération de la page
+        if: steps.heures.outputs.actif == 'oui'
+        run: gh workflow run site.yml --repo "$DEPOT" --ref "$BRANCHE" || echo "::warning::La régénération de la page n'a pas pu être demandée."
+
+      # Attente jusqu'au prochain quart d'heure (5 minutes au moins, pour laisser la page se construire).
+      - name: Attendre le prochain quart d'heure
+        if: steps.heures.outputs.actif == 'oui'
+        run: |
+          maintenant=$(date -u +%s)
+          attente=$(( 900 - maintenant % 900 ))
+          if [ "$attente" -lt 300 ]; then attente=$(( attente + 900 )); fi
+          echo "Prochain tour dans $(( attente / 60 )) min."
+          sleep "$attente"
+
+      - name: Se relancer
+        if: steps.heures.outputs.actif == 'oui'
+        run: gh workflow run cadence.yml --repo "$DEPOT" --ref "$BRANCHE"

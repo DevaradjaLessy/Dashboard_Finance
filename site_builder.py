@@ -39,7 +39,13 @@ from report import verdict_label
 log = logging.getLogger(__name__)
 
 TEMPLATE = Path(__file__).resolve().parent / "site" / "index.html"
-REFRESH_MINUTES = 30  # cadence du workflow, affichée sur la page
+REFRESH_MINUTES = 15  # cadence en semaine pendant les heures d'activité (boucle cadence.yml), affichée sur la page
+REFRESH_MINUTES_QUIET = 120  # nuit et week-end : passages planifiés toutes les deux heures
+
+
+def refresh_minutes(now: datetime) -> int:
+    """Délai attendu entre deux mises à jour au moment `now` (mêmes heures que la boucle de cadence)."""
+    return REFRESH_MINUTES if now.weekday() < 5 and 6 <= now.hour < 22 else REFRESH_MINUTES_QUIET
 MARKETS = {  # bandeau de contexte : libellé -> symbole
     "S&P 500 (ETF)": "SPY", "CAC 40": "^FCHI", "Peur (VIX)": "^VIX",
     "Taux US à 10 ans": "^TNX", "Euro en dollars": "EURUSD=X", "Or": "GC=F", "Bitcoin": "BTC-USD",
@@ -139,7 +145,9 @@ def _record_run(generated_at: str) -> list[dict]:
 
     entry = {"at": generated_at, "workflow": os.environ.get("GITHUB_WORKFLOW", "").strip() or "local",
              "event": os.environ.get("GITHUB_EVENT_NAME", "").strip() or "local", "schedule": os.environ.get("RUN_SCHEDULE", "").strip(),
-             "number": number("GITHUB_RUN_NUMBER"), "attempt": number("GITHUB_RUN_ATTEMPT")}
+             "number": number("GITHUB_RUN_NUMBER"), "attempt": number("GITHUB_RUN_ATTEMPT"),
+             # Lancement par la boucle de cadence (et non par une personne) : l'auteur est le robot de GitHub.
+             "loop": os.environ.get("GITHUB_EVENT_NAME", "") == "workflow_dispatch" and os.environ.get("GITHUB_ACTOR", "").endswith("[bot]")}
     state = os.environ.get("WATCH_STATE_PATH", "").strip()
     path = Path(state).parent / "runs.json" if state else None
     history: list[dict] = []
@@ -303,7 +311,7 @@ def build_data(settings: Settings | None = None, now: datetime | None = None, wa
         "analysis_url": f"{server}/{repository}/actions/workflows/daily_analysis.yml" if repository else None,
         "analysis_cost": "0,40 $",
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "refresh_minutes": REFRESH_MINUTES,
+        "refresh_minutes": refresh_minutes(now),
         "base_currency": settings.base_currency,
         "display_mode": settings.display_mode,
         "markets": markets,
