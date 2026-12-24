@@ -456,6 +456,13 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
         log.warning("catalogue non publié : %s", exc)
     data["runs"] = _record_run(data["generated_at"])
     data["cadence"] = _cadence_log()
+    # Le journal de la boucle a-t-il été retrouvé ? (présence et taille seulement : pour distinguer une boucle
+    # qui ne tourne pas d'un compte rendu qui se perd.)
+    log_path = os.environ.get("CADENCE_LOG_PATH", "").strip()
+    if log_path:
+        found = Path(log_path)
+        data["cadence_file"] = {"found": found.is_file(), "bytes": found.stat().st_size if found.is_file() else 0,
+                                "folder": sorted(p.name for p in found.parent.iterdir())[:5] if found.parent.is_dir() else None}
     target = out / "data.json"
     target.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
     return target
