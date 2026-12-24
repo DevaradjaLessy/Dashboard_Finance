@@ -672,3 +672,18 @@ def test_delai_attendu_selon_l_heure():
     assert site_builder.refresh_minutes(datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc)) == 15    # jeudi, en séance
     assert site_builder.refresh_minutes(datetime(2026, 12, 24, 23, 0, tzinfo=timezone.utc)) == 120  # jeudi soir
     assert site_builder.refresh_minutes(datetime(2026, 12, 26, 9, 0, tzinfo=timezone.utc)) == 120   # samedi
+
+
+def test_cout_du_resume_de_marche_compte_dans_le_suivi(tmp_path, monkeypatch):
+    import site_builder
+
+    state = tmp_path / "etat"
+    state.mkdir()
+    monkeypatch.setenv("WATCH_STATE_PATH", str(state / "watch.json"))
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    (state / "catalogue.json").write_text(json.dumps({"assets": [], "summary_usage": {"month": month, "calls": 4, "cost_usd": 0.003}}), encoding="utf-8")
+    watch = {"generated_at": "x", "usage": {"month": month, "calls": 10, "cost_usd": 0.004}, "signals": []}
+    merged = site_builder._with_summary_cost(watch)
+    assert merged["usage"] == {"month": month, "calls": 14, "cost_usd": 0.007} and watch["usage"]["calls"] == 10  # l'état du veilleur reste intact
+    (state / "catalogue.json").write_text(json.dumps({"assets": [], "summary_usage": {"month": "2020-01", "calls": 4, "cost_usd": 0.003}}), encoding="utf-8")
+    assert site_builder._with_summary_cost(watch) is watch and site_builder._with_summary_cost(None) is None  # autre mois : rien à ajouter

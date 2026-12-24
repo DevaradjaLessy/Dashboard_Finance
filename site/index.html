@@ -1015,7 +1015,7 @@ function renderWatch() {
   document.getElementById("watch-sub").textContent = (count ? count + " signalement(s) · " : "") + "dernière lecture à " + hour(w.checked_at);
   const usage = (data.api && data.api.watch) || null;
   document.getElementById("watch-note").textContent = "Un modèle ne lit que les titres nouveaux ; il ne voit pas les articles et peut se tromper."
-    + (usage ? " Ce mois-ci : " + usage.calls + " lecture(s), " + num(usage.cost_usd, 3) + " $." : "")
+    + (usage ? " Ce mois-ci : " + usage.calls + " appel(s) du petit modèle (veille et résumé de marché), " + num(usage.cost_usd, 3) + " $." : "")
     + (w.telegram ? " Les signalements importants sont aussi envoyés sur Telegram." : " Telegram n'est pas configuré : les signalements n'apparaissent qu'ici.")
     + ((w.notes || []).length ? " " + w.notes.join(" ") : "");
 }
@@ -1118,8 +1118,8 @@ function renderApi() {
                   hasBalance ? meter(Math.min(account.balance / 5 * 100, 100), account.balance < 1.5 ? "serious" : "good") : null));
   box.append(tile("OpenRouter — dépensé par l'outil", money(or.days_30, "USD"), "30 jours · " + or.calls + " appel(s) · aujourd'hui " + money(or.today, "USD")));
   box.append(tile("Anthropic — dépensé par l'outil", money(an.days_30, "USD"), "30 jours, estimation · " + an.calls + " appel(s) · aujourd'hui " + money(an.today, "USD")));
-  if (api.watch) box.append(tile("Veille des actualités — ce mois", num(api.watch.cost_usd, 3) + " $",
-                  api.watch.calls + " lecture(s)" + (api.watch.model ? " · " + api.watch.model : ""),
+  if (api.watch) box.append(tile("Veille et résumé de marché — ce mois", num(api.watch.cost_usd, 3) + " $",
+                  api.watch.calls + " appel(s) du petit modèle" + (api.watch.model ? " · " + api.watch.model : ""),
                   api.watch.budget_usd > 0 ? meter(api.watch.cost_usd / api.watch.budget_usd * 100, "") : null));
   stagger(box);
   document.getElementById("api-sub").textContent = "mois de " + new Date(st.month + "-15").toLocaleDateString("fr-FR", { month: "long", year: "numeric" });

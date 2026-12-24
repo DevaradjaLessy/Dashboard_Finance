@@ -96,6 +96,28 @@ def _analysis(row: dict, display_mode: str) -> dict:
     }
 
 
+def _with_summary_cost(watch: dict | None) -> dict | None:
+    """Ajoute au compteur affiché de la veille le coût du résumé de marché du mois (lu dans le catalogue conservé).
+
+    Les deux sont des appels automatiques au petit modèle ; ils partagent la même ligne de dépense, pour
+    qu'aucun appel ne reste hors du suivi. L'état du veilleur lui-même n'est pas modifié.
+    """
+    if watch is None:
+        return None
+    try:
+        state = os.environ.get("WATCH_STATE_PATH", "").strip()
+        usage = (catalogue.kept(Path(state).parent / "catalogue.json") or {}).get("summary_usage") if state else None
+        if not usage or usage.get("month") != datetime.now(timezone.utc).strftime("%Y-%m"):
+            return watch
+        merged = dict(watch)
+        own = dict(watch.get("usage") or {})
+        merged["usage"] = {**own, "calls": int(own.get("calls") or 0) + int(usage.get("calls") or 0),
+                           "cost_usd": round(float(own.get("cost_usd") or 0.0) + float(usage.get("cost_usd") or 0.0), 5)}
+        return merged
+    except Exception:
+        return watch
+
+
 PROBE_VERSION = 2  # à augmenter pour refaire l'essai de la deuxième source sans attendre le prochain catalogue
 
 
@@ -109,7 +131,16 @@ def _catalogue_extras(listing: dict, settings: Settings) -> None:
             import preflight
 
             preflight.prefer_anthropic(settings)
+            started = datetime.now(timezone.utc)
             listing["summary"] = market_brief.build(listing, settings)
+            if listing["summary"].get("source") == "modèle" or listing["summary"].get("note"):
+                # Le coût de cet appel est compté : il entre dans le suivi des dépenses dès la publication suivante.
+                month = started.strftime("%Y-%m")
+                usage = listing.get("summary_usage") if (listing.get("summary_usage") or {}).get("month") == month else None
+                usage = usage or {"month": month, "calls": 0, "cost_usd": 0.0}
+                usage["calls"] += 1
+                usage["cost_usd"] = round(usage["cost_usd"] + watcher._cost_since(started.isoformat(timespec="seconds"), settings), 5)
+                listing["summary_usage"] = usage
         except Exception as exc:
             log.warning("résumé de marché non écrit : %s", exc)
     probed = listing.get("second_source") or {}
@@ -373,7 +404,7 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
                 (out / "watch.json").write_text(text, encoding="utf-8")
         except Exception as exc:
             log.warning("veille des actualités interrompue : %s", exc)
-    data = build_data(settings, watch=watch)
+    data = build_data(settings, watch=_with_summary_cost(watch))
     (out / "index.html").write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
     fonts = TEMPLATE.parent / "fonts"  # police embarquée : même rendu sur tous les appareils, sans serveur tiers
     if fonts.is_dir():
