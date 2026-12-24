@@ -60,9 +60,22 @@ jobs:
             echo "::notice::Hors des heures d'activité (semaine, 6 h à 22 h UTC) : la boucle s'arrête jusqu'au prochain démarrage."
           fi
 
+      # Chaque étape note son résultat dans un petit journal, conservé par le cache et publié par la page
+      # (onglet « Fiabilité ») : sans cela, une boucle en panne ne se verrait nulle part.
       - name: Demander la régénération de la page
         if: steps.heures.outputs.actif == 'oui'
-        run: gh workflow run site.yml --repo "$DEPOT" --ref "$BRANCHE" || echo "::warning::La régénération de la page n'a pas pu être demandée."
+        run: |
+          mkdir -p .cadence
+          if sortie=$(gh workflow run site.yml --repo "$DEPOT" --ref "$BRANCHE" 2>&1); then resultat="ok"; else resultat="échec : $sortie"; fi
+          printf '%s | tour %s | page | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_RUN_NUMBER" "$(echo "$resultat" | tr '\n' ' ' | cut -c1-220)" >> .cadence/journal.txt
+          cat .cadence/journal.txt
+
+      - name: Conserver le journal de la boucle
+        if: always() && hashFiles('.cadence/journal.txt') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .cadence
+          key: cadence-${{ github.run_id }}-${{ github.run_attempt }}-page
 
       # Attente jusqu'au prochain quart d'heure (5 minutes au moins, pour laisser la page se construire).
       - name: Attendre le prochain quart d'heure
@@ -76,4 +89,15 @@ jobs:
 
       - name: Se relancer
         if: steps.heures.outputs.actif == 'oui'
-        run: gh workflow run cadence.yml --repo "$DEPOT" --ref "$BRANCHE"
+        run: |
+          mkdir -p .cadence
+          if sortie=$(gh workflow run cadence.yml --repo "$DEPOT" --ref "$BRANCHE" 2>&1); then resultat="ok"; else resultat="échec : $sortie"; fi
+          printf '%s | tour %s | relance | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_RUN_NUMBER" "$(echo "$resultat" | tr '\n' ' ' | cut -c1-220)" >> .cadence/journal.txt
+          cat .cadence/journal.txt
+
+      - name: Conserver le journal de la boucle (fin du tour)
+        if: always() && hashFiles('.cadence/journal.txt') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .cadence
+          key: cadence-${{ github.run_id }}-${{ github.run_attempt }}-fin

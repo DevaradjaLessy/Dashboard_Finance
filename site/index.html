@@ -1092,7 +1092,9 @@ function renderRuns() {
   });
   const sorted = gaps.slice().sort((a, b) => a - b), median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
   document.getElementById("runs-sub").textContent = median === null ? "" : "écart médian : " + (median < 60 ? median + " min" : Math.floor(median / 60) + " h " + (median % 60) + " min") + " · prévu : 15 min en semaine, de 6 h à 22 h UTC";
-  document.getElementById("runs-note").textContent = "En semaine, de 6 h à 22 h UTC, une boucle relance la mise à jour tous les quarts d'heure. Le reste du temps, elle dépend de l'horloge de GitHub, qui retarde ou saute souvent ses exécutions planifiées. "
+  const loop = (data.cadence || []).slice(-2).map(line => line.step + " à " + hour(line.at) + " : " + line.result).join(" ; ");
+  document.getElementById("runs-note").textContent = (loop ? "Dernier compte rendu de la boucle (" + (data.cadence[data.cadence.length - 1].run) + ") — " + loop + ". " : "La boucle de cadence n'a pas encore rendu compte. ")
+    + "En semaine, de 6 h à 22 h UTC, une boucle relance la mise à jour tous les quarts d'heure. Le reste du temps, elle dépend de l'horloge de GitHub, qui retarde ou saute souvent ses exécutions planifiées. "
     + "Un grand écart avec des numéros d'exécution qui se suivent signifie que rien n'a démarré entre-temps ; des numéros manquants, que des exécutions ont échoué ou ont été annulées.";
 }
 

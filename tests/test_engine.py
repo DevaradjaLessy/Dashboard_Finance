@@ -687,3 +687,17 @@ def test_cout_du_resume_de_marche_compte_dans_le_suivi(tmp_path, monkeypatch):
     assert merged["usage"] == {"month": month, "calls": 14, "cost_usd": 0.007} and watch["usage"]["calls"] == 10  # l'état du veilleur reste intact
     (state / "catalogue.json").write_text(json.dumps({"assets": [], "summary_usage": {"month": "2020-01", "calls": 4, "cost_usd": 0.003}}), encoding="utf-8")
     assert site_builder._with_summary_cost(watch) is watch and site_builder._with_summary_cost(None) is None  # autre mois : rien à ajouter
+
+
+def test_compte_rendu_de_la_boucle_de_cadence(tmp_path, monkeypatch):
+    import site_builder
+
+    assert site_builder._cadence_log() == []  # hors GitHub : rien
+    log = tmp_path / "journal.txt"
+    log.write_text("2026-12-24T07:45:02Z | tour 3 | page | ok\nligne abîmée\n2026-12-24T08:00:01Z | tour 3 | relance | échec : HTTP 403 <b>refusé</b> | suite\n", encoding="utf-8")
+    monkeypatch.setenv("CADENCE_LOG_PATH", str(log))
+    lines = site_builder._cadence_log()
+    assert [l["step"] for l in lines] == ["page", "relance"] and lines[0]["result"] == "ok"
+    assert "<" not in lines[1]["result"] and "HTTP 403" in lines[1]["result"] and "suite" in lines[1]["result"]
+    monkeypatch.setenv("CADENCE_LOG_PATH", str(tmp_path / "absent.txt"))
+    assert site_builder._cadence_log() == []

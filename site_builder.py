@@ -96,6 +96,24 @@ def _analysis(row: dict, display_mode: str) -> dict:
     }
 
 
+def _cadence_log() -> list[dict]:
+    """Dernier compte rendu de la boucle de cadence : heure, tour, étape et résultat de chaque ligne."""
+    path = os.environ.get("CADENCE_LOG_PATH", "").strip()
+    if not path:
+        return []
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()[-6:]
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        parts = [part.strip() for part in line.split("|", 3)]
+        if len(parts) == 4:
+            out.append({"at": parts[0][:20], "run": parts[1][:20], "step": parts[2][:20],
+                        "result": __import__("re").sub(r"[<>`]", " ", parts[3])[:240]})
+    return out
+
+
 def _with_summary_cost(watch: dict | None) -> dict | None:
     """Ajoute au compteur affiché de la veille le coût du résumé de marché du mois (lu dans le catalogue conservé).
 
@@ -437,6 +455,7 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
     except Exception as exc:
         log.warning("catalogue non publié : %s", exc)
     data["runs"] = _record_run(data["generated_at"])
+    data["cadence"] = _cadence_log()
     target = out / "data.json"
     target.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
     return target

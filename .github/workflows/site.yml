@@ -67,6 +67,14 @@ jobs:
           key: veille-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: veille-
 
+      # Dernier compte rendu de la boucle de cadence (cadence.yml), pour l'afficher dans l'onglet « Fiabilité ».
+      - name: Retrouver le journal de la boucle de cadence
+        uses: actions/cache/restore@v6
+        with:
+          path: .cadence
+          key: cadence-aucun
+          restore-keys: cadence-
+
       # La clé OpenRouter ne sert ici qu'à lire le solde du compte, affiché sur la page.
       # Elle n'est donnée qu'à cette étape et n'est jamais écrite dans les fichiers publiés.
       - name: Générer la page et ses données
@@ -78,6 +86,7 @@ jobs:
           # Veille des actualités : WATCH=0 pour l'arrêter, WATCH_MONTHLY_BUDGET_USD pour son plafond (5 $ par défaut).
           WATCH: ${{ vars.WATCH }}
           WATCH_STATE_PATH: .state/watch.json
+          CADENCE_LOG_PATH: .cadence/journal.txt
           RUN_SCHEDULE: ${{ github.event.schedule }}  # horaire qui a déclenché l'exécution, pour le journal de régularité
           SITE_URL: ${{ vars.SITE_URL }}  # seulement si la page a une adresse personnalisée
           WATCH_MONTHLY_BUDGET_USD: ${{ vars.WATCH_MONTHLY_BUDGET_USD }}
