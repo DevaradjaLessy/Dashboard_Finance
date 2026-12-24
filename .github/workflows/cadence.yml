@@ -68,6 +68,17 @@ jobs:
           mkdir -p .cadence
           if sortie=$(gh workflow run site.yml --repo "$DEPOT" --ref "$BRANCHE" 2>&1); then resultat="ok"; else resultat="échec : $sortie"; fi
           printf '%s | tour %s | page | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_RUN_NUMBER" "$(echo "$resultat" | tr '\n' ' ' | cut -c1-220)" >> .cadence/journal.txt
+          # Trois minutes plus tard, ce qu'est devenue l'exécution demandée (état, issue, étape en échec).
+          sleep 180
+          etat=$(gh run list --repo "$DEPOT" --workflow site.yml --limit 2 --json databaseId,event,status,conclusion,createdAt \
+                 --jq 'map("\(.event) \(.status) \(.conclusion) \(.createdAt)") | join(" ; ")' 2>&1 || true)
+          dernier=$(gh run list --repo "$DEPOT" --workflow site.yml --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)
+          echecs=""
+          if [ -n "$dernier" ]; then
+            echecs=$(gh run view "$dernier" --repo "$DEPOT" --json jobs \
+                     --jq '[.jobs[] | "\(.name)=\(.conclusion)" + ([.steps[]? | select(.conclusion == "failure") | " (échec : " + .name + ")"] | join(""))] | join(" , ")' 2>&1 || true)
+          fi
+          printf '%s | tour %s | suivi | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_RUN_NUMBER" "$(echo "$etat — $echecs" | tr '\n' ' ' | cut -c1-230)" >> .cadence/journal.txt
           cat .cadence/journal.txt
 
       - name: Conserver le journal de la boucle
@@ -77,13 +88,13 @@ jobs:
           path: .cadence
           key: cadence-${{ github.run_id }}-${{ github.run_attempt }}-page
 
-      # Attente jusqu'au prochain quart d'heure (5 minutes au moins, pour laisser la page se construire).
+      # Attente jusqu'au prochain quart d'heure.
       - name: Attendre le prochain quart d'heure
         if: steps.heures.outputs.actif == 'oui'
         run: |
           maintenant=$(date -u +%s)
           attente=$(( 900 - maintenant % 900 ))
-          if [ "$attente" -lt 300 ]; then attente=$(( attente + 900 )); fi
+          if [ "$attente" -lt 120 ]; then attente=$(( attente + 900 )); fi  # le suivi a déjà pris trois minutes
           echo "Prochain tour dans $(( attente / 60 )) min."
           sleep "$attente"
 
