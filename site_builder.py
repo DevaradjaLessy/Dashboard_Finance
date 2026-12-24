@@ -90,6 +90,9 @@ def _analysis(row: dict, display_mode: str) -> dict:
     }
 
 
+PROBE_VERSION = 2  # à augmenter pour refaire l'essai de la deuxième source sans attendre le prochain catalogue
+
+
 def _catalogue_extras(listing: dict, settings: Settings) -> None:
     """Compléments calculés une seule fois par reconstruction du catalogue (toutes les trois heures environ) :
     le résumé de marché, écrit par un petit modèle et vérifié, et l'essai de la deuxième source de cours."""
@@ -103,13 +106,14 @@ def _catalogue_extras(listing: dict, settings: Settings) -> None:
             listing["summary"] = market_brief.build(listing, settings)
         except Exception as exc:
             log.warning("résumé de marché non écrit : %s", exc)
-    if os.environ.get("STOOQ_PROBE", "").strip() != "0" and (listing.get("second_source") or {}).get("catalogue_at") != stamp:
+    probed = listing.get("second_source") or {}
+    if os.environ.get("STOOQ_PROBE", "").strip() != "0" and (probed.get("catalogue_at") != stamp or probed.get("version") != PROBE_VERSION):
         try:
             import stooq
 
             details = listing.get("details") or {}
             reference = {ticker: (sheet["dates"][-1], sheet["history"][-1]) for ticker, sheet in details.items() if sheet.get("dates")}
-            listing["second_source"] = {"catalogue_at": stamp, "lines": stooq.probe(reference)}
+            listing["second_source"] = {"catalogue_at": stamp, "version": PROBE_VERSION, "lines": stooq.probe(reference)}
         except Exception as exc:
             log.warning("essai de la deuxième source impossible : %s", exc)
 

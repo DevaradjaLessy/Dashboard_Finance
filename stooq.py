@@ -58,7 +58,9 @@ def parse(text: str) -> pd.DataFrame:
     """Cours quotidiens d'une réponse Stooq (CSV : Date, Open, High, Low, Close, Volume)."""
     head = text.lstrip()[:200]
     if not head.lower().startswith("date,"):
-        raise StooqError("réponse inattendue : " + re.sub(r"\s+", " ", head)[:90])
+        # Page web à la place des cours (blocage des automates, clé exigée, limite atteinte) : on en garde le texte lisible.
+        visible = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text))).strip()
+        raise StooqError("réponse inattendue : " + (visible[:260] or re.sub(r"\s+", " ", head)[:90]))
     frame = pd.read_csv(io.StringIO(text))
     if "Date" not in frame.columns or "Close" not in frame.columns or frame.empty:
         raise StooqError("aucune ligne de cours")
@@ -115,7 +117,7 @@ def probe(reference: dict[str, tuple[str, float]], tickers=PROBE_SYMBOLS, get=No
                     line["diff_pct"] = round((float(same.iloc[-1]) / value - 1) * 100, 2)
                     line["status"] = "concorde" if abs(line["diff_pct"]) <= 0.5 else "écart"
         except StooqError as exc:
-            line["status"] = str(exc)[:120]
+            line["status"] = str(exc)[:300]
         except Exception as exc:  # la sonde ne doit jamais faire tomber la construction de la page
             line["status"] = f"erreur ({type(exc).__name__})"
         out.append(line)
