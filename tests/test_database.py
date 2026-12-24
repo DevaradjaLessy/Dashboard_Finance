@@ -184,3 +184,36 @@ def test_bilan_des_analyses_face_au_marche(tmp_path):
     assert bilan._wilson(0, 0) == (0.0, 100.0) and bilan._wilson(30, 40)[0] > 50
     assert bilan.followed_return("VENDRE", -8.0, False, 100, None) == 0.0
     assert bilan.build(tmp_path / "vide.db")["analyses"] == []
+
+
+def test_archive_en_fichiers_texte_sans_doublon(tmp_path):
+    """Chaque enregistrement est archivé une seule fois, dans le fichier de son mois ; la base n'est jamais modifiée."""
+    import json
+    from datetime import date as day, datetime, timezone
+
+    import archive
+
+    db, out = tmp_path / "a.db", tmp_path / "donnees"
+    database.save_prediction(record(ticker="AAA", decision_json='{"request": {"level": "standard"}}', quant_json='{"rsi": 42}'), db)
+    database.save_prediction(record(ticker="BBB", entry_date="2026-02-03"), db)
+    database.record_incident("essai", "panne simulée", db)
+    first = archive.run(out, db)
+    assert first["analyses"] == 2 and first["jugements"] == 0 and first["incidents"] == 1
+    assert sorted(p.name for p in (out / "analyses").iterdir()) == ["2026-01.jsonl", "2026-02.jsonl"]  # un fichier par mois
+    line = json.loads((out / "analyses" / "2026-01.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert line["ticker"] == "AAA" and line["quant_json"] == {"rsi": 42} and line["decision_json"]["request"]["level"] == "standard"
+    assert "id" not in line and (out / "LISEZ-MOI.md").exists()
+    before = db.read_bytes()
+    assert sum(archive.run(out, db).values()) == 0 and db.read_bytes() == before  # rien deux fois, base intacte
+    # Un jugement qui arrive plus tard est un enregistrement de plus, sans réécrire l'analyse.
+    database.evaluate_due(fetcher(prices([100, 102, 104, 106, 108, 110, 110, 110])), day(2026, 1, 13), db)
+    later = archive.run(out, db)
+    assert later["jugements"] == 1 and later["analyses"] == 0
+    assert len((out / "analyses" / "2026-01.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+    # Radar : seuls les événements repérés depuis plus d'un jour sont archivés, une fois.
+    now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+    state = {"events": [{"id": "vieux", "first_seen": "2026-12-22T10:00:00Z", "summary": "x", "links": []}, {"id": "neuf", "first_seen": "2026-12-24T11:00:00Z"}, "abîmé"]}
+    assert [e["id"] for e in archive.radar_events(state, now=now)] == ["vieux"]
+    assert archive._append(out / "evenements", archive.radar_events(state, now=now), "first_seen", ("id",)) == 1
+    assert archive._append(out / "evenements", archive.radar_events(state, now=now), "first_seen", ("id",)) == 0
+    assert sum(archive.run(tmp_path / "vide", tmp_path / "absente.db").values()) == 0  # base absente : rien, sans erreur

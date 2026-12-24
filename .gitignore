@@ -37,3 +37,6 @@ research/cache/
 .state/
 .cadence/
 .suivi/
+
+# Clone du dépôt privé de données, le temps de l'archive du soir
+_donnees/

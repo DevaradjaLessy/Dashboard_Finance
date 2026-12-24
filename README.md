@@ -240,6 +240,15 @@ le résultat de chaque étape ; ce compte rendu et le journal des publications (
 d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
 
+**Archive dans un dépôt privé** (`archive.py`). Le code et la page vivent dans ce dépôt public ; l'historique
+des données est recopié chaque soir dans un dépôt privé : analyses et leurs données d'entrée, jugements à 7 et
+30 jours, fourchettes émises et leur issue, événements du radar et hypothèses de liens, dépenses, incidents.
+Format : des fichiers texte, une ligne JSON par enregistrement, un fichier par type et par mois, où l'on ne
+fait qu'ajouter. Pour l'activer : créer le dépôt privé (par défaut `<ce dépôt>_Donnees`, ou la variable
+`DEPOT_DONNEES`), puis un jeton GitHub limité à ce dépôt (droit « Contents : Read and write ») enregistré dans
+le secret `DONNEES_TOKEN`. Sans ce secret, l'archive est simplement sautée ; en cas d'échec, un incident
+s'affiche sur la page et la suite du travail du soir n'est pas touchée.
+
 **Radar du monde** (`radar.py`, `world_links.json`, onglet « Monde »). Les événements du moment dans sept
 domaines (géopolitique, politique, économie mondiale, technologie, énergie et matières premières,
 environnement, société). Le code regroupe les titres qui racontent la même histoire ; un événement n'existe
