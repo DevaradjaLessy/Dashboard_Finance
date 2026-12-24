@@ -234,6 +234,12 @@ avancée s'affiche en fiche à onglets (l'essentiel, pour et contre, scénarios,
 comptes, rapport complet) : `brief.py` range les éléments déjà enregistrés par l'analyse, sans
 rappeler aucun modèle.
 
+**Cadence et régularité.** `cadence.yml` relance la mise à jour de la page tous les quarts d'heure en
+semaine (6 h à 22 h UTC) : chaque exécution demande la régénération, attend, puis se relance. Elle note
+le résultat de chaque étape ; ce compte rendu et le journal des publications (heure, déclencheur, numéro
+d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
+jour a été sautée. Arrêt : variable de dépôt `CADENCE` = 0.
+
 **Fiche d'un actif et résumé de marché.** Un clic sur une ligne du catalogue ouvre la page de l'actif
 (`#actif/SYMBOLE`) : cours sur deux ans, cône de projection, tendance observée, risques, et une lecture en
 phrases. Tout y est calculé par `catalogue.detail`, sans modèle ; une fiche par actif est publiée dans
