@@ -181,7 +181,7 @@ branche par défaut du dépôt.
 | Workflow | Quand | Ce qu'il fait | Clé nécessaire |
 |---|---|---|---|
 | `ci.yml` — Tests | à chaque envoi de code | lance toute la suite de tests | aucune |
-| `site.yml` — Page en direct | tous les quarts d'heure en semaine (6 h–22 h UTC), relancée par la boucle `cadence.yml` car l'horloge de GitHub saute la plupart de ses exécutions planifiées ; toutes les 2 heures sinon, par cette horloge | régénère les données et publie la page sur GitHub Pages | aucune |
+| `site.yml` — Page en direct | prévue tous les quarts d'heure en semaine (6 h–22 h UTC) par la boucle `cadence.yml`, qui ne fonctionne pas encore (à diagnostiquer) ; en attendant, toutes les 2 heures par l'horloge de GitHub, qui saute la plupart de ses passages | régénère les données et publie la page sur GitHub Pages | aucune |
 | `daily_analysis.yml` — Analyse quotidienne | chaque jour à 21 h 37 UTC | juge les analyses échues, vérifie les alertes, tient le journal des prévisions, suit les dépenses, enregistre la base, republie la page | aucune |
 | le même, lancé à la main (« Run workflow ») | sur demande | en plus : rédige l'analyse avancée des symboles saisis | une clé de modèle |
 
@@ -239,6 +239,14 @@ semaine (6 h à 22 h UTC) : chaque exécution demande la régénération, attend
 le résultat de chaque étape ; ce compte rendu et le journal des publications (heure, déclencheur, numéro
 d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = 0.
+
+**Bilan des analyses** (`bilan.py`, onglet « Bilan »). Chaque analyse enregistrée est comparée à ce que le
+marché a réellement fait, à 7 puis à 30 jours : résultat d'une mise fictive de 1 000 en suivant le verdict,
+et résultat d'un simple achat le même jour (l'écart est le manque à gagner, ou la perte évitée). Les
+analyses pas encore jugées sont montrées avec le cours du moment, à titre provisoire. Un tableau par
+segment (verdict, niveau, modèle de décision, type d'actif, tranche de confiance) sert à repérer des biais ;
+un segment n'est qualifié qu'à partir de 20 analyses jugées, et aucun réglage ne doit être tiré du bilan
+avant une centaine : une erreur isolée n'est pas un biais.
 
 **Fiche d'un actif et résumé de marché.** Un clic sur une ligne du catalogue ouvre la page de l'actif
 (`#actif/SYMBOLE`) : cours sur deux ans, cône de projection, tendance observée, risques, et une lecture en

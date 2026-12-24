@@ -146,3 +146,41 @@ def test_taux_de_reussite(tmp_path):
     assert perf["en_attente"] == 2
     rows = database.list_predictions(db_path=db)
     assert {r["ticker"]: r["outcome_7d"] for r in rows} == {"TEST": "GAGNANT", "AUTRE": "PERDANT"}
+
+
+def test_bilan_des_analyses_face_au_marche(tmp_path):
+    """Résultat simulé de chaque analyse : en suivant le verdict, et en achetant quand même."""
+    from datetime import date as day
+
+    import bilan
+
+    db = tmp_path / "bilan.db"
+    # AAA : achat conseillé, le cours prend 10 % en 7 jours. BBB : attente conseillée, le cours prend aussi 10 %.
+    database.save_prediction(record(ticker="AAA", verdict="INVESTIR", decision_json='{"request": {"level": "standard"}}',
+                                    models='{"cio": "claude-opus-5-6"}', news_json='{"asset_class": "actions"}'), db)
+    database.save_prediction(record(ticker="BBB", verdict="ATTENDRE", confidence=45, invalidation_price=None), db)
+    # CCC : achat conseillé, mais le niveau d'invalidation (95) est touché en route : sortie à ce niveau.
+    database.save_prediction(record(ticker="CCC", verdict="INVESTIR"), db)
+    rising = prices([100, 102, 104, 106, 108, 110, 110, 110])
+    stopped = prices([100, 97, 96, 99, 104, 108, 108, 108], lows=[100, 94, 95, 98, 103, 107, 107, 107])
+    database.evaluate_due(lambda ticker, start=None, **_: ((stopped if ticker == "CCC" else rising), "test"), day(2026, 1, 13), db)
+
+    report = bilan.build(db, prices={"AAA": 121.0, "BBB": 121.0}, cost_pct=0.2)
+    by = {a["ticker"]: a for a in report["analyses"]}
+    assert by["AAA"]["horizons"]["7"]["followed_eur"] == pytest.approx(98.0) == by["AAA"]["horizons"]["7"]["bought_eur"]  # +10 % moins 0,2 % de frais
+    # L'attente n'engage rien : 0 en suivant le verdict, et le manque à gagner se lit dans la colonne voisine.
+    assert by["BBB"]["horizons"]["7"]["followed_eur"] == 0.0 and by["BBB"]["horizons"]["7"]["bought_eur"] == pytest.approx(98.0)
+    assert by["BBB"]["horizons"]["7"]["outcome"] == "PERDANT"  # le cours est sorti de la bande d'attente
+    # Invalidation touchée : la perte est celle du niveau fixé à l'avance (−5 %), pas le cours final.
+    assert by["CCC"]["horizons"]["7"]["invalidation_hit"] and by["CCC"]["horizons"]["7"]["followed_eur"] == pytest.approx(-52.0)
+    assert by["CCC"]["horizons"]["7"]["bought_eur"] == pytest.approx(78.0)
+    assert by["AAA"]["level"] == "standard" and by["AAA"]["model"] == "claude-opus-5-6" and by["BBB"]["level"] == "non précisé"
+    assert not by["AAA"]["horizons"]["30"]["judged"] and by["AAA"]["now"]["return_pct"] == 21.0 and by["BBB"]["now"]["followed_eur"] == 0.0
+    total = report["totals"]["7"]
+    assert (total["n"], total["wins"]) == (3, 1) and total["followed_eur"] == pytest.approx(46.0) and total["bought_eur"] == pytest.approx(274.0)
+    # Trois cas ne font pas un biais : chaque segment est « trop tôt », et le bilan le dit.
+    assert report["segments"] and all(s["reading"] == "trop tôt" for s in report["segments"])
+    assert (report["count"], report["judged"], report["waiting"]) == (3, 3, 0) and report["min_for_rules"] == 100
+    assert bilan._wilson(0, 0) == (0.0, 100.0) and bilan._wilson(30, 40)[0] > 50
+    assert bilan.followed_return("VENDRE", -8.0, False, 100, None) == 0.0
+    assert bilan.build(tmp_path / "vide.db")["analyses"] == []

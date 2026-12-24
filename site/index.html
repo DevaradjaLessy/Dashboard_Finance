@@ -237,7 +237,8 @@ ul.plain li:last-child { border-bottom:0; }
 .table-wrap { padding:0; overflow:auto; max-height:72vh; }
 table.mini { border-collapse:collapse; width:100%; font-size:.88rem; }
 table.mini th, table.mini td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); }
-table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-align:right; font-variant-numeric:tabular-nums; }
+table.mini th { color:var(--muted); font-weight:600; } table.mini td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.badge.small { white-space:nowrap; }
 table.sortable { font-size:.84rem; } table.sortable th, table.sortable td { padding:7px 8px; }
 table.sortable th { cursor:pointer; user-select:none; white-space:nowrap; text-align:right; position:sticky; top:0; z-index:1; background:var(--soft); transition:color .2s; }
 table.sortable th:hover { color:var(--text); }
@@ -370,6 +371,7 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
     <button role="tab" id="tab-marche" data-tab="marche" aria-controls="panel-marche" aria-selected="true">Marché</button>
     <button role="tab" id="tab-catalogue" data-tab="catalogue" aria-controls="panel-catalogue" aria-selected="false" tabindex="-1">Catalogue <span class="count" id="count-catalogue" hidden></span></button>
     <button role="tab" id="tab-analyses" data-tab="analyses" aria-controls="panel-analyses" aria-selected="false" tabindex="-1">Analyses avancées <span class="count" id="count-analyses" hidden></span></button>
+    <button role="tab" id="tab-bilan" data-tab="bilan" aria-controls="panel-bilan" aria-selected="false" tabindex="-1">Bilan</button>
     <button role="tab" id="tab-fiabilite" data-tab="fiabilite" aria-controls="panel-fiabilite" aria-selected="false" tabindex="-1">Fiabilité</button>
     <button role="tab" id="tab-cles" data-tab="cles" aria-controls="panel-cles" aria-selected="false" tabindex="-1">Clés et dépenses</button>
     <button role="tab" id="tab-apropos" data-tab="apropos" aria-controls="panel-apropos" aria-selected="false" tabindex="-1">À propos</button>
@@ -462,6 +464,23 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
     </section>
   </div>
 
+  <div class="panel" role="tabpanel" id="panel-bilan" data-panel="bilan" aria-labelledby="tab-bilan" hidden>
+    <div class="section-head"><h2>Bilan des analyses face au marché réel</h2><span class="sub" id="bilan-sub"></span></div>
+    <div id="bilan-tiles" class="ribbon" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))"></div>
+    <p class="note" id="bilan-note"></p>
+    <section style="margin-top:22px">
+      <div class="section-head"><h2>Analyse par analyse</h2><span class="sub" id="bilan-stake"></span></div>
+      <div class="card scroll" style="padding:8px 12px"><table class="mini" id="bilan-table"></table></div>
+      <p class="note">« En suivant le verdict » : ce qu'aurait donné la mise si vous aviez fait ce que l'analyse concluait (acheter pour INVESTIR, ne rien engager pour ATTENDRE ou VENDRE).
+      « En achetant quand même » : ce qu'aurait donné un simple achat le jour de l'analyse. Quand le second dépasse le premier, l'analyse a coûté un manque à gagner ; dans le cas inverse, elle a évité une perte.</p>
+    </section>
+    <section style="margin-top:22px">
+      <div class="section-head"><h2>Biais par segment</h2><span class="sub" id="bilan-seg-sub"></span></div>
+      <div class="card scroll" style="padding:8px 12px"><table class="mini" id="bilan-segments"></table><p class="empty" id="bilan-seg-empty" hidden></p></div>
+      <p class="note" id="bilan-seg-note"></p>
+    </section>
+  </div>
+
   <div class="panel" role="tabpanel" id="panel-fiabilite" data-panel="fiabilite" aria-labelledby="tab-fiabilite" hidden>
     <div class="section-head"><h2>Fiabilité mesurée</h2><span class="sub">objectif des fourchettes : 80 %</span></div>
     <div id="reliability" class="ribbon" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"></div>
@@ -518,7 +537,7 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
       </table></div>
       <h3>Comment la page se met à jour</h3>
       <ul>
-        <li>Les données sont régénérées par GitHub tous les quarts d'heure en semaine, de 6 h à 22 h UTC, et environ toutes les deux heures sinon (la régularité réelle se lit dans l'onglet « Fiabilité ») ; cette page les recharge seule toutes les cinq minutes.</li>
+        <li>Les données sont régénérées par GitHub. La mise à jour est prévue tous les quarts d'heure en semaine, de 6 h à 22 h UTC, et toutes les deux heures sinon, mais l'horloge de GitHub saute souvent des passages : la régularité réelle se lit dans l'onglet « Fiabilité » ; cette page les recharge seule toutes les cinq minutes.</li>
         <li>Les cours viennent de Yahoo Finance, différés d'environ quinze minutes : ce n'est pas un flux à la seconde.</li>
         <li>Chaque soir : jugement des analyses passées, vérification des alertes, enregistrement des fourchettes du jour.</li>
         <li>Les analyses à plusieurs modèles ne tournent que sur demande, pour maîtriser la dépense.</li>
@@ -536,7 +555,7 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
   <footer>
     Outil personnel d'aide à la décision : aucun ordre n'est exécuté et rien ici n'est un conseil personnalisé.
     Cours différés d'environ 15 minutes (Yahoo Finance) ; les données sont régénérées automatiquement par GitHub,
-    environ toutes les <span id="cadence">15</span> minutes en ce moment (tous les quarts d'heure en semaine de 6 h à 22 h UTC, toutes les deux heures sinon), et cette page les recharge seule.
+    avec une mise à jour prévue toutes les <span id="cadence">15</span> minutes en ce moment ; la régularité réelle se lit dans l'onglet « Fiabilité ». Cette page recharge seule les données publiées.
     Les fourchettes disent jusqu'où un cours peut aller, pas dans quel sens.
   </footer>
 </main>
@@ -994,7 +1013,7 @@ function render() {
   const errors = document.getElementById("errors"); errors.replaceChildren();
   Object.entries(data.errors || {}).forEach(([ticker, message]) => errors.append(el("p", "note", ticker + " : indisponible (" + message + ")")));
 
-  renderSummary(); renderReliability(); renderSource(); renderWorkflows(); renderRuns(); renderApi(); renderBudget(); renderAnalyses();
+  renderSummary(); renderBilan(); renderReliability(); renderSource(); renderWorkflows(); renderRuns(); renderApi(); renderBudget(); renderAnalyses();
   previous = current; firstRender = false;
   tick();
 }
@@ -1076,6 +1095,65 @@ function renderSource() {
   document.getElementById("source-sub").textContent = good + " sur " + lines.length + " concordent · essai de " + hour(data.second_source.catalogue_at);
 }
 
+/* Bilan : ce que chaque analyse aurait donné face au marché réel, sur une mise fictive. */
+function eur(value) { return value === null || value === undefined ? "—" : signed(value, 2); }
+function renderBilan() {
+  const b = data.bilan, tab = document.getElementById("tab-bilan");
+  tab.hidden = !b;
+  if (!b) return;
+  const tiles = document.getElementById("bilan-tiles"); tiles.replaceChildren();
+  tiles.append(tile("Analyses enregistrées", String(b.count), b.judged + " jugée(s) · " + b.waiting + " en attente d'échéance"));
+  [["7", "à 7 jours"], ["30", "à 30 jours"]].forEach(([key, label]) => {
+    const t = b.totals[key] || { n: 0 };
+    if (!t.n) { tiles.append(tile("Résultat " + label, "—", "aucune analyse jugée à cet horizon")); return; }
+    const gap = t.followed_eur - t.bought_eur, value = el("span", t.followed_eur > 0 ? "up" : t.followed_eur < 0 ? "down" : "", eur(t.followed_eur));
+    tiles.append(tile("En suivant les verdicts " + label, value, t.n + " analyse(s) · un simple achat aurait donné " + eur(t.bought_eur)
+      + " · " + (gap >= 0 ? "les analyses ont fait mieux de " : "manque à gagner de ") + num(Math.abs(gap), 2)));
+    tiles.append(tile("Verdicts gagnants " + label, t.wins + " sur " + t.n, "selon la règle de jugement fixée à l'avance", meter(t.wins / t.n * 100, "")));
+  });
+  stagger(tiles);
+  document.getElementById("bilan-sub").textContent = b.judged + " analyse(s) jugée(s) sur " + b.count;
+  document.getElementById("bilan-stake").textContent = "mise fictive de " + num(b.stake, 0) + " par analyse, dans la devise de l'actif";
+  document.getElementById("bilan-note").textContent = "Chaque analyse est comparée à ce que le marché a réellement fait, à 7 puis à 30 jours. "
+    + (b.judged < b.min_for_rules ? "Avec " + b.judged + " analyse(s) jugée(s), ce bilan ne permet encore aucune conclusion : il en faut environ " + b.min_for_rules
+      + " avant d'en tirer une règle. Une erreur isolée n'est pas un biais." : "Le nombre d'analyses jugées permet de commencer à chercher des régularités, à confirmer avant tout réglage.");
+
+  const table = document.getElementById("bilan-table"); table.replaceChildren();
+  const head = el("tr"); ["Analyse", "Verdict", "Cours d'alors", "Depuis", "En suivant le verdict", "En achetant quand même", "État"].forEach((t, i) => head.append(el("th", i > 1 && i < 6 ? "n" : "", t)));
+  table.append(head);
+  (b.analyses || []).forEach(a => {
+    const tr = el("tr"), who = el("td"); who.append(el("strong", "", a.name), el("span", "muted", " · " + day(a.date)));
+    const vt = VERDICT_TONES[a.verdict] || ["", "●"], verdict = el("td"); verdict.append(badge(vt[0], vt[1], a.verdict + " " + a.confidence, "small")); verdict.firstChild.style.margin = "0";
+    const judged = ["30", "7"].map(k => [k, a.horizons[k]]).find(([, x]) => x && x.judged), view = judged ? judged[1] : a.now;
+    const change = el("td", "n", view ? signed(view.return_pct, 1) + " %" : "—"); if (view) change.classList.add(view.return_pct > 0 ? "up" : view.return_pct < 0 ? "down" : "flat");
+    const followed = el("td", "n", view ? eur(view.followed_eur) : "—"), bought = el("td", "n", view ? eur(view.bought_eur) : "—");
+    if (view && view.bought_eur) bought.classList.add(view.bought_eur > 0 ? "up" : "down");
+    if (view && view.followed_eur) followed.classList.add(view.followed_eur > 0 ? "up" : "down");
+    const state = judged ? "jugée à " + judged[0] + " jours : " + (judged[1].outcome === "GAGNANT" ? "✓ gagnant" : "✕ perdant") + (judged[1].invalidation_hit ? " (invalidation touchée)" : "")
+      : a.now ? "en cours, provisoire · échéance le " + day((a.horizons["7"] || {}).due) : "en attente";
+    tr.append(who, verdict, el("td", "n", num(a.entry_price)), change, followed, bought, el("td", judged ? "" : "muted", state));
+    table.append(tr);
+  });
+  if (!(b.analyses || []).length) { const tr = el("tr"), td = el("td", "empty", "Aucune analyse enregistrée pour l'instant."); td.colSpan = 7; tr.append(td); table.append(tr); }
+
+  const seg = document.getElementById("bilan-segments"), empty = document.getElementById("bilan-seg-empty"); seg.replaceChildren();
+  const rows = (b.segments || []).filter(s => s.horizon === 30).concat((b.segments || []).filter(s => s.horizon === 7));
+  empty.hidden = rows.length > 0; seg.hidden = !rows.length;
+  empty.textContent = "Aucune analyse n'est encore arrivée à échéance. Les premiers résultats tomberont 7 jours après chaque analyse.";
+  if (rows.length) {
+    const h2 = el("tr"); ["Segment", "Horizon", "Jugées", "Gagnantes", "Intervalle probable", "En suivant le verdict", "En achetant quand même", "Lecture"].forEach((t, i) => h2.append(el("th", i > 1 && i < 7 ? "n" : "", t)));
+    seg.append(h2);
+    rows.forEach(s => { const tr = el("tr");
+      tr.append(el("td", "", s.kind + " : " + s.name), el("td", "", s.horizon + " jours"), el("td", "n", String(s.n)), el("td", "n", num(s.win_pct, 0) + " %"),
+                el("td", "n", num(s.low_pct, 0) + " à " + num(s.high_pct, 0) + " %"), el("td", "n", eur(s.avg_followed_eur)), el("td", "n", eur(s.avg_bought_eur)),
+                el("td", s.reading === "trop tôt" ? "muted" : "", s.reading));
+      seg.append(tr); });
+  }
+  document.getElementById("bilan-seg-sub").textContent = "un segment n'est qualifié qu'à partir de " + b.min_segment + " analyses jugées";
+  document.getElementById("bilan-seg-note").textContent = "« Intervalle probable » : fourchette dans laquelle se situe vraisemblablement le vrai taux de réussite, vu le nombre de cas. "
+    + "Tant qu'elle contient 50 %, rien ne distingue le segment du hasard. Montants moyens par analyse, pour la mise fictive.";
+}
+
 function renderWorkflows() {
   const state = data.workflows, section = document.getElementById("workflows-section"), table = document.getElementById("workflows");
   section.hidden = !state || !(state.runs.length || state.errors.length); table.replaceChildren();
@@ -1117,7 +1195,7 @@ function renderRuns() {
   document.getElementById("runs-sub").textContent = median === null ? "" : "écart médian : " + (median < 60 ? median + " min" : Math.floor(median / 60) + " h " + (median % 60) + " min") + " · prévu : 15 min en semaine, de 6 h à 22 h UTC";
   const loop = (data.cadence || []).slice(-2).map(line => line.step + " à " + hour(line.at) + " : " + line.result).join(" ; ");
   document.getElementById("runs-note").textContent = (loop ? "Dernier compte rendu de la boucle (" + (data.cadence[data.cadence.length - 1].run) + ") — " + loop + ". " : "La boucle de cadence n'a pas encore rendu compte. ")
-    + "En semaine, de 6 h à 22 h UTC, une boucle relance la mise à jour tous les quarts d'heure. Le reste du temps, elle dépend de l'horloge de GitHub, qui retarde ou saute souvent ses exécutions planifiées. "
+    + "Une boucle doit relancer la mise à jour tous les quarts d'heure en semaine, de 6 h à 22 h UTC ; tant qu'elle ne rend pas compte ici, la page dépend de l'horloge de GitHub, qui retarde ou saute souvent ses exécutions planifiées. "
     + "Un grand écart avec des numéros d'exécution qui se suivent signifie que rien n'a démarré entre-temps ; des numéros manquants, que des exécutions ont échoué ou ont été annulées.";
 }
 

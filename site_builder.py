@@ -96,6 +96,23 @@ def _analysis(row: dict, display_mode: str) -> dict:
     }
 
 
+def _bilan(settings: Settings) -> dict | None:
+    """Bilan des analyses face au marché réel, avec le cours du moment pour celles qui ne sont pas encore jugées."""
+    try:
+        import bilan
+
+        tickers = [row["ticker"] for row in database.latest_per_ticker(settings.db_path)]
+        prices = {}
+        for ticker in dict.fromkeys(tickers):
+            quote = live_quote(ticker)
+            if quote and quote.get("price"):
+                prices[ticker] = float(quote["price"])
+        return bilan.build(settings.db_path, prices, settings.round_trip_cost_pct)
+    except Exception as exc:
+        log.warning("bilan des analyses illisible : %s", exc)
+        return None
+
+
 WORKFLOW_NAMES = {"cadence.yml": "Cadence de la page", "site.yml": "Page en direct", "daily_analysis.yml": "Analyse quotidienne", "ci.yml": "Tests"}
 
 
@@ -480,6 +497,7 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
     except Exception as exc:
         log.warning("catalogue non publié : %s", exc)
     data["runs"] = _record_run(data["generated_at"])
+    data["bilan"] = _bilan(settings)
     data["cadence"] = _cadence_log()
     data["workflows"] = _workflows_state()
     # Le journal de la boucle a-t-il été retrouvé ? (présence et taille seulement : pour distinguer une boucle
