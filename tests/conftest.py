@@ -139,7 +139,13 @@ def _ni_reseau_ni_cles(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket.socket, "connect_ex", refuse)
     for name in list(os.environ):
-        if name in ("API", "API_KEYS", "WATCH_STATE_PATH", "SITE_URL") or "API_KEY" in name or name.startswith("TELEGRAM_"):
+        if name in ("API", "API_KEYS", "WATCH_STATE_PATH", "SITE_URL", "CADENCE_LOG_PATH", "WORKFLOWS_STATE_DIR", "RUN_SCHEDULE") \
+                or "API_KEY" in name or name.startswith("TELEGRAM_"):
+            monkeypatch.delenv(name, raising=False)
+    # Même résultat sur un poste et sur GitHub : les variables que GitHub Actions fournit à chaque exécution
+    # (numéro, déclencheur, dépôt, auteur…) ne doivent pas influencer un test.
+    for name in list(os.environ):
+        if name.startswith("GITHUB_") or name in ("CI", "RUNNER_OS"):
             monkeypatch.delenv(name, raising=False)
 
 

@@ -553,6 +553,7 @@ def test_journal_des_publications(tmp_path, monkeypatch):
     monkeypatch.setenv("WATCH_STATE_PATH", str(tmp_path / "etat" / "watch.json"))
     monkeypatch.setenv("GITHUB_WORKFLOW", "Page en direct")
     monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     monkeypatch.setenv("RUN_SCHEDULE", "7,37 6-21 * * 1-5")
     monkeypatch.setenv("GITHUB_RUN_NUMBER", "120")
     first = site_builder._record_run("2026-12-23T17:22:00Z")
@@ -566,7 +567,7 @@ def test_journal_des_publications(tmp_path, monkeypatch):
         runs = site_builder._record_run(f"2026-12-24T00:{i % 60:02d}:00Z")
     assert len(runs) == site_builder.MAX_RUNS
     # Hors GitHub et sans dossier conservé : une seule ligne, rien d'écrit.
-    for name in ("WATCH_STATE_PATH", "GITHUB_WORKFLOW", "GITHUB_EVENT_NAME", "GITHUB_RUN_NUMBER", "RUN_SCHEDULE"):
+    for name in ("WATCH_STATE_PATH", "GITHUB_WORKFLOW", "GITHUB_EVENT_NAME", "GITHUB_RUN_NUMBER", "GITHUB_RUN_ATTEMPT", "GITHUB_ACTOR", "RUN_SCHEDULE"):
         monkeypatch.delenv(name, raising=False)
     assert site_builder._record_run("2026-12-24T08:00:00Z") == [{"at": "2026-12-24T08:00:00Z", "workflow": "local", "event": "local", "schedule": "", "number": None, "attempt": None, "loop": False}]
     # Lancement par la boucle de cadence : déclenché « à la main » mais par le robot de GitHub.

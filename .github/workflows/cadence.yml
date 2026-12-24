@@ -13,7 +13,7 @@
 #   - seulement en semaine, de 6 h à 22 h UTC (Europe puis États-Unis) ; en dehors, la boucle s'arrête
 #     d'elle-même et la page retombe sur ses passages planifiés toutes les deux heures ;
 #   - une seule boucle à la fois (groupe de concurrence) : un démarrage en double remplace le précédent ;
-#   - pour l'arrêter : variable de dépôt CADENCE = 0 (Settings > Secrets and variables > Actions > Variables),
+#   - pour l'arrêter : variable de dépôt CADENCE = arret (Settings > Secrets and variables > Actions > Variables),
 #     ou suppression de ce fichier.
 name: Cadence de la page
 
@@ -40,7 +40,9 @@ concurrency:
 jobs:
   tour:
     # Seulement depuis la branche par défaut, et tant que la boucle n'est pas arrêtée par la variable CADENCE.
-    if: github.ref_name == github.event.repository.default_branch && vars.CADENCE != '0'
+    # La valeur d'arrêt est un mot, pas un chiffre : une variable absente vaut « rien », que GitHub convertit
+    # en 0 quand on la compare à '0' ; la boucle était alors ignorée alors que personne ne l'avait arrêtée.
+    if: github.ref_name == github.event.repository.default_branch && vars.CADENCE != 'arret'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
