@@ -114,7 +114,7 @@ def _isolation(tmp_path, monkeypatch):
     """
     monkeypatch.setenv("DB_PATH", str(tmp_path / "predictions_test.db"))
     monkeypatch.setenv("PORTFOLIO_DB_PATH", str(tmp_path / "portfolio_test.db"))
-    monkeypatch.setenv("STOOQ_PROBE", "0")  # l'essai de la deuxième source de cours appelle le réseau
+    monkeypatch.delenv("STOOQ_PROBE", raising=False)  # l'essai de la deuxième source de cours appelle le réseau
     # Variables que le code règle lui-même pendant une exécution : remises à zéro après chaque test.
     for name in ("LLM_PROVIDER", "LLM_PROVIDER_AUTO", "MODEL_NEWS", "MODEL_RISK", "MODEL_CIO", "MODEL_ASSISTANT",
                  "EFFORT_NEWS", "EFFORT_RISK", "EFFORT_CIO"):

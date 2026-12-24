@@ -9,6 +9,11 @@ clôture. Deux règles de prudence :
 - Rien n'est tenu pour acquis : la correspondance des symboles et le format de réponse sont vérifiés par
   `probe`, dont le résultat est publié avec la page. Tant que cette sonde n'a pas montré que la source
   répond et concorde, elle n'entre dans aucun calcul.
+
+État au 24 décembre 2026 : essai fait depuis GitHub Actions, sur huit actifs. Stooq a répondu à chaque fois
+par une page de vérification de navigateur (« This site requires JavaScript to verify your browser »),
+c'est-à-dire une protection contre les automates. Elle n'est pas contournée : la source n'est donc pas
+utilisée, et l'essai est arrêté par défaut (STOOQ_PROBE=1 pour le refaire).
 """
 
 from __future__ import annotations

@@ -242,11 +242,12 @@ Claude Haiku par reconstruction du catalogue, à partir des seuls chiffres calcu
 réponse est recherché dans ces chiffres ; s'il en manque un, le texte est écarté et remplacé par un
 résumé écrit par le code.
 
-**Deuxième source de cours** (`stooq.py`, à l'essai). Les cours viennent de Yahoo Finance, point de
-défaillance unique. Stooq est essayé sur quelques actifs à chaque reconstruction du catalogue : sa
-dernière clôture est comparée à celle de Yahoo à la même date, et le résultat s'affiche dans l'onglet
-« Fiabilité ». Tant que l'essai n'a pas montré qu'il répond et concorde, il n'entre dans aucun calcul.
-`STOOQ_PROBE=0` arrête l'essai.
+**Deuxième source de cours** (`stooq.py`, écartée pour l'instant). Les cours viennent de Yahoo Finance,
+point de défaillance unique. Stooq a été essayé le 24 décembre 2026 depuis GitHub : il répond aux
+automates par une vérification de navigateur au lieu des cours. Cette protection n'est pas contournée ;
+la source n'entre dans aucun calcul et l'essai est arrêté (`STOOQ_PROBE=1` pour le refaire et afficher
+son résultat dans l'onglet « Fiabilité »). Pistes restantes : un fournisseur à clé gratuite pour un
+contrôle croisé des seuls actifs suivis, et les places d'échange pour les cryptos.
 
 **Budget des analyses** (`budget.py`). Trois niveaux d'analyse avancée : « rapide » (environ 0,07 $,
 modèles les moins chers), « standard » (environ 0,20 $, contradicteur et décision par Claude) et

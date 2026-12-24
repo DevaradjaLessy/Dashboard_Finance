@@ -107,7 +107,11 @@ def _catalogue_extras(listing: dict, settings: Settings) -> None:
         except Exception as exc:
             log.warning("résumé de marché non écrit : %s", exc)
     probed = listing.get("second_source") or {}
-    if os.environ.get("STOOQ_PROBE", "").strip() != "0" and (probed.get("catalogue_at") != stamp or probed.get("version") != PROBE_VERSION):
+    # Essai arrêté par défaut : le 24 décembre 2026, Stooq répondait aux automates par une vérification de
+    # navigateur au lieu des cours. STOOQ_PROBE=1 le relance, pour voir si la situation a changé.
+    if os.environ.get("STOOQ_PROBE", "").strip() != "1":
+        listing.pop("second_source", None)
+    elif probed.get("catalogue_at") != stamp or probed.get("version") != PROBE_VERSION:
         try:
             import stooq
 
