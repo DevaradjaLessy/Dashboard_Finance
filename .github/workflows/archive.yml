@@ -1,0 +1,84 @@
+# Archive des données dans le dépôt privé.
+#
+# Le code et la page vivent dans ce dépôt public ; l'historique des données est recopié dans un dépôt privé
+# (fichiers texte, un par type et par mois, où l'on ne fait qu'ajouter). Cette automatisation s'exécute
+# après chaque « Analyse quotidienne », quand ce fichier ou archive.py change, ou à la main.
+#
+# À configurer une fois :
+#   - le dépôt privé (par défaut « <ce dépôt>_Donnees », ou la variable DEPOT_DONNEES) ;
+#   - le secret DONNEES_TOKEN : un jeton GitHub limité à ce dépôt privé, avec le droit « Contents : Read and write ».
+# Sans ce secret, rien n'est fait. Si le jeton expire, l'exécution passe « en échec » dans l'onglet
+# « Fiabilité » de la page ; les données restent dans la base du projet et l'archive reprendra ensuite.
+name: Archive des données
+
+on:
+  workflow_run:
+    workflows: ["Analyse quotidienne"]
+    types: [completed]
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/archive.yml"
+      - "archive.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archive
+  cancel-in-progress: false
+
+jobs:
+  archiver:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Vrai ou faux, jamais la valeur du jeton.
+      ARCHIVE_ACTIVE: ${{ secrets.DONNEES_TOKEN != '' }}
+      DEPOT_DONNEES: ${{ vars.DEPOT_DONNEES || format('{0}_Donnees', github.repository) }}
+    steps:
+      - name: Signaler l'absence de jeton
+        if: env.ARCHIVE_ACTIVE != 'true'
+        run: |
+          echo "::notice::Secret DONNEES_TOKEN absent : l'archive dans le dépôt privé n'est pas faite."
+
+      - name: Récupérer le dépôt (dernier état de la branche)
+        if: env.ARCHIVE_ACTIVE == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      # État du radar du monde, conservé par l'automatisation de la page : ses événements sont archivés aussi.
+      - name: Retrouver la mémoire du radar du monde
+        if: env.ARCHIVE_ACTIVE == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: .state
+          key: veille-aucun
+          restore-keys: veille-
+
+      - name: Archiver les données dans le dépôt privé
+        if: env.ARCHIVE_ACTIVE == 'true'
+        env:
+          DONNEES_TOKEN: ${{ secrets.DONNEES_TOKEN }}
+        run: |
+          git clone --quiet "https://x-access-token:${DONNEES_TOKEN}@github.com/${DEPOT_DONNEES}.git" _donnees
+          # L'archive vit sur la branche « main » du dépôt de données : on repart toujours de son dernier état,
+          # et un dépôt encore vide la crée au premier envoi.
+          if git -C _donnees ls-remote --exit-code --heads origin main > /dev/null 2>&1; then
+            git -C _donnees fetch --quiet origin main
+            git -C _donnees checkout --quiet -B main FETCH_HEAD
+          else
+            git -C _donnees checkout --quiet --orphan main 2>/dev/null || git -C _donnees checkout --quiet -B main
+          fi
+          # archive.py n'utilise que la bibliothèque standard : rien à installer.
+          python3 archive.py --out _donnees --db predictions_log.db --radar-state .state/radar.json
+          cd _donnees
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit --quiet -m "Archive du $(date -u +%Y-%m-%d)"
+          git push --quiet origin main
+          echo "Archive envoyée."

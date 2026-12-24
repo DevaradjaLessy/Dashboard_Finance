@@ -12,7 +12,8 @@ de quelques kilo-octets par jour, se relit à l'œil et se compare d'une version
 d'une base binaire recopiée entière à chaque passage.
 
 Usage : `python archive.py --out DOSSIER` (un clone du dépôt de données). Lecture seule sur la base du
-projet ; n'appelle ni réseau ni modèle.
+projet ; n'appelle ni réseau ni modèle, et n'utilise que la bibliothèque standard de Python : l'automatisation
+qui l'exécute n'a rien à installer.
 """
 
 from __future__ import annotations
@@ -20,10 +21,10 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
-
-from config import get_settings
 
 log = logging.getLogger(__name__)
 
@@ -120,7 +121,7 @@ def run(out_dir: Path | str, db_path: Path | str | None = None, radar_state: dic
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     added: dict[str, int] = {}
-    path = Path(db_path or get_settings().db_path)
+    path = Path(db_path or os.environ.get("DB_PATH") or "predictions_log.db")
     if path.is_file():
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)  # lecture seule : l'archive ne modifie jamais la base
         conn.row_factory = sqlite3.Row
@@ -151,9 +152,19 @@ def run(out_dir: Path | str, db_path: Path | str | None = None, radar_state: dic
     return added
 
 
+def write_status(out_dir: Path | str, added: dict[str, int]) -> None:
+    """Note le dernier passage de l'archive (heure, ajouts, totaux par type) : témoin que l'écriture fonctionne."""
+    out = Path(out_dir)
+    totals = {folder.name: sum(len(p.read_text(encoding="utf-8").splitlines()) for p in folder.glob("*.jsonl"))
+              for folder in sorted(out.iterdir()) if folder.is_dir() and not folder.name.startswith(".")}
+    (out / "etat.json").write_text(json.dumps({"dernier_passage": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                               "ajoutes": added, "total_par_type": totals}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Archive les données du projet dans un dossier (clone du dépôt de données).")
     parser.add_argument("--out", required=True, help="dossier de l'archive")
+    parser.add_argument("--db", default="", help="base du projet (par défaut : predictions_log.db)")
     parser.add_argument("--radar-state", default="", help="état conservé du radar du monde (fichier JSON), s'il existe")
     args = parser.parse_args()
     state = None
@@ -162,7 +173,8 @@ def main() -> None:
             state = json.loads(Path(args.radar_state).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             state = None
-    added = run(args.out, radar_state=state)
+    added = run(args.out, args.db or None, radar_state=state)
+    write_status(args.out, added)
     total = sum(added.values())
     print(f"Archive : {total} enregistrement(s) ajouté(s)" + (" — " + ", ".join(f"{k} {v}" for k, v in added.items() if v) if total else "") + ".")
 

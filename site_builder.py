@@ -141,7 +141,7 @@ def _bilan(settings: Settings) -> dict | None:
         return None
 
 
-WORKFLOW_NAMES = {"cadence.yml": "Cadence de la page", "site.yml": "Page en direct", "daily_analysis.yml": "Analyse quotidienne", "ci.yml": "Tests"}
+WORKFLOW_NAMES = {"cadence.yml": "Cadence de la page", "site.yml": "Page en direct", "daily_analysis.yml": "Analyse quotidienne", "archive.yml": "Archive des données", "ci.yml": "Tests"}
 
 
 def _workflows_state() -> dict | None:
@@ -163,7 +163,7 @@ def _workflows_state() -> dict | None:
         errors = [__import__("re").sub(r"[<>`]", " ", line).strip()[:200] for line in text.splitlines() if line.strip()][:4]
     except OSError:
         pass
-    return {"runs": runs[:16], "errors": errors}
+    return {"runs": runs[:20], "errors": errors}
 
 
 def _cadence_log() -> list[dict]:

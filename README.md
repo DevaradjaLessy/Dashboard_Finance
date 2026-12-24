@@ -246,8 +246,10 @@ des données est recopié chaque soir dans un dépôt privé : analyses et leurs
 Format : des fichiers texte, une ligne JSON par enregistrement, un fichier par type et par mois, où l'on ne
 fait qu'ajouter. Pour l'activer : créer le dépôt privé (par défaut `<ce dépôt>_Donnees`, ou la variable
 `DEPOT_DONNEES`), puis un jeton GitHub limité à ce dépôt (droit « Contents : Read and write ») enregistré dans
-le secret `DONNEES_TOKEN`. Sans ce secret, l'archive est simplement sautée ; en cas d'échec, un incident
-s'affiche sur la page et la suite du travail du soir n'est pas touchée.
+le secret `DONNEES_TOKEN`. L'archive a sa propre automatisation (`archive.yml`), lancée après chaque travail
+du soir : sans le secret elle ne fait rien ; si le jeton expire, elle apparaît « en échec » dans l'onglet
+« Fiabilité » et rien d'autre n'est touché. Chaque passage met à jour `etat.json` dans le dépôt de données
+(heure, ajouts, totaux), témoin que l'écriture fonctionne.
 
 **Radar du monde** (`radar.py`, `world_links.json`, onglet « Monde »). Les événements du moment dans sept
 domaines (géopolitique, politique, économie mondiale, technologie, énergie et matières premières,

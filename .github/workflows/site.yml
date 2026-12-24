@@ -76,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p .suivi
-          for fichier in cadence.yml site.yml daily_analysis.yml ci.yml; do
+          for fichier in cadence.yml site.yml daily_analysis.yml archive.yml ci.yml; do
             gh run list --repo "$GITHUB_REPOSITORY" --workflow "$fichier" --limit 4 --json number,event,status,conclusion,createdAt \
               --jq "map(\"$fichier | \(.number) | \(.event) | \(.status) | \(.conclusion) | \(.createdAt)\") | .[]" \
               >> .suivi/automatisations.txt 2>> .suivi/erreurs.txt || echo "$fichier | lecture impossible" >> .suivi/erreurs.txt

@@ -98,9 +98,6 @@ jobs:
       # Seule l'existence d'une clé est exposée ici, jamais sa valeur.
       CLE_DISPONIBLE: ${{ secrets.OPENROUTER_API_KEY != '' || secrets.ANTHROPIC_API_KEY != '' || secrets.API != '' }}
       PYTHONUNBUFFERED: "1"  # le masquage des clés atteint le journal avant toute autre ligne
-      # Archive dans le dépôt privé de données : active seulement si le secret DONNEES_TOKEN existe.
-      ARCHIVE_ACTIVE: ${{ secrets.DONNEES_TOKEN != '' }}
-      DEPOT_DONNEES: ${{ vars.DEPOT_DONNEES || format('{0}_Donnees', github.repository) }}
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v7
@@ -174,54 +171,6 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py --spend --telegram
-
-      # ------------------------------------------------------------------ Archive dans le dépôt privé de données
-      # Le code et la page restent dans ce dépôt public ; l'historique des données est recopié chaque soir dans
-      # un dépôt privé (fichiers texte, un par type et par mois, où l'on ne fait qu'ajouter). Facultatif : sans
-      # le secret DONNEES_TOKEN, ces étapes sont sautées. Une panne ici n'empêche jamais la suite.
-      - name: Retrouver la mémoire du radar du monde
-        if: always() && env.ARCHIVE_ACTIVE == 'true'
-        continue-on-error: true
-        uses: actions/cache/restore@v6
-        with:
-          path: .state
-          key: veille-aucun
-          restore-keys: veille-
-
-      - name: Archiver les données dans le dépôt privé
-        id: archive
-        if: always() && env.ARCHIVE_ACTIVE == 'true'
-        continue-on-error: true
-        env:
-          DONNEES_TOKEN: ${{ secrets.DONNEES_TOKEN }}
-        run: |
-          git clone --quiet "https://x-access-token:${DONNEES_TOKEN}@github.com/${DEPOT_DONNEES}.git" _donnees
-          # L'archive vit sur la branche « main » du dépôt de données, quelle que soit sa branche par défaut :
-          # on repart toujours de son dernier état, et un dépôt encore vide la crée au premier envoi.
-          if git -C _donnees ls-remote --exit-code --heads origin main > /dev/null 2>&1; then
-            git -C _donnees fetch --quiet origin main
-            git -C _donnees checkout --quiet -B main FETCH_HEAD
-          else
-            git -C _donnees checkout --quiet --orphan main 2>/dev/null || git -C _donnees checkout --quiet -B main
-          fi
-          python archive.py --out _donnees --radar-state .state/radar.json
-          cd _donnees
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "Rien de nouveau à archiver."
-          else
-            git commit --quiet -m "Archive du $(date -u +%Y-%m-%d)"
-            git push --quiet origin main
-            echo "Archive envoyée."
-          fi
-
-      - name: Signaler une archive en échec
-        if: always() && steps.archive.outcome == 'failure'
-        run: |
-          python -c "import database; database.record_incident('archive', \"L'archive dans le dépôt privé de données a échoué (clé DONNEES_TOKEN expirée ou dépôt introuvable ?). Les données restent dans la base du projet ; l'archive reprendra là où elle s'est arrêtée.\")"
-          echo "::warning::L'archive dans le dépôt privé de données a échoué."
 
       # Copie de secours de la base, gardée 30 jours : si l'enregistrement dans le dépôt échoue,
       # une analyse déjà payée n'est pas perdue.
