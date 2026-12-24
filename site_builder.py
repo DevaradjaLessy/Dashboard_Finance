@@ -90,6 +90,30 @@ def _analysis(row: dict, display_mode: str) -> dict:
     }
 
 
+def _catalogue_extras(listing: dict, settings: Settings) -> None:
+    """Compléments calculés une seule fois par reconstruction du catalogue (toutes les trois heures environ) :
+    le résumé de marché, écrit par un petit modèle et vérifié, et l'essai de la deuxième source de cours."""
+    stamp = listing.get("generated_at")
+    if (listing.get("summary") or {}).get("catalogue_at") != stamp:
+        try:
+            import market_brief
+            import preflight
+
+            preflight.prefer_anthropic(settings)
+            listing["summary"] = market_brief.build(listing, settings)
+        except Exception as exc:
+            log.warning("résumé de marché non écrit : %s", exc)
+    if os.environ.get("STOOQ_PROBE", "").strip() != "0" and (listing.get("second_source") or {}).get("catalogue_at") != stamp:
+        try:
+            import stooq
+
+            details = listing.get("details") or {}
+            reference = {ticker: (sheet["dates"][-1], sheet["history"][-1]) for ticker, sheet in details.items() if sheet.get("dates")}
+            listing["second_source"] = {"catalogue_at": stamp, "lines": stooq.probe(reference)}
+        except Exception as exc:
+            log.warning("essai de la deuxième source impossible : %s", exc)
+
+
 MAX_RUNS = 60  # publications gardées dans le journal de régularité
 
 
@@ -344,12 +368,25 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
     try:  # le catalogue est facultatif : son absence ne doit jamais empêcher la publication de la page
         state = os.environ.get("WATCH_STATE_PATH", "").strip()
         kept = Path(state).parent / "catalogue.json" if state else None  # même dossier conservé que la mémoire du veilleur
-        listing = catalogue.load_or_build(_catalogue_url(), state_path=kept)
-        text = json.dumps(_clean(listing), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-        (out / "catalogue.json").write_text(text, encoding="utf-8")
+        listing = catalogue.load_or_build(_catalogue_url(), state_path=kept, need_details=True)
+        _catalogue_extras(listing, settings)
+        public = {key: value for key, value in listing.items() if key != "details"}
+        (out / "catalogue.json").write_text(
+            json.dumps(_clean(public), ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
+        # Une fiche détaillée par actif, chargée seulement quand on clique sur sa ligne.
+        sheets = listing.get("details") or {}
+        if sheets:
+            (out / "assets").mkdir(exist_ok=True)
+            names = {row["ticker"]: row for row in listing.get("assets", [])}
+            for ticker, sheet in sheets.items():
+                merged = {**{k: v for k, v in names.get(ticker, {}).items() if k != "spark"}, **sheet}
+                (out / "assets" / f"{catalogue.safe_name(ticker)}.json").write_text(
+                    json.dumps(_clean(merged), ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
         if kept is not None:
             kept.parent.mkdir(parents=True, exist_ok=True)
-            kept.write_text(text, encoding="utf-8")
+            kept.write_text(json.dumps(_clean(listing), ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
+        data["market_summary"] = listing.get("summary")
+        data["second_source"] = listing.get("second_source")
     except Exception as exc:
         log.warning("catalogue non publié : %s", exc)
     data["runs"] = _record_run(data["generated_at"])

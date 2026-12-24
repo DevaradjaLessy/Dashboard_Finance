@@ -234,6 +234,20 @@ avancée s'affiche en fiche à onglets (l'essentiel, pour et contre, scénarios,
 comptes, rapport complet) : `brief.py` range les éléments déjà enregistrés par l'analyse, sans
 rappeler aucun modèle.
 
+**Fiche d'un actif et résumé de marché.** Un clic sur une ligne du catalogue ouvre la page de l'actif
+(`#actif/SYMBOLE`) : cours sur deux ans, cône de projection, tendance observée, risques, et une lecture en
+phrases. Tout y est calculé par `catalogue.detail`, sans modèle ; une fiche par actif est publiée dans
+`assets/`. Le « résumé du marché » (`market_brief.py`) est le seul texte écrit par un modèle : un appel à
+Claude Haiku par reconstruction du catalogue, à partir des seuls chiffres calculés. Chaque nombre de sa
+réponse est recherché dans ces chiffres ; s'il en manque un, le texte est écarté et remplacé par un
+résumé écrit par le code.
+
+**Deuxième source de cours** (`stooq.py`, à l'essai). Les cours viennent de Yahoo Finance, point de
+défaillance unique. Stooq est essayé sur quelques actifs à chaque reconstruction du catalogue : sa
+dernière clôture est comparée à celle de Yahoo à la même date, et le résultat s'affiche dans l'onglet
+« Fiabilité ». Tant que l'essai n'a pas montré qu'il répond et concorde, il n'entre dans aucun calcul.
+`STOOQ_PROBE=0` arrête l'essai.
+
 **Budget des analyses** (`budget.py`). Trois niveaux d'analyse avancée : « rapide » (environ 0,07 $,
 modèles les moins chers), « standard » (environ 0,20 $, contradicteur et décision par Claude) et
 « approfondie » (environ 0,35 $, contradicteur d'une autre famille de modèles quand le solde

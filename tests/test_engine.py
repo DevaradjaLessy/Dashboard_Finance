@@ -569,3 +569,92 @@ def test_journal_des_publications(tmp_path, monkeypatch):
     for name in ("WATCH_STATE_PATH", "GITHUB_WORKFLOW", "GITHUB_EVENT_NAME", "GITHUB_RUN_NUMBER", "RUN_SCHEDULE"):
         monkeypatch.delenv(name, raising=False)
     assert site_builder._record_run("2026-12-24T08:00:00Z") == [{"at": "2026-12-24T08:00:00Z", "workflow": "local", "event": "local", "schedule": "", "number": None, "attempt": None}]
+
+
+def _listing():
+    rows = []
+    for i in range(12):
+        rows.append({"ticker": f"A{i}", "name": f"Société {i}", "category": "Actions" if i < 8 else "Cryptos", "day_pct": round(-2.0 + 0.5 * i, 1),
+                     "month_pct": round(1.5 * i - 6, 1), "year_pct": 10.0 + i, "regime": ["calme", "tendu", "crise"][i % 3]})
+    details = {r["ticker"]: {"trend": {"sma200_pct": 3.0 if i % 2 else -1.0}} for i, r in enumerate(rows)}
+    return {"generated_at": "2026-12-24T06:00:00Z", "categories": ["Actions", "Cryptos"], "assets": rows, "details": details}
+
+
+def test_resume_de_marche_chiffres_verifies(monkeypatch):
+    import market_brief as mb
+    from config import get_settings
+
+    listing = _listing()
+    source = mb.facts_text(mb.facts(listing))
+    assert "Actifs suivis : 12" in source and "Société 11 +3,5 %" in source and "Société 0 −2,0 %" in source
+    # Sans clé de modèle : résumé écrit par le calcul.
+    plain = mb.build(listing)
+    assert plain["source"] == "calcul" and "12 actifs suivis" in plain["resume"] and mb.unverified(plain["resume"] + " ".join(plain["points"]), source) == []
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    settings = get_settings()
+    good = lambda role, system, user, schema, s: schema(titre="Séance partagée", resume="Sur les 12 actifs, 58 % ont monté. La plus forte hausse est Société 11 (+3,5 %).",
+                                                        points=["Société 0 recule de −2,0 %.", "50 % des actifs sont au-dessus de leur moyenne de 200 séances."])
+    kept = mb.build(listing, settings, ask=good)
+    assert kept["source"] == "modèle" and kept["titre"] == "Séance partagée" and len(kept["points"]) == 2
+    # Un seul chiffre absent des données (ici 7,3 %) : le texte du modèle est écarté, le calcul prend la place.
+    invented = lambda role, system, user, schema, s: schema(titre="Hausse", resume="Le marché gagne 7,3 % et devrait continuer.", points=[])
+    rejected = mb.build(listing, settings, ask=invented)
+    assert rejected["source"] == "calcul" and "écarté" in rejected["note"]
+    assert mb.unverified("Hausse de 7,3 % sur 3 mois", source) == ["7,3"]  # « 3 mois » est une durée, pas une mesure
+    broken = mb.build(listing, settings, ask=lambda *a: (_ for _ in ()).throw(RuntimeError("panne")))
+    assert broken["source"] == "calcul" and "n'a pas répondu" in broken["note"]
+    assert mb.build({"assets": [], "categories": []})["titre"] == "Catalogue vide"
+
+
+def test_deuxieme_source_symboles_lecture_et_sonde():
+    import requests
+
+    import stooq
+
+    assert [stooq.symbol(t) for t in ("AAPL", "MC.PA", "^GSPC", "BTC-USD", "EURUSD=X", "GC=F", "BRK-B", "SAP.DE")] == \
+        ["aapl.us", "mc.fr", "^spx", "btc.v", "eurusd", "gc.f", "brk-b.us", "sap.de"]
+    assert stooq.symbol("^INCONNU") is None and stooq.symbol("XYZ.ZZ") is None and stooq.symbol("BTC-EUR") is None
+    csv = "Date,Open,High,Low,Close,Volume\n2026-12-22,728.9,729.1,724.5,728.7,100\n2026-12-23,728.5,734.8,726.9,734.44,120\n"
+    frame = stooq.parse(csv)
+    assert len(frame) == 2 and frame["Close"].iloc[-1] == 734.44
+    with pytest.raises(stooq.StooqError):
+        stooq.parse("No data")
+    with pytest.raises(stooq.StooqError):
+        stooq.parse("Exceeded the daily hits limit")
+
+    class Reply:
+        def __init__(self, text, status=200): self.text, self.status_code = text, status
+
+    def get(url, params=None, headers=None, timeout=None):
+        if params["s"] == "aapl.us": return Reply("No data")
+        if params["s"] == "mc.fr": raise requests.ConnectionError("coupure")
+        if params["s"] == "btc.v": return Reply("", 503)
+        return Reply(csv)
+
+    lines = {l["ticker"]: l for l in stooq.probe({"SPY": ("2026-12-23", 734.44), "^GSPC": ("2026-12-23", 700.0), "GC=F": ("2026-12-24", 3600.0)},
+                                                tickers=("SPY", "^GSPC", "GC=F", "AAPL", "MC.PA", "BTC-USD", "EURUSD=X", "^INCONNU"), get=get)}
+    assert lines["SPY"]["status"] == "concorde" and lines["SPY"]["diff_pct"] == 0.0 and lines["SPY"]["rows"] == 2
+    assert lines["^GSPC"]["status"] == "écart" and lines["^GSPC"]["diff_pct"] == pytest.approx(4.92)
+    assert lines["GC=F"]["status"] == "date différente" and lines["EURUSD=X"]["status"] == "lu, sans point de comparaison"
+    assert "réponse inattendue" in lines["AAPL"]["status"] and "injoignable" in lines["MC.PA"]["status"] and "503" in lines["BTC-USD"]["status"]
+    assert lines["^INCONNU"]["status"] == "aucune correspondance de symbole"
+
+
+def test_fiche_detaillee_d_un_actif_du_catalogue():
+    import catalogue
+    from tests.conftest import make_ohlcv
+
+    frame = make_ohlcv(900, seed=3)
+    row = catalogue.describe("AAA", "Actions", frame, {"name": "Société A", "currency": "EUR"})
+    sheet = catalogue.detail(row, frame, {})
+    assert len(sheet["history"]) == catalogue.DETAIL_SESSIONS == len(sheet["dates"]) and [r["horizon"] for r in sheet["ranges"]] == list(fc.HORIZONS)
+    trend = sheet["trend"]
+    assert trend["from_high_pct"] <= 0 <= trend["from_low_pct"] and trend["sma200_pct"] is not None and trend["year_pct"] is not None
+    assert any("moyennes" in s or "moyenne" in s for s in sheet["reading"]) and sheet["reading"][-1].startswith("La tendance décrit le passé")
+    assert all(r["low"] < float(frame["Close"].iloc[-1]) < r["high"] for r in sheet["ranges"])
+    # Historique court : pas de fourchette, et la fiche le dit au lieu d'inventer.
+    short = catalogue.detail(row, frame.iloc[-40:], {})
+    assert short["ranges"] == [] and "trop court" in short["reading"][0]
+    assert catalogue.safe_name("^FCHI") == "_FCHI" and catalogue.safe_name("GC=F") == "GC_F" and catalogue.safe_name("MC.PA") == "MC.PA"
+    built = catalogue.build({"Actions": ["AAA"]}, fetch=lambda t: (frame, {"name": "Société A", "currency": "EUR"}), workers=1)
+    assert set(built["details"]) == {"AAA"} and built["assets"][0]["ticker"] == "AAA"

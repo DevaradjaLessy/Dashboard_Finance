@@ -298,6 +298,15 @@ footer { color:var(--muted); font-size:.84rem; margin-top:34px; border-top:1px s
 .pill.good { background:var(--good-soft); color:var(--good-text); } .pill.serious { background:var(--serious-soft); color:var(--serious-text); }
 .pill.warning { background:var(--warning-soft); color:var(--warning-text); } .pill.critical { background:var(--critical-soft); color:var(--critical-text); }
 
+/* Page d'un actif du catalogue */
+#cat-body tr[data-ticker] { cursor:pointer; } #cat-body tr[data-ticker]:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.asset-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-bottom:14px; }
+.asset-head h2 { font-size:1.5rem; letter-spacing:-.025em; }
+.asset-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr)); gap:16px; margin-top:16px; }
+.reading { margin:0; padding:0; list-style:none; } .reading li { padding:7px 0 7px 22px; position:relative; font-size:.95rem; }
+.reading li::before { content:""; position:absolute; left:4px; top:15px; width:7px; height:7px; border-radius:50%; background:var(--accent); }
+.reading li:last-child { color:var(--muted); font-size:.86rem; } .reading li:last-child::before { background:var(--line); }
+
 /* Explications et légendes */
 .help { width:17px; height:17px; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--muted);
   font:700 .68rem/1 inherit; cursor:help; padding:0; vertical-align:1px; transition:background-color .2s, color .2s, border-color .2s; }
@@ -377,6 +386,15 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
         <div class="tile skeleton" style="height:78px"></div><div class="tile skeleton" style="height:78px"></div>
       </div>
     </section>
+    <section id="summary-section" hidden>
+      <div class="section-head"><h2>Résumé du marché</h2><span class="sub" id="summary-sub"></span></div>
+      <div class="card">
+        <h3 id="summary-title" style="margin:0 0 6px;font-size:1.08rem;letter-spacing:-.015em"></h3>
+        <p id="summary-text" style="margin:0 0 10px"></p>
+        <ul id="summary-points" class="plain"></ul>
+        <p class="note" id="summary-note" style="margin-bottom:0"></p>
+      </div>
+    </section>
     <section id="watch-section" hidden>
       <div class="section-head"><h2>Veille des actualités</h2><span class="sub" id="watch-sub"></span></div>
       <div class="card"><ul id="watch" class="plain"></ul><p class="note" id="watch-note" style="margin-bottom:0"></p></div>
@@ -412,6 +430,11 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
     <p class="note" id="cat-note"></p>
   </div>
 
+  <div class="panel" id="panel-actif" data-panel="actif" aria-live="polite" hidden>
+    <button type="button" class="btn ghost" id="asset-back" style="margin-bottom:14px">← Retour au catalogue</button>
+    <div id="asset-view"></div>
+  </div>
+
   <div class="panel" role="tabpanel" id="panel-analyses" data-panel="analyses" aria-labelledby="tab-analyses" hidden>
     <section>
       <div class="section-head"><h2>Analyse avancée, à la demande</h2></div>
@@ -443,6 +466,12 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
     <div class="section-head"><h2>Fiabilité mesurée</h2><span class="sub">objectif des fourchettes : 80 %</span></div>
     <div id="reliability" class="ribbon" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"></div>
     <p class="note" id="reliability-note"></p>
+    <section id="source-section" hidden style="margin-top:24px">
+      <div class="section-head"><h2>Deuxième source de cours (à l'essai)</h2><span class="sub" id="source-sub"></span></div>
+      <div class="card scroll" style="padding:8px 12px"><table class="mini" id="source"></table></div>
+      <p class="note">Les cours viennent de Yahoo Finance. Une deuxième source gratuite, Stooq, est essayée ici sur quelques actifs : sa dernière clôture est comparée à celle de Yahoo à la même date.
+      Tant que cet essai n'a pas montré qu'elle répond et concorde, elle n'entre dans aucun calcul.</p>
+    </section>
     <section id="runs-section" hidden style="margin-top:24px">
       <div class="section-head"><h2>Régularité des mises à jour</h2><span class="sub" id="runs-sub"></span></div>
       <div class="card scroll" style="padding:8px 12px"><table class="mini" id="runs"></table></div>
@@ -960,7 +989,7 @@ function render() {
   const errors = document.getElementById("errors"); errors.replaceChildren();
   Object.entries(data.errors || {}).forEach(([ticker, message]) => errors.append(el("p", "note", ticker + " : indisponible (" + message + ")")));
 
-  renderReliability(); renderRuns(); renderApi(); renderBudget(); renderAnalyses();
+  renderSummary(); renderReliability(); renderSource(); renderRuns(); renderApi(); renderBudget(); renderAnalyses();
   previous = current; firstRender = false;
   tick();
 }
@@ -1008,6 +1037,38 @@ function renderReliability() {
   stagger(rel);
   document.getElementById("reliability-note").textContent = data.calibration_note ||
     "Chaque analyse est jugée à 7 et 30 jours sur les cours réels ; ces taux sont ceux réellement mesurés, pas des promesses.";
+}
+
+function renderSummary() {
+  const s = data.market_summary, section = document.getElementById("summary-section");
+  section.hidden = !s || !s.resume;
+  if (section.hidden) return;
+  document.getElementById("summary-title").textContent = s.titre || "";
+  document.getElementById("summary-text").textContent = s.resume;
+  const list = document.getElementById("summary-points"); list.replaceChildren();
+  (s.points || []).forEach(point => list.append(el("li", "", point)));
+  document.getElementById("summary-sub").textContent = "d'après le catalogue de " + hour(s.catalogue_at);
+  document.getElementById("summary-note").textContent = (s.source === "modèle"
+    ? "Écrit par un petit modèle (" + (s.model || "modèle") + ") à partir des seuls chiffres du catalogue ; chaque chiffre cité a été vérifié par le code. "
+    : "Écrit par le calcul, sans modèle. " + (s.note ? s.note + " " : ""))
+    + "Il décrit ce qui s'est passé et ne prévoit rien. Cliquez sur un actif du catalogue pour sa fiche détaillée.";
+}
+
+function renderSource() {
+  const lines = (data.second_source || {}).lines || [], section = document.getElementById("source-section"), table = document.getElementById("source");
+  section.hidden = !lines.length; table.replaceChildren();
+  if (!lines.length) return;
+  const head = el("tr"); ["Actif", "Symbole chez Stooq", "Résultat", "Clôture lue", "Écart avec Yahoo"].forEach((t, i) => head.append(el("th", i > 2 ? "n" : "", t))); table.append(head);
+  lines.forEach(line => {
+    const tr = el("tr"), ok = line.status === "concorde", status = el("td", "", (ok ? "✓ " : line.status === "écart" ? "▲ " : "✕ ") + line.status);
+    status.classList.add(ok ? "up" : "down");
+    tr.append(el("td", "", line.ticker), el("td", "", line.stooq || "—"), status,
+              el("td", "n", line.close === null || line.close === undefined ? "—" : num(line.close) + (line.date ? " · " + day(line.date) : "")),
+              el("td", "n", line.diff_pct === null || line.diff_pct === undefined ? "—" : signed(line.diff_pct, 2) + " %"));
+    table.append(tr);
+  });
+  const good = lines.filter(line => line.status === "concorde").length;
+  document.getElementById("source-sub").textContent = good + " sur " + lines.length + " concordent · essai de " + hour(data.second_source.catalogue_at);
 }
 
 /* Régularité réelle des publications : GitHub retarde ou saute parfois les exécutions planifiées. */
@@ -1360,6 +1421,9 @@ function renderCatalogue() {
   const body = document.getElementById("cat-body"); body.replaceChildren();
   rows.forEach((a, i) => {
     const tr = el("tr"), name = el("td", "l name"); tr.style.setProperty("--i", i);
+    tr.dataset.ticker = a.ticker; tr.tabIndex = 0; tr.setAttribute("role", "link"); tr.title = "Ouvrir la fiche de " + a.name;
+    tr.addEventListener("click", () => openAsset(a.ticker));
+    tr.addEventListener("keydown", event => { if (event.key === "Enter") openAsset(a.ticker); });
     name.append(el("strong", "", a.name), el("span", "chip", a.ticker));
     tr.append(name, el("td", "l cat", a.category));
     const price = el("td", "", num(a.price) + (a.currency ? " " + a.currency : "")); price.title = "cours du " + day(a.date); tr.append(price);
@@ -1379,6 +1443,86 @@ function renderCatalogue() {
   document.querySelectorAll("#cat-table th[data-key]").forEach(th => th.setAttribute("aria-sort",
     th.dataset.key === catSort.key ? (catSort.dir > 0 ? "ascending" : "descending") : "none"));
 }
+
+/* Page d'un actif : ouverte au clic sur une ligne du catalogue, à partir de sa fiche calculée (aucun modèle). */
+const safeName = ticker => ticker.replace(/[^A-Za-z0-9.\-]/g, "_");
+function openAsset(ticker) { history.pushState(null, "", "#actif/" + encodeURIComponent(ticker)); showAsset(ticker); }
+async function showAsset(ticker) {
+  document.querySelectorAll(".panel").forEach(p => { p.hidden = p.dataset.panel !== "actif"; });
+  tabs.forEach(b => { const on = b.dataset.tab === "catalogue"; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+  moveInk(); window.scrollTo({ top: 0 });
+  const view = document.getElementById("asset-view"); view.replaceChildren();
+  const waiting = el("div", "card skeleton"); waiting.style.height = "420px"; view.append(waiting);
+  try {
+    const response = await fetch("assets/" + safeName(ticker) + ".json?ts=" + Date.now(), { cache: "no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    renderAsset(await response.json());
+  } catch (error) {
+    view.replaceChildren(el("div", "card empty", "La fiche détaillée de " + ticker + " n'est pas disponible pour le moment. Elle est recalculée avec le catalogue, toutes les trois heures environ."));
+  }
+}
+function renderAsset(a) {
+  const view = document.getElementById("asset-view"), trend = a.trend || {}, price = (a.history || [])[a.history.length - 1];
+  view.replaceChildren();
+  const head = el("div", "asset-head"), left = el("div"), right = el("div", "price");
+  left.append(el("h2", "", a.name || a.ticker), el("span", "chip", a.ticker), el("span", "muted", "  " + (a.category || "")));
+  const now = el("div", "now", num(a.price)); now.append(el("span", "cur", a.currency || "")); right.append(now);
+  if (a.day_pct !== null && a.day_pct !== undefined) right.append(changeNode(a.day_pct));
+  right.append(el("div", "when", "cours du " + day(a.date)));
+  head.append(left, right); view.append(head);
+
+  const reading = el("div", "card"), list = el("ul", "reading");
+  (a.reading || []).forEach(sentence => list.append(el("li", "", sentence)));
+  reading.append(el("div", "chart-title"), list); reading.firstChild.append(el("b", "", "En clair"));
+  view.append(reading);
+
+  const facts = el("div", "facts"); facts.style.marginTop = "16px";
+  const pctFact = (label, value, hint) => { if (value === null || value === undefined) return;
+    facts.append(fact(label, el("span", value > 0 ? "up" : value < 0 ? "down" : "", signed(value, 1) + " %"), hint)); };
+  pctFact("Sur 1 semaine", trend.week_pct); pctFact("Sur 1 mois", trend.month_pct); pctFact("Sur 3 mois", trend.quarter_pct);
+  pctFact("Sur 6 mois", trend.half_pct); pctFact("Sur 1 an", trend.year_pct);
+  pctFact("Face à sa moyenne 50 séances", trend.sma50_pct, trend.sma50_pct > 0 ? "au-dessus : élan récent favorable" : "en dessous : élan récent défavorable");
+  pctFact("Face à sa moyenne 200 séances", trend.sma200_pct, trend.sma200_pct > 0 ? "au-dessus : tendance de fond favorable" : "en dessous : tendance de fond défavorable");
+  pctFact("Depuis son plus haut d'un an", trend.from_high_pct, trend.high_year ? "plus haut : " + num(trend.high_year) : "");
+  pctFact("Depuis son plus bas d'un an", trend.from_low_pct, trend.low_year ? "plus bas : " + num(trend.low_year) : "");
+  if (a.regime) { const tone = REGIME_TONES[a.regime] || ["", "●"];
+    facts.append(fact("Agitation", badge(tone[0], tone[1], a.regime, "small"), a.volatility_pct ? "volatilité prévue " + num(a.volatility_pct, 1) + " % par an" : "")); }
+  if (facts.children.length) view.append(facts);
+
+  const grid = el("div", "asset-grid"), chartCard = el("div", "card"), coneCard = el("div", "card");
+  const shaped = { ticker: a.ticker, history: a.history, history_dates: a.dates, currency: a.currency, ranges: a.ranges || [], price };
+  chartCard.append(el("div", "chart-title"), priceChart(shaped)); chartCard.firstChild.append(el("b", "", "Cours"));
+  grid.append(chartCard);
+  if ((a.ranges || []).length) {
+    const title = el("div", "chart-title"); title.append(el("b", "", "Où le cours peut aller"), el("span", "", "4 fois sur 5, d'ici 12 mois"));
+    const key = el("div", "legend");
+    [["swatch up", "hausse possible"], ["swatch down", "baisse possible"], ["swatch past", "cours des 6 derniers mois"]].forEach(([cls, text]) => {
+      const item = el("span"); item.append(el("i", cls), document.createTextNode(text)); key.append(item); });
+    coneCard.append(title, responsive((width, moving) => coneChart(shaped, width, moving), true), key);
+    grid.append(coneCard);
+  }
+  view.append(grid);
+
+  if ((a.ranges || []).length) {
+    const card = el("div", "card scroll"), table = el("table", "mini"), row = el("tr"); card.style.marginTop = "16px";
+    ["Échéance", "Borne basse", "Borne haute", "Risque de perdre 10 % ou plus", "Hausses passées à cette échéance"].forEach((t, i) => row.append(el("th", i ? "n" : "", t)));
+    table.append(row);
+    a.ranges.forEach(r => { const tr = el("tr");
+      tr.append(el("td", "", r.horizon + (r.calibrated === false ? " ◦" : "")), el("td", "n down", num(r.low) + " (" + signed(r.low_pct, 1) + " %)"),
+                el("td", "n up", num(r.high) + " (" + signed(r.high_pct, 1) + " %)"),
+                el("td", "n", r.prob_loss_10_pct < 1 ? "moins de 1 %" : num(r.prob_loss_10_pct, 0) + " %"),
+                el("td", "n", r.base_rate_up_pct === null || r.base_rate_up_pct === undefined ? "—" : num(r.base_rate_up_pct, 0) + " % des périodes"));
+      table.append(tr); });
+    card.append(table); view.append(card);
+    view.append(el("p", "note", "Bornes : intervalle dans lequel le cours devrait se trouver 4 fois sur 5 à l'échéance. « Hausses passées » : part des périodes de cette durée, dans l'historique de l'actif, "
+      + "qui ont fini plus haut ; c'est un constat sur le passé, pas une prévision. ◦ : peu d'historique à cette échéance, bornes tirées surtout d'une référence multi-actifs."));
+  }
+  const actions = el("p");
+  if (data && data.analysis_url) { const link = el("a", "btn", "Demander une analyse avancée de cet actif"); link.href = data.analysis_url; link.target = "_blank"; link.rel = "noopener"; link.append(el("span", "", "↗"));
+    actions.append(link, el("span", "muted", "  Sur GitHub : choisissez AUTRE, saisissez " + a.ticker + ", puis le niveau souhaité.")); }
+  view.append(actions);
+}
+document.getElementById("asset-back").addEventListener("click", () => showTab("catalogue"));
 
 function catalogueSkeleton() {
   const body = document.getElementById("cat-body"); body.replaceChildren();
@@ -1448,7 +1592,14 @@ tabs.forEach((b, i) => {
   });
 });
 window.addEventListener("resize", moveInk);
-window.addEventListener("hashchange", () => { const name = location.hash.slice(1); if (document.querySelector('.panel[data-panel="' + name + '"]')) showTab(name); });
+function route(keepScroll) {
+  const name = decodeURIComponent(location.hash.slice(1));
+  if (name.startsWith("actif/") && name.length > 6) { showAsset(name.slice(6)); return true; }
+  if (name !== "actif" && document.querySelector('.panel[data-panel="' + name + '"]')) { showTab(name, keepScroll); return true; }
+  return false;
+}
+window.addEventListener("hashchange", () => route(false));
+window.addEventListener("popstate", () => route(false));
 document.addEventListener("keydown", event => {
   if (event.key !== "/" || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
   event.preventDefault(); showTab("catalogue", true); document.getElementById("cat-search").focus();
@@ -1521,8 +1672,7 @@ async function load(manual) {
 }
 document.getElementById("refresh").addEventListener("click", () => load(true));
 
-const initial = location.hash.slice(1);
-if (document.querySelector('.panel[data-panel="' + initial + '"]')) showTab(initial, true); else moveInk();
+if (!route(true)) moveInk();
 load();
 setInterval(load, RELOAD_MS);
 setInterval(tick, 30 * 1000);

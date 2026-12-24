@@ -98,6 +98,85 @@ def describe(ticker: str, category: str, frame: pd.DataFrame, meta: dict, now: p
     return row
 
 
+DETAIL_SESSIONS = 504  # deux ans de cours quotidiens dans la fiche détaillée
+
+
+def _fr(value: float, digits: int = 1) -> str:
+    return f"{value:+.{digits}f}".replace(".", ",").replace("-", "−")
+
+
+def detail(row: dict, frame: pd.DataFrame, meta: dict, now: pd.Timestamp | None = None) -> dict:
+    """Fiche détaillée d'un actif du catalogue : cours sur deux ans, fourchettes à tous les horizons, tendance
+    observée, et une lecture en phrases. Tout est calculé ; aucun modèle n'intervient (fonction pure)."""
+    closed = data_provider.drop_unfinished_bar(frame, meta.get("session_end"), now)["Close"].dropna()
+    out: dict = {"ticker": row["ticker"], "history": [float(f"{v:.6g}") for v in closed.iloc[-DETAIL_SESSIONS:]],
+                 "dates": [stamp.strftime("%Y-%m-%d") for stamp in closed.index[-DETAIL_SESSIONS:]],
+                 "ranges": [], "trend": {}, "reading": []}
+    if len(closed) < 60:
+        out["reading"].append("Historique trop court pour décrire une tendance ou calculer des fourchettes.")
+        return out
+    last = float(closed.iloc[-1])
+    per_year = forecasting.bars_per_year(closed) if len(closed) > 30 else 252
+    year = closed.iloc[-int(round(per_year)):]
+
+    def back(sessions: float) -> float | None:
+        n = int(round(sessions))
+        return round((last / float(closed.iloc[-1 - n]) - 1) * 100, 1) if len(closed) > n else None
+
+    trend = {"week_pct": back(per_year / 52), "month_pct": back(per_year / 12), "quarter_pct": back(per_year / 4),
+             "half_pct": back(per_year / 2), "year_pct": back(per_year),
+             "from_high_pct": round((last / float(year.max()) - 1) * 100, 1), "from_low_pct": round((last / float(year.min()) - 1) * 100, 1),
+             "high_year": float(f"{float(year.max()):.6g}"), "low_year": float(f"{float(year.min()):.6g}"),
+             "sma50_pct": None, "sma200_pct": None}
+    sma50 = float(closed.iloc[-50:].mean()) if len(closed) >= 50 else None
+    sma200 = float(closed.iloc[-200:].mean()) if len(closed) >= 200 else None
+    if sma50:
+        trend["sma50_pct"] = round((last / sma50 - 1) * 100, 1)
+    if sma200:
+        trend["sma200_pct"] = round((last / sma200 - 1) * 100, 1)
+    out["trend"] = trend
+
+    reading = []
+    if sma50 and sma200:
+        above50, above200 = last > sma50, last > sma200
+        label = ("Tendance de fond haussière : le cours est au-dessus de ses moyennes de 50 et de 200 séances." if above50 and above200 else
+                 "Tendance de fond baissière : le cours est sous ses moyennes de 50 et de 200 séances." if not above50 and not above200 else
+                 "Reprise en cours : le cours est repassé au-dessus de sa moyenne de 50 séances, mais reste sous celle de 200." if above50 else
+                 "Essoufflement : le cours est passé sous sa moyenne de 50 séances, tout en restant au-dessus de celle de 200.")
+        reading.append(label)
+    reading.append(f"Il se situe à {_fr(trend['from_high_pct'])} % de son plus haut d'un an et à {_fr(trend['from_low_pct'])} % de son plus bas.")
+    if len(closed) >= 260:
+        for f in forecasting.forecast(closed):
+            out["ranges"].append({"horizon": f["horizon"], "calendar_days": f["calendar_days"], "low": f["low"], "high": f["high"],
+                                  "low_pct": round(f["low_pct"], 1), "high_pct": round(f["high_pct"], 1),
+                                  "prob_loss_10_pct": f["prob_loss_10_pct"],
+                                  "base_rate_up_pct": None if f["base_rate_up_pct"] != f["base_rate_up_pct"] else f["base_rate_up_pct"],
+                                  "calibrated": f["own_weight"] >= 1 / 3, "floored": bool(f.get("floored", False))})
+        regime = row.get("regime")
+        if regime:
+            mood = {"calme": "Il est plutôt calme en ce moment", "tendu": "Il est plus agité que d'habitude", "crise": "Il traverse une période très agitée"}[regime]
+            reading.append(f"{mood} (volatilité prévue : {str(row.get('volatility_pct')).replace('.', ',')} % par an).")
+        month = next((r for r in out["ranges"] if r["horizon"] == "1 mois"), None)
+        yearly = next((r for r in out["ranges"] if r["horizon"] == "12 mois"), None)
+        if month:
+            reading.append(f"D'ici un mois, le cours devrait rester 4 fois sur 5 entre {_fr(month['low_pct'])} % et {_fr(month['high_pct'])} % ; "
+                           f"risque estimé d'une baisse de 10 % ou plus : {str(month['prob_loss_10_pct']).replace('.', ',')} %.")
+        if yearly:
+            reading.append(f"D'ici un an : entre {_fr(yearly['low_pct'])} % et {_fr(yearly['high_pct'])} %, 4 fois sur 5.")
+    else:
+        reading.append("Moins d'un an de cours : pas de fourchette ni de régime de volatilité calculés.")
+    reading.append("La tendance décrit le passé : aucune méthode testée ici ne prédit le sens du cours. Les fourchettes disent jusqu'où il peut aller, pas où il ira.")
+    out["reading"] = reading
+    return out
+
+
+def safe_name(ticker: str) -> str:
+    """Nom de fichier de la fiche détaillée d'un actif (« ^FCHI » devient « _FCHI », « GC=F » devient « GC_F »)."""
+    import re
+
+    return re.sub(r"[^A-Za-z0-9.\-]", "_", ticker)
+
+
 def _fetch(ticker: str) -> tuple[pd.DataFrame, dict]:
     """Cours quotidiens depuis 2000 et fiche de l'actif (une seule requête). Même profondeur que les
     fiches détaillées : le régime et la fourchette affichés ici sont donc les mêmes que là-bas."""
@@ -118,27 +197,38 @@ def build(categories: dict[str, list[str]] | None = None, fetch=_fetch, workers:
     wanted = [(ticker, category) for category, tickers in categories.items() for ticker in dict.fromkeys(tickers)]
     old = {row["ticker"]: row for row in (previous or {}).get("assets", [])}
 
-    def one(item: tuple[str, str]) -> dict | None:
+    old_details = (previous or {}).get("details") or {}
+
+    def one(item: tuple[str, str]) -> tuple[dict, dict | None] | None:
         ticker, category = item
         try:
             frame, meta = fetch(ticker)
-            return describe(ticker, category, frame, meta)
+            row = describe(ticker, category, frame, meta)
+            try:
+                sheet = detail(row, frame, meta)
+            except Exception as exc:  # la fiche détaillée est un supplément : son échec ne retire pas la ligne
+                log.info("catalogue : fiche détaillée de %s impossible (%s)", ticker, str(exc)[:80])
+                sheet = None
+            return row, sheet
         except Exception as exc:
             log.info("catalogue : %s indisponible (%s)", ticker, str(exc)[:80])
             return None
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        rows = list(pool.map(one, wanted))
-    assets, failed = [], []
-    for (ticker, category), row in zip(wanted, rows):
+        results = list(pool.map(one, wanted))
+    assets, failed, details = [], [], {}
+    for (ticker, category), result in zip(wanted, results):
+        row, sheet = result if result is not None else (None, None)
         if row is None and ticker in old:
-            row = {**old[ticker], "category": category, "stale": True}
+            row, sheet = {**old[ticker], "category": category, "stale": True}, old_details.get(ticker)
         if row is None:
             failed.append(ticker)
-        else:
-            assets.append(row)
+            continue
+        assets.append(row)
+        if sheet is not None:
+            details[ticker] = sheet
     return {"generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "categories": list(categories), "assets": assets,
-            "failed": failed}
+            "failed": failed, "details": details}
 
 
 def published(url: str | None, timeout: int = 20) -> dict | None:
@@ -177,12 +267,16 @@ def load_or_build(url: str | None = None, max_age_hours: float = MAX_AGE_HOURS, 
     if previous:
         try:
             age = now - datetime.strptime(previous["generated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-            same_shape = all("spark" in asset for asset in previous.get("assets", []))  # publié avant l'ajout des mini-courbes : à refaire
+            # Publié avant l'ajout des mini-courbes, ou sans les fiches détaillées (la page publiée ne les
+            # contient pas : seul le fichier conservé les garde) : à refaire.
+            same_shape = all("spark" in asset for asset in previous.get("assets", [])) and (
+                bool(previous.get("details")) or not kwargs.get("need_details", False))
             if (age < timedelta(hours=max_age_hours) and same_shape
                     and set(previous.get("categories", [])) == set(kwargs.get("categories") or CATEGORIES)):
                 return previous
         except (KeyError, ValueError):
             pass
+    kwargs.pop("need_details", None)
     fresh = build(previous=previous, now=now, **kwargs)
     # Trop d'échecs d'un coup (source qui limite les appels) : mieux vaut garder l'ancienne version.
     if previous and len(fresh["assets"]) < 0.5 * len(previous["assets"]):
