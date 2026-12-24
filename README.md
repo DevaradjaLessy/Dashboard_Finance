@@ -240,6 +240,18 @@ le résultat de chaque étape ; ce compte rendu et le journal des publications (
 d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
 
+**Radar du monde** (`radar.py`, `world_links.json`, onglet « Monde »). Les événements du moment dans sept
+domaines (géopolitique, politique, économie mondiale, technologie, énergie et matières premières,
+environnement, société). Le code regroupe les titres qui racontent la même histoire ; un événement n'existe
+qu'à partir de trois médias distincts. Un petit modèle range chaque nouvel événement dans une liste fermée de
+types, juge sa portée (mondiale, nationale, locale) et le résume d'après les seuls titres. `world_links.json`
+dit par quels canaux un type d'événement est supposé toucher des actifs du catalogue : chaque lien est une
+hypothèse, enregistrée avec le cours du jour puis comparée à ce que le cours a fait 1, 5 et 20 séances plus
+tard (un lien n'est qualifié qu'à partir de 20 hypothèses mesurées). Un fait local, ou un classement par
+mots-clés quand le modèle est indisponible, ne crée aucune hypothèse. Le radar ne prévoit rien : une nouvelle
+publique est déjà dans les cours. Il est isolé du reste : une panne le fait simplement disparaître de la page.
+Réglages : `RADAR=0` pour l'arrêter, `RADAR_MONTHLY_BUDGET_USD` pour son plafond (3 $ par défaut).
+
 **Bilan des analyses** (`bilan.py`, onglet « Bilan »). Chaque analyse enregistrée est comparée à ce que le
 marché a réellement fait, à 7 puis à 30 jours : résultat d'une mise fictive de 1 000 en suivant le verdict,
 et résultat d'un simple achat le même jour (l'écart est le manque à gagner, ou la perte évitée). Les

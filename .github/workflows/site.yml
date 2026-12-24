@@ -107,6 +107,9 @@ jobs:
           RUN_SCHEDULE: ${{ github.event.schedule }}  # horaire qui a déclenché l'exécution, pour le journal de régularité
           SITE_URL: ${{ vars.SITE_URL }}  # seulement si la page a une adresse personnalisée
           WATCH_MONTHLY_BUDGET_USD: ${{ vars.WATCH_MONTHLY_BUDGET_USD }}
+          # Radar du monde : RADAR=0 pour l'arrêter, RADAR_MONTHLY_BUDGET_USD pour son plafond (3 $ par défaut).
+          RADAR: ${{ vars.RADAR }}
+          RADAR_MONTHLY_BUDGET_USD: ${{ vars.RADAR_MONTHLY_BUDGET_USD }}
           # Présence d'une clé Anthropic nommée (vrai ou faux, jamais sa valeur), pour le diagnostic affiché.
           CLE_ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY != '' }}
           SPEND_ALERT_STEP_EUR: ${{ vars.SPEND_ALERT_STEP_EUR }}

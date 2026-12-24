@@ -96,6 +96,34 @@ def _analysis(row: dict, display_mode: str) -> dict:
     }
 
 
+def _radar(out: Path, settings: Settings, listing: dict | None) -> dict | None:
+    """Radar du monde : une passe, puis publication de `radar.json`. Entièrement facultatif.
+
+    Tout est contenu ici : une panne du radar (flux, modèle, état illisible, carte des liens abîmée) laisse
+    la page se publier comme avant, sans l'onglet « Monde ». RADAR=0 l'arrête.
+    """
+    if os.environ.get("RADAR", "").strip() == "0":
+        return None
+    try:
+        import preflight
+        import radar
+
+        state = os.environ.get("WATCH_STATE_PATH", "").strip()
+        kept = Path(state).parent / "radar.json" if state else None
+        preflight.prefer_anthropic(settings)
+        current = radar.run(settings, radar.load_state(kept), listing, budget_usd=settings.radar_monthly_budget_usd)
+        if kept is not None:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text(json.dumps(_clean(current), ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
+        view = radar.public_view(current, listing, settings.watchlist)
+        (out / "radar.json").write_text(json.dumps(_clean(view), ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
+        return {"generated_at": view["generated_at"], "events": len(view["events"]),
+                "watchlist": sum(1 for event in view["events"] if event["touches_watchlist"])}
+    except Exception as exc:
+        log.warning("radar du monde interrompu : %s", exc)
+        return None
+
+
 def _bilan(settings: Settings) -> dict | None:
     """Bilan des analyses face au marché réel, avec le cours du moment pour celles qui ne sont pas encore jugées."""
     try:
@@ -166,13 +194,21 @@ def _with_summary_cost(watch: dict | None) -> dict | None:
         return None
     try:
         state = os.environ.get("WATCH_STATE_PATH", "").strip()
-        usage = (catalogue.kept(Path(state).parent / "catalogue.json") or {}).get("summary_usage") if state else None
-        if not usage or usage.get("month") != datetime.now(timezone.utc).strftime("%Y-%m"):
+        if not state:
+            return watch
+        month, extras = datetime.now(timezone.utc).strftime("%Y-%m"), []
+        extras.append((catalogue.kept(Path(state).parent / "catalogue.json") or {}).get("summary_usage"))
+        try:  # radar du monde : son compteur est dans son propre état conservé
+            extras.append((json.loads((Path(state).parent / "radar.json").read_text(encoding="utf-8")) or {}).get("usage"))
+        except (OSError, ValueError):
+            pass
+        extras = [u for u in extras if isinstance(u, dict) and u.get("month") == month]
+        if not extras:
             return watch
         merged = dict(watch)
         own = dict(watch.get("usage") or {})
-        merged["usage"] = {**own, "calls": int(own.get("calls") or 0) + int(usage.get("calls") or 0),
-                           "cost_usd": round(float(own.get("cost_usd") or 0.0) + float(usage.get("cost_usd") or 0.0), 5)}
+        merged["usage"] = {**own, "calls": int(own.get("calls") or 0) + sum(int(u.get("calls") or 0) for u in extras),
+                           "cost_usd": round(float(own.get("cost_usd") or 0.0) + sum(float(u.get("cost_usd") or 0.0) for u in extras), 5)}
         return merged
     except Exception:
         return watch
@@ -472,6 +508,7 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
         for font in fonts.glob("*.woff2"):
             (out / "fonts" / font.name).write_bytes(font.read_bytes())
     (out / ".nojekyll").write_text("", encoding="utf-8")  # GitHub Pages sert les fichiers tels quels
+    listing = None
     try:  # le catalogue est facultatif : son absence ne doit jamais empêcher la publication de la page
         state = os.environ.get("WATCH_STATE_PATH", "").strip()
         kept = Path(state).parent / "catalogue.json" if state else None  # même dossier conservé que la mémoire du veilleur
@@ -496,6 +533,7 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
         data["second_source"] = listing.get("second_source")
     except Exception as exc:
         log.warning("catalogue non publié : %s", exc)
+    data["radar"] = _radar(out, settings, listing)
     data["runs"] = _record_run(data["generated_at"])
     data["bilan"] = _bilan(settings)
     data["cadence"] = _cadence_log()

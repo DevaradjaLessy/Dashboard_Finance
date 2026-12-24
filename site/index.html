@@ -308,6 +308,17 @@ footer { color:var(--muted); font-size:.84rem; margin-top:34px; border-top:1px s
 .reading li::before { content:""; position:absolute; left:4px; top:15px; width:7px; height:7px; border-radius:50%; background:var(--accent); }
 .reading li:last-child { color:var(--muted); font-size:.86rem; } .reading li:last-child::before { background:var(--line); }
 
+/* Radar du monde */
+.event-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
+.event-head h3 { margin:0; font-size:1.02rem; font-weight:650; letter-spacing:-.01em; line-height:1.35; flex:1 1 320px; }
+.channel { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 0; border-top:1px solid var(--line); font-size:.9rem; }
+.channel b { font-weight:650; margin-right:4px; }
+.asset-chip { font:inherit; font-size:.8rem; font-weight:600; padding:2px 9px; border-radius:999px; border:1px solid var(--line); background:var(--page); color:var(--text);
+  cursor:pointer; transition:background-color .2s, border-color .2s; }
+.asset-chip:hover { border-color:var(--accent); background:var(--accent-soft); } .asset-chip.watched { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-text); }
+.chip-toggle { font:inherit; font-size:.86rem; font-weight:600; padding:6px 13px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--muted); cursor:pointer; }
+.chip-toggle[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+
 /* Explications et légendes */
 .help { width:17px; height:17px; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--muted);
   font:700 .68rem/1 inherit; cursor:help; padding:0; vertical-align:1px; transition:background-color .2s, color .2s, border-color .2s; }
@@ -371,6 +382,7 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
     <button role="tab" id="tab-marche" data-tab="marche" aria-controls="panel-marche" aria-selected="true">Marché</button>
     <button role="tab" id="tab-catalogue" data-tab="catalogue" aria-controls="panel-catalogue" aria-selected="false" tabindex="-1">Catalogue <span class="count" id="count-catalogue" hidden></span></button>
     <button role="tab" id="tab-analyses" data-tab="analyses" aria-controls="panel-analyses" aria-selected="false" tabindex="-1">Analyses avancées <span class="count" id="count-analyses" hidden></span></button>
+    <button role="tab" id="tab-monde" data-tab="monde" aria-controls="panel-monde" aria-selected="false" tabindex="-1" hidden>Monde <span class="count" id="count-monde" hidden></span></button>
     <button role="tab" id="tab-bilan" data-tab="bilan" aria-controls="panel-bilan" aria-selected="false" tabindex="-1">Bilan</button>
     <button role="tab" id="tab-fiabilite" data-tab="fiabilite" aria-controls="panel-fiabilite" aria-selected="false" tabindex="-1">Fiabilité</button>
     <button role="tab" id="tab-cles" data-tab="cles" aria-controls="panel-cles" aria-selected="false" tabindex="-1">Clés et dépenses</button>
@@ -461,6 +473,20 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
       <div class="section-head"><h2>Incidents récents</h2></div>
       <div class="card"><ul id="incidents" class="plain"></ul></div>
       <p class="note">Pannes et replis survenus pendant les analyses, du plus récent au plus ancien.</p>
+    </section>
+  </div>
+
+  <div class="panel" role="tabpanel" id="panel-monde" data-panel="monde" aria-labelledby="tab-monde" hidden>
+    <div class="section-head"><h2>Radar du monde</h2><span class="sub" id="radar-sub"></span></div>
+    <div class="callout info" style="margin-bottom:14px"><b>Comment lire cette page</b>Les événements que plusieurs médias rapportent en ce moment, classés par domaine.
+      Pour chacun, les actifs qu'il pourrait toucher sont des <strong>hypothèses</strong>, tirées d'une carte de liens écrite à l'avance. Rien ici n'est une prévision :
+      une nouvelle publique est déjà dans les cours. Chaque hypothèse est enregistrée, puis comparée à ce que les cours ont réellement fait (tableau en bas de page).</div>
+    <div class="filters" id="radar-filters"></div>
+    <div id="radar-events" class="stack"></div>
+    <section style="margin-top:24px">
+      <div class="section-head"><h2>Ce que disent nos mesures</h2><span class="sub" id="radar-measures-sub"></span></div>
+      <div class="card scroll" style="padding:8px 12px"><table class="mini" id="radar-measures"></table><p class="empty" id="radar-measures-empty" hidden></p></div>
+      <p class="note" id="radar-note"></p>
     </section>
   </div>
 
@@ -1013,7 +1039,7 @@ function render() {
   const errors = document.getElementById("errors"); errors.replaceChildren();
   Object.entries(data.errors || {}).forEach(([ticker, message]) => errors.append(el("p", "note", ticker + " : indisponible (" + message + ")")));
 
-  renderSummary(); renderBilan(); renderReliability(); renderSource(); renderWorkflows(); renderRuns(); renderApi(); renderBudget(); renderAnalyses();
+  renderSummary(); renderRadarTab(); renderBilan(); renderReliability(); renderSource(); renderWorkflows(); renderRuns(); renderApi(); renderBudget(); renderAnalyses();
   previous = current; firstRender = false;
   tick();
 }
@@ -1095,8 +1121,85 @@ function renderSource() {
   document.getElementById("source-sub").textContent = good + " sur " + lines.length + " concordent · essai de " + hour(data.second_source.catalogue_at);
 }
 
+/* Radar du monde : événements par domaine, hypothèses de liens vers les actifs, et mesures. */
+let radar = null, radarDomain = "";
+async function loadRadar() {
+  try {
+    const response = await fetch("radar.json?ts=" + Date.now(), { cache: "no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    radar = await response.json(); renderRadar();
+  } catch (error) {
+    if (!radar) document.getElementById("radar-events").replaceChildren(el("div", "card empty", "Le radar n'est pas disponible pour le moment."));
+  }
+}
+function renderRadar() {
+  if (!radar) return;
+  const filters = document.getElementById("radar-filters"); filters.replaceChildren();
+  const domains = [""].concat(radar.domains.filter(d => radar.events.some(e => e.domain === d)));
+  domains.forEach(d => { const b = el("button", "chip-toggle", d || "Tous les domaines"); b.type = "button"; b.setAttribute("aria-pressed", String(radarDomain === d));
+    b.addEventListener("click", () => { radarDomain = d; renderRadar(); }); filters.append(b); });
+  const watchedOnly = el("button", "chip-toggle", "Mes actifs suivis"); watchedOnly.type = "button"; watchedOnly.setAttribute("aria-pressed", String(radarDomain === "*"));
+  watchedOnly.addEventListener("click", () => { radarDomain = radarDomain === "*" ? "" : "*"; renderRadar(); }); filters.append(watchedOnly);
+  const arrows = { hausse: ["good", "▲", "hausse supposée"], baisse: ["serious", "▼", "baisse supposée"], agitation: ["warning", "◆", "agitation supposée"] };
+  const box = document.getElementById("radar-events"); box.replaceChildren();
+  const shown = radar.events.filter(e => radarDomain === "*" ? e.touches_watchlist : !radarDomain || e.domain === radarDomain);
+  shown.forEach(e => {
+    const card = el("article", "card"), head = el("div", "event-head"), meta = el("div");
+    head.append(el("h3", "", e.summary));
+    meta.append(pill(e.sources + " médias", e.sources >= 10 ? "serious" : e.sources >= 5 ? "warning" : ""), pill(e.domain, ""));
+    if (e.touches_watchlist) meta.append(pill("touche un actif suivi", "good"));
+    head.append(meta); card.append(head);
+    card.append(el("p", "note", e.type + (e.scope && e.scope !== "inconnue" ? " · portée " + e.scope : "") + " · repéré à " + hour(e.first_seen)
+      + (e.classified_by === "modèle" ? "" : " · classé par mots-clés, sans hypothèse de marché")));
+    (e.links || []).forEach(link => {
+      const row = el("div", "channel"), a = arrows[link.direction] || ["", "●", link.direction];
+      row.append(el("b", "", link.channel), badge(a[0], a[1], a[2], "small"));
+      link.assets.forEach(asset => { const chip = el("button", "asset-chip" + (asset.watched ? " watched" : ""), asset.name.length > 26 ? asset.ticker : asset.name);
+        chip.type = "button"; chip.title = "Ouvrir la fiche de " + asset.name; chip.addEventListener("click", () => openAsset(asset.ticker)); row.append(chip); });
+      card.append(row);
+    });
+    if (!(e.links || []).length && e.classified_by === "modèle")
+      card.append(el("p", "note", e.scope === "locale" ? "Événement de portée locale : aucun lien de marché n'est supposé." : "Aucun lien de marché n'est prévu pour ce type d'événement."));
+    const titles = el("ul", "plain");
+    (e.titles || []).forEach(t => { const li = el("li"), line = el("span", "note");
+      if (t.link && /^https?:/.test(t.link)) { const a = el("a", "", t.title); a.href = t.link; a.target = "_blank"; a.rel = "noopener noreferrer"; line.append(a); } else line.append(el("span", "", t.title));
+      li.style.padding = "5px 0"; li.append(line); titles.append(li); });
+    card.append(foldable("Titres de presse (" + (e.titles || []).length + ")", titles));
+    box.append(card);
+  });
+  if (!shown.length) box.append(el("div", "card empty", radarDomain === "*" ? "Aucun événement en cours ne touche vos actifs suivis, selon la carte de liens." : "Aucun événement repéré dans ce domaine pour l'instant."));
+  document.getElementById("radar-sub").textContent = radar.events.length + " événement(s) en cours · lecture de " + hour(radar.generated_at);
+
+  const table = document.getElementById("radar-measures"), empty = document.getElementById("radar-measures-empty"); table.replaceChildren();
+  const rows = (radar.measures || []).filter(m => m.horizon === 5).concat((radar.measures || []).filter(m => m.horizon !== 5));
+  empty.hidden = rows.length > 0; table.hidden = !rows.length;
+  empty.textContent = "Aucune hypothèse n'est encore arrivée à échéance. Les premières mesures tomberont une séance après chaque événement.";
+  if (rows.length) {
+    const head = el("tr"); ["Type d'événement", "Canal", "Sens supposé", "Après", "Hypothèses mesurées", "Dans le sens supposé", "Mouvements inhabituels", "Lecture"].forEach((t, i) => head.append(el("th", i > 2 && i < 7 ? "n" : "", t)));
+    table.append(head);
+    rows.forEach(m => { const tr = el("tr");
+      tr.append(el("td", "", m.type), el("td", "", m.channel), el("td", "", m.direction), el("td", "n", m.horizon + " séance(s)"), el("td", "n", String(m.n)),
+                el("td", "n", m.match_pct === null || m.match_pct === undefined ? "—" : m.match_pct + " %"), el("td", "n", m.unusual_pct + " %"), el("td", m.reading === "trop tôt" ? "muted" : "", m.reading));
+      table.append(tr); });
+  }
+  document.getElementById("radar-measures-sub").textContent = radar.tracked + " événement(s) suivis · un lien n'est qualifié qu'à partir de " + radar.min_measures + " hypothèses mesurées";
+  document.getElementById("radar-note").textContent = "« Dans le sens supposé » : part des cas où le cours est allé dans le sens que la carte de liens suppose ; par simple hasard, on attend environ une fois sur deux. "
+    + "« Mouvements inhabituels » : part des cas où l'actif est sorti de sa fourchette habituelle ; par simple hasard, environ une fois sur cinq. "
+    + "Tant qu'un lien ne s'écarte pas nettement de ces repères sur assez de cas, il n'a rien démontré."
+    + (radar.usage ? " Coût du radar ce mois-ci : " + num(radar.usage.cost_usd, 3) + " $ (" + radar.usage.calls + " appel(s))." : "")
+    + ((radar.notes || []).length ? " " + radar.notes.join(" ") : "");
+}
+
 /* Bilan : ce que chaque analyse aurait donné face au marché réel, sur une mise fictive. */
 function eur(value) { return value === null || value === undefined ? "—" : signed(value, 2); }
+function renderRadarTab() {
+  const brief = data.radar, tab = document.getElementById("tab-monde"), count = document.getElementById("count-monde");
+  tab.hidden = !brief; moveInk();
+  if (!brief) return;
+  count.hidden = !brief.events; count.textContent = brief.events;
+  count.title = brief.watchlist ? brief.watchlist + " événement(s) touchent un actif suivi" : "";
+  if (radar && radar.generated_at !== brief.generated_at && !document.getElementById("panel-monde").hidden) loadRadar();
+}
 function renderBilan() {
   const b = data.bilan, tab = document.getElementById("tab-bilan");
   tab.hidden = !b;
@@ -1682,6 +1785,7 @@ function showTab(name, keepScroll) {
   const active = tabs.find(b => b.dataset.tab === name);
   if (active && active.scrollIntoView) active.scrollIntoView({ block: "nearest", inline: "center", behavior: REDUCED ? "auto" : "smooth" });
   if (name === "catalogue") loadCatalogue();
+  if (name === "monde") loadRadar();
   if (name === "analyses" && !catalogue) loadCatalogue().then(() => { if (catalogue && data) renderAnalyses(); });
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   if (!keepScroll) window.scrollTo({ top: 0 });
@@ -1691,7 +1795,9 @@ tabs.forEach((b, i) => {
   b.addEventListener("keydown", event => {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (!step) return;
-    const next = tabs[(i + step + tabs.length) % tabs.length]; next.focus(); showTab(next.dataset.tab);
+    let j = i;
+    do { j = (j + step + tabs.length) % tabs.length; } while (tabs[j].hidden && j !== i);  // un onglet masqué est sauté
+    const next = tabs[j]; next.focus(); showTab(next.dataset.tab);
   });
 });
 window.addEventListener("resize", moveInk);

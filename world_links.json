@@ -1,0 +1,102 @@
+{
+  "_lisez_moi": "Carte des liens du radar du monde : pour chaque type d'événement, les canaux par lesquels il est SUPPOSÉ toucher des actifs du catalogue. Ce sont des hypothèses de travail, pas des faits : chacune est enregistrée à chaque événement, puis mesurée contre les cours réels (onglet « Monde », « Ce que disent nos mesures »). Sens : « hausse », « baisse », ou « agitation » quand l'effet attendu est un mouvement inhabituel sans direction présumée. Les symboles doivent exister dans le catalogue (vérifié par les tests).",
+  "version": 1,
+  "types": {
+    "conflit_ou_tension_geopolitique": {
+      "label": "Conflit ou tension géopolitique",
+      "channels": [
+        {"label": "Pétrole et gaz", "direction": "hausse", "assets": ["CL=F", "USO", "NG=F", "XOM", "CVX", "TTE.PA", "SHEL.L", "BP.L", "XLE"]},
+        {"label": "Or, valeur refuge", "direction": "hausse", "assets": ["GLD", "GC=F"]},
+        {"label": "Défense et aéronautique", "direction": "hausse", "assets": ["HO.PA", "SAF.PA", "AIR.PA"]},
+        {"label": "Indices actions et indice de peur", "direction": "agitation", "assets": ["^GSPC", "^FCHI", "^STOXX50E", "^VIX"]}
+      ]
+    },
+    "sanctions_ou_guerre_commerciale": {
+      "label": "Sanctions, droits de douane, contrôles à l'exportation",
+      "channels": [
+        {"label": "Semi-conducteurs", "direction": "baisse", "assets": ["NVDA", "AMD", "ASML.AS", "STMPA.PA", "SMH", "SOXX"]},
+        {"label": "Chine et pays émergents", "direction": "baisse", "assets": ["FXI", "EEM", "^HSI"]},
+        {"label": "Constructeurs automobiles européens", "direction": "baisse", "assets": ["BMW.DE", "VOW3.DE", "MBG.DE", "STLAP.PA", "RNO.PA"]}
+      ]
+    },
+    "banque_centrale_et_taux": {
+      "label": "Banque centrale et taux d'intérêt",
+      "channels": [
+        {"label": "Obligations d'État", "direction": "agitation", "assets": ["TLT", "IEF"]},
+        {"label": "Valeurs de croissance", "direction": "agitation", "assets": ["QQQ", "^IXIC"]},
+        {"label": "Banques", "direction": "agitation", "assets": ["JPM", "BAC", "BNP.PA", "GLE.PA", "XLF"]},
+        {"label": "Devises", "direction": "agitation", "assets": ["EURUSD=X", "USDJPY=X"]},
+        {"label": "Or", "direction": "agitation", "assets": ["GLD"]}
+      ]
+    },
+    "inflation_emploi_croissance": {
+      "label": "Inflation, emploi, croissance",
+      "channels": [
+        {"label": "Grands indices", "direction": "agitation", "assets": ["^GSPC", "^FCHI", "^GDAXI"]},
+        {"label": "Obligations d'État", "direction": "agitation", "assets": ["TLT", "IEF"]},
+        {"label": "Consommation", "direction": "agitation", "assets": ["XLY", "XLP"]}
+      ]
+    },
+    "election_ou_changement_politique": {
+      "label": "Élection ou changement politique",
+      "channels": [
+        {"label": "Indices des grandes places", "direction": "agitation", "assets": ["^FCHI", "^GSPC", "^GDAXI", "^FTSE", "^N225"]},
+        {"label": "Banques françaises", "direction": "agitation", "assets": ["BNP.PA", "GLE.PA", "ACA.PA"]},
+        {"label": "Euro", "direction": "agitation", "assets": ["EURUSD=X"]}
+      ]
+    },
+    "reglementation_ou_justice": {
+      "label": "Réglementation ou décision de justice",
+      "channels": [
+        {"label": "Géants du numérique", "direction": "baisse", "assets": ["GOOGL", "META", "AMZN", "AAPL", "MSFT"]},
+        {"label": "Cryptos", "direction": "agitation", "assets": ["BTC-USD", "ETH-USD"]}
+      ]
+    },
+    "technologie_et_ia": {
+      "label": "Technologie et intelligence artificielle",
+      "channels": [
+        {"label": "Semi-conducteurs", "direction": "agitation", "assets": ["NVDA", "AMD", "AVGO", "SMH"]},
+        {"label": "Logiciels et intelligence artificielle", "direction": "agitation", "assets": ["MSFT", "GOOGL", "ORCL", "ANT"]}
+      ]
+    },
+    "energie_et_matieres_premieres": {
+      "label": "Énergie et matières premières",
+      "channels": [
+        {"label": "Pétrole", "direction": "agitation", "assets": ["CL=F", "USO", "XLE", "TTE.PA", "XOM"]},
+        {"label": "Gaz", "direction": "agitation", "assets": ["NG=F"]},
+        {"label": "Métaux et mines", "direction": "agitation", "assets": ["HG=F", "RIO.L", "MT.AS"]}
+      ]
+    },
+    "catastrophe_naturelle_ou_climat": {
+      "label": "Catastrophe naturelle ou événement climatique",
+      "channels": [
+        {"label": "Assureurs et réassureurs", "direction": "baisse", "assets": ["ALV.DE", "MUV2.DE", "CS.PA", "ZURN.SW"]},
+        {"label": "Céréales", "direction": "hausse", "assets": ["ZC=F", "ZW=F"]},
+        {"label": "Gaz", "direction": "agitation", "assets": ["NG=F"]}
+      ]
+    },
+    "mouvement_social_ou_greve": {
+      "label": "Mouvement social ou grève",
+      "channels": [
+        {"label": "Indices des grandes places", "direction": "agitation", "assets": ["^FCHI", "^GDAXI", "^GSPC"]}
+      ]
+    },
+    "sante_publique": {
+      "label": "Santé publique",
+      "channels": [
+        {"label": "Laboratoires pharmaceutiques", "direction": "agitation", "assets": ["PFE", "MRK", "SAN.PA", "AZN.L", "NOVN.SW"]},
+        {"label": "Luxe et tourisme", "direction": "baisse", "assets": ["MC.PA", "AC.PA"]}
+      ]
+    },
+    "crypto_et_finance_numerique": {
+      "label": "Cryptos et finance numérique",
+      "channels": [
+        {"label": "Cryptos", "direction": "agitation", "assets": ["BTC-USD", "ETH-USD", "SOL-USD"]}
+      ]
+    },
+    "autre": {
+      "label": "Autre",
+      "channels": []
+    }
+  }
+}
