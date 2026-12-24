@@ -283,3 +283,37 @@ def test_requisitoire_borne_et_actualites_presentees_comme_non_verifiees(monkeyp
     result = risk_agent.run(quant, news_report())
     assert len(result.failles_these_haussiere) == 3
     assert "non vérifiés" in sent["user"] and "<couts>" in sent["user"] and "au plus 3 failles" in sent["system"]
+
+
+def test_journee_vide_a_la_source_reconstituee_par_les_cours_horaires():
+    """Une journée récente renvoyée vide par la source est refaite avec ses cours horaires, jamais inventée."""
+    import data_provider as dp
+
+    index = pd.date_range("2026-12-20", periods=5, freq="D", tz="UTC")
+    daily = pd.DataFrame({"Open": [100.0, 101, 102, np.nan, 104], "High": [101.0, 102, 103, np.nan, 105], "Low": [99.0, 100, 101, np.nan, 103],
+                          "Close": [101.0, 102, 103, np.nan, 104.5], "Volume": [10.0, 10, 10, 0, 5]}, index=index)
+    asked = []
+
+    class Source:
+        def __init__(self, hours): self.hours = hours
+        def history(self, start=None, end=None, interval=None, auto_adjust=True):
+            asked.append((str(start.date()), str(end.date()), interval))
+            return self.hours
+
+    hours = pd.DataFrame({"Open": [103.0, 103.5, 104.2], "High": [103.8, 104.9, 104.4], "Low": [102.6, 103.1, 103.7],
+                          "Close": [103.5, 104.2, 104.0], "Volume": [3.0, 4, 5]}, index=pd.date_range("2026-12-23", periods=3, freq="h", tz="UTC"))
+    fixed = dp._repair_gaps(daily, Source(hours), "AAA")
+    row = fixed.loc[index[3]]
+    assert (row.Open, row.High, row.Low, row.Close, row.Volume) == (103.0, 104.9, 102.6, 104.0, 12.0)
+    assert asked == [("2026-12-23", "2026-12-24", "1h")] and pd.isna(daily.loc[index[3], "Close"])  # l'original n'est pas modifié
+    # Pas de cours horaires non plus : la journée reste vide (elle sera écartée), rien n'est inventé.
+    assert pd.isna(dp._repair_gaps(daily, Source(hours.iloc[:0]), "AAA").loc[index[3], "Close"])
+    # La dernière ligne (séance en cours ou tout juste finie) n'est pas du ressort de cette réparation.
+    last = daily.copy(); last.iloc[3] = [103.0, 104.0, 102.0, 103.5, 9.0]; last.iloc[4, 3] = np.nan
+    asked.clear()
+    assert pd.isna(dp._repair_gaps(last, Source(hours), "AAA")["Close"].iloc[-1]) and asked == []
+
+    class Broken:
+        def history(self, **kwargs): raise RuntimeError("source en panne")
+
+    assert pd.isna(dp._repair_gaps(daily, Broken(), "AAA").loc[index[3], "Close"])  # une panne ne casse rien

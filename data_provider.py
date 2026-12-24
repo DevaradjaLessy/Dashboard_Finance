@@ -98,6 +98,43 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
     return out.astype(float)
 
 
+GAP_LOOKBACK = 6  # séances récentes où une journée vide est recherchée
+
+
+def _repair_gaps(df: pd.DataFrame, ticker_object, ticker: str = "") -> pd.DataFrame:
+    """Reconstitue une journée récente que la source renvoie entièrement vide, à partir de ses cours horaires.
+
+    Yahoo laisse parfois vide, pendant des heures, la ligne quotidienne d'une séance terminée (souvent la
+    veille, pour les cryptos), alors que ses cours horaires de cette même journée existent. Sans cette
+    réparation la journée serait écartée : indicateurs, fourchettes et journal des prévisions sauteraient
+    un jour sans le dire. Seules des données de la source servent : ouverture, plus haut, plus bas, clôture
+    et volume viennent des barres horaires de la journée ; si elles manquent aussi, la ligne reste vide.
+    """
+    if df is None or len(df) < 3 or "Close" not in df.columns:
+        return df
+    holes = [stamp for stamp in df.index[-GAP_LOOKBACK:-1] if pd.isna(df.at[stamp, "Close"])]
+    if not holes or not df.index.is_unique:
+        return df
+    df = df.copy()
+    for stamp in holes:
+        try:
+            hours = ticker_object.history(start=stamp, end=stamp + pd.Timedelta(days=1), interval="1h", auto_adjust=True)
+            hours = hours.dropna(subset=["Close"]) if hours is not None and "Close" in hours.columns else None
+            if hours is None or hours.empty:
+                log.warning("%s : journée du %s vide à la source, cours horaires indisponibles", ticker, stamp.date())
+                continue
+            values = {"Open": float(hours["Open"].iloc[0]), "High": float(hours["High"].max()), "Low": float(hours["Low"].min()),
+                      "Close": float(hours["Close"].iloc[-1]), "Adj Close": float(hours["Close"].iloc[-1]),
+                      "Volume": float(hours["Volume"].sum()) if "Volume" in hours.columns else 0.0}
+            for column, value in values.items():
+                if column in df.columns:
+                    df.at[stamp, column] = value
+            log.info("%s : journée du %s reconstituée d'après %d cours horaires (clôture %s)", ticker, stamp.date(), len(hours), values["Close"])
+        except Exception as exc:  # réparation de confort : en cas de doute, la journée reste écartée
+            log.warning("%s : journée du %s non reconstituée (%s)", ticker, stamp.date(), type(exc).__name__)
+    return df
+
+
 def _fill_last_close(df: pd.DataFrame, ticker_object, ticker: str = "") -> pd.DataFrame:
     """Complète la clôture de la dernière séance quand l'historique de la source la laisse vide.
 
@@ -107,6 +144,7 @@ def _fill_last_close(df: pd.DataFrame, ticker_object, ticker: str = "") -> pd.Da
     cette correction, la séance serait écartée et tout l'outil travaillerait avec un jour de
     retard. La valeur n'est reprise que si elle est datée du même jour que la ligne incomplète.
     """
+    df = _repair_gaps(df, ticker_object, ticker)
     if df is None or df.empty or "Close" not in df.columns or not pd.isna(df["Close"].iloc[-1]):
         return df
     try:
