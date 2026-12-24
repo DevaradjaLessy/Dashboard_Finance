@@ -181,7 +181,7 @@ branche par défaut du dépôt.
 | Workflow | Quand | Ce qu'il fait | Clé nécessaire |
 |---|---|---|---|
 | `ci.yml` — Tests | à chaque envoi de code | lance toute la suite de tests | aucune |
-| `site.yml` — Page en direct | toutes les 30 minutes en semaine (6 h–21 h UTC), toutes les 2 heures sinon | régénère les données et publie la page sur GitHub Pages | aucune |
+| `site.yml` — Page en direct | quatre tentatives par heure en semaine (6 h–21 h UTC) pour viser une mise à jour toutes les 30 minutes, GitHub en sautant une partie ; toutes les 2 heures sinon | régénère les données et publie la page sur GitHub Pages | aucune |
 | `daily_analysis.yml` — Analyse quotidienne | chaque jour à 21 h 37 UTC | juge les analyses échues, vérifie les alertes, tient le journal des prévisions, suit les dépenses, enregistre la base, republie la page | aucune |
 | le même, lancé à la main (« Run workflow ») | sur demande | en plus : rédige l'analyse avancée des symboles saisis | une clé de modèle |
 
