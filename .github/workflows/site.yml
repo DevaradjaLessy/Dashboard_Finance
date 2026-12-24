@@ -22,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  actions: read  # relever l'état des automatisations, affiché dans l'onglet « Fiabilité »
 
 # Une seule publication à la fois ; une publication en cours n'est jamais interrompue.
 concurrency:
@@ -67,6 +68,21 @@ jobs:
           key: veille-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: veille-
 
+      # État réel des automatisations selon GitHub (dernières exécutions de chacune : déclencheur, état, issue).
+      # Publié dans l'onglet « Fiabilité » : une automatisation qui ne démarre pas, échoue ou reste en attente
+      # se voit alors sans avoir à ouvrir GitHub.
+      - name: Relever l'état des automatisations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .suivi
+          for fichier in cadence.yml site.yml daily_analysis.yml ci.yml; do
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow "$fichier" --limit 4 --json runNumber,event,status,conclusion,createdAt \
+              --jq "map(\"$fichier | \(.runNumber) | \(.event) | \(.status) | \(.conclusion) | \(.createdAt)\") | .[]" \
+              >> .suivi/automatisations.txt 2>> .suivi/erreurs.txt || echo "$fichier | lecture impossible" >> .suivi/erreurs.txt
+          done
+          cat .suivi/automatisations.txt .suivi/erreurs.txt 2>/dev/null || true
+
       # Dernier compte rendu de la boucle de cadence (cadence.yml), pour l'afficher dans l'onglet « Fiabilité ».
       - name: Retrouver le journal de la boucle de cadence
         uses: actions/cache/restore@v6
@@ -87,6 +103,7 @@ jobs:
           WATCH: ${{ vars.WATCH }}
           WATCH_STATE_PATH: .state/watch.json
           CADENCE_LOG_PATH: .cadence/journal.txt
+          WORKFLOWS_STATE_DIR: .suivi
           RUN_SCHEDULE: ${{ github.event.schedule }}  # horaire qui a déclenché l'exécution, pour le journal de régularité
           SITE_URL: ${{ vars.SITE_URL }}  # seulement si la page a une adresse personnalisée
           WATCH_MONTHLY_BUDGET_USD: ${{ vars.WATCH_MONTHLY_BUDGET_USD }}

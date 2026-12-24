@@ -701,3 +701,17 @@ def test_compte_rendu_de_la_boucle_de_cadence(tmp_path, monkeypatch):
     assert "<" not in lines[1]["result"] and "HTTP 403" in lines[1]["result"] and "suite" in lines[1]["result"]
     monkeypatch.setenv("CADENCE_LOG_PATH", str(tmp_path / "absent.txt"))
     assert site_builder._cadence_log() == []
+
+
+def test_etat_des_automatisations(tmp_path, monkeypatch):
+    import site_builder
+
+    assert site_builder._workflows_state() is None  # hors GitHub
+    (tmp_path / "automatisations.txt").write_text(
+        "cadence.yml | 3 | push | queued | null | 2026-12-24T08:04:10Z\nsite.yml | 45 | push | completed | success | 2026-12-24T08:09:00Z\nligne abîmée\n", encoding="utf-8")
+    (tmp_path / "erreurs.txt").write_text("ci.yml | lecture impossible\n\nHTTP 403 <b>x</b>\n", encoding="utf-8")
+    monkeypatch.setenv("WORKFLOWS_STATE_DIR", str(tmp_path))
+    state = site_builder._workflows_state()
+    assert state["runs"][0] == {"workflow": "Cadence de la page", "number": "3", "event": "push", "status": "queued", "conclusion": "", "at": "2026-12-24T08:04:10Z"}
+    assert state["runs"][1]["conclusion"] == "success" and len(state["runs"]) == 2
+    assert state["errors"] == ["ci.yml | lecture impossible", "HTTP 403  b x /b"]

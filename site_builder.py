@@ -96,6 +96,31 @@ def _analysis(row: dict, display_mode: str) -> dict:
     }
 
 
+WORKFLOW_NAMES = {"cadence.yml": "Cadence de la page", "site.yml": "Page en direct", "daily_analysis.yml": "Analyse quotidienne", "ci.yml": "Tests"}
+
+
+def _workflows_state() -> dict | None:
+    """État des automatisations relevé auprès de GitHub par l'exécution en cours (None hors GitHub)."""
+    folder = os.environ.get("WORKFLOWS_STATE_DIR", "").strip()
+    if not folder:
+        return None
+    runs, errors = [], []
+    try:
+        for line in (Path(folder) / "automatisations.txt").read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = [part.strip() for part in line.split("|")]
+            if len(parts) == 6:
+                runs.append({"workflow": WORKFLOW_NAMES.get(parts[0], parts[0][:40]), "number": parts[1][:8], "event": parts[2][:24],
+                             "status": parts[3][:16], "conclusion": "" if parts[4] in ("null", "") else parts[4][:16], "at": parts[5][:20]})
+    except OSError:
+        pass
+    try:
+        text = (Path(folder) / "erreurs.txt").read_text(encoding="utf-8", errors="replace")
+        errors = [__import__("re").sub(r"[<>`]", " ", line).strip()[:200] for line in text.splitlines() if line.strip()][:4]
+    except OSError:
+        pass
+    return {"runs": runs[:16], "errors": errors}
+
+
 def _cadence_log() -> list[dict]:
     """Dernier compte rendu de la boucle de cadence : heure, tour, étape et résultat de chaque ligne."""
     path = os.environ.get("CADENCE_LOG_PATH", "").strip()
@@ -456,6 +481,7 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
         log.warning("catalogue non publié : %s", exc)
     data["runs"] = _record_run(data["generated_at"])
     data["cadence"] = _cadence_log()
+    data["workflows"] = _workflows_state()
     # Le journal de la boucle a-t-il été retrouvé ? (présence et taille seulement : pour distinguer une boucle
     # qui ne tourne pas d'un compte rendu qui se perd.)
     log_path = os.environ.get("CADENCE_LOG_PATH", "").strip()

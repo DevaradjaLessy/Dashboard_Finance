@@ -36,3 +36,4 @@ research/cache/
 # Mémoire du veilleur d'actualités (conservée par le cache de GitHub Actions, jamais dans le dépôt)
 .state/
 .cadence/
+.suivi/

@@ -472,6 +472,11 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
       <p class="note">Les cours viennent de Yahoo Finance. Une deuxième source gratuite, Stooq, est essayée ici sur quelques actifs : sa dernière clôture est comparée à celle de Yahoo à la même date.
       Tant que cet essai n'a pas montré qu'elle répond et concorde, elle n'entre dans aucun calcul.</p>
     </section>
+    <section id="workflows-section" hidden style="margin-top:24px">
+      <div class="section-head"><h2>État des automatisations</h2><span class="sub" id="workflows-sub"></span></div>
+      <div class="card scroll" style="padding:8px 12px"><table class="mini" id="workflows"></table></div>
+      <p class="note" id="workflows-note">Relevé auprès de GitHub à chaque régénération de la page : les dernières exécutions de chaque automatisation, ce qui les a déclenchées et leur issue.</p>
+    </section>
     <section id="runs-section" hidden style="margin-top:24px">
       <div class="section-head"><h2>Régularité des mises à jour</h2><span class="sub" id="runs-sub"></span></div>
       <div class="card scroll" style="padding:8px 12px"><table class="mini" id="runs"></table></div>
@@ -989,7 +994,7 @@ function render() {
   const errors = document.getElementById("errors"); errors.replaceChildren();
   Object.entries(data.errors || {}).forEach(([ticker, message]) => errors.append(el("p", "note", ticker + " : indisponible (" + message + ")")));
 
-  renderSummary(); renderReliability(); renderSource(); renderRuns(); renderApi(); renderBudget(); renderAnalyses();
+  renderSummary(); renderReliability(); renderSource(); renderWorkflows(); renderRuns(); renderApi(); renderBudget(); renderAnalyses();
   previous = current; firstRender = false;
   tick();
 }
@@ -1069,6 +1074,24 @@ function renderSource() {
   });
   const good = lines.filter(line => line.status === "concorde").length;
   document.getElementById("source-sub").textContent = good + " sur " + lines.length + " concordent · essai de " + hour(data.second_source.catalogue_at);
+}
+
+function renderWorkflows() {
+  const state = data.workflows, section = document.getElementById("workflows-section"), table = document.getElementById("workflows");
+  section.hidden = !state || !(state.runs.length || state.errors.length); table.replaceChildren();
+  if (section.hidden) return;
+  const head = el("tr"); ["Automatisation", "Exécution", "Déclencheur", "État", "Créée"].forEach(t => head.append(el("th", "", t))); table.append(head);
+  const events = { schedule: "horaire automatique", push: "envoi de code", workflow_dispatch: "lancement demandé", workflow_call: "après l'analyse du soir", pull_request: "proposition de code" };
+  const states = { success: ["✓ réussie", "up"], failure: ["✕ en échec", "down"], cancelled: ["● annulée", ""], skipped: ["● ignorée", ""], timed_out: ["✕ délai dépassé", "down"],
+                   in_progress: ["… en cours", ""], queued: ["… en attente", ""], pending: ["… en attente", ""], waiting: ["… en attente", ""] };
+  state.runs.forEach(run => {
+    const tr = el("tr"), label = states[run.conclusion] || states[run.status] || [run.conclusion || run.status, ""], cell = el("td", label[1], label[0]);
+    tr.append(el("td", "", run.workflow), el("td", "", "n° " + run.number), el("td", "", events[run.event] || run.event), cell, el("td", "", hour(run.at)));
+    table.append(tr);
+  });
+  const failed = state.runs.filter(run => run.conclusion === "failure" || run.conclusion === "timed_out").length;
+  document.getElementById("workflows-sub").textContent = failed ? failed + " exécution(s) en échec dans ce relevé" : "aucun échec dans ce relevé";
+  if (state.errors.length) document.getElementById("workflows-note").textContent = "Relevé incomplet : " + state.errors.join(" ; ");
 }
 
 /* Régularité réelle des publications : GitHub retarde ou saute parfois les exécutions planifiées. */

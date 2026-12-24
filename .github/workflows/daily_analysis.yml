@@ -213,6 +213,7 @@ jobs:
     if: always()
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     uses: ./.github/workflows/site.yml
