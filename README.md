@@ -243,6 +243,15 @@ le résultat de chaque étape ; ce compte rendu et le journal des publications (
 d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
 
+**Lecture d'articles en entier** (`lecture.py`, facultatif). L'analyste « actualités » ne lisait que des titres.
+Avec le secret `FIRECRAWL_API` (clé du service Firecrawl), il lit en plus le texte de trois articles au plus sur
+l'actif, pour chaque analyse payante (sentinelle et analyses à la demande). Garde-fous : plafond mensuel de
+crédits (`FIRECRAWL_MONTHLY_CREDITS`, 600 par défaut, jamais plus de 1 000 quel que soit le réglage), chaque
+tentative comptée avant d'être faite, une requête à la fois, lecture de page seulement (jamais la recherche, deux
+fois plus chère), arrêt si le service répond « trop de requêtes » ou « crédits épuisés », et repli sur les
+titres à la moindre panne. Le compteur s'affiche dans l'onglet « Clés et dépenses ». Le texte des articles
+n'est ni gardé ni publié : seuls le titre, le média et le lien le sont.
+
 **Simulateur « Investir »** (`site/investir.js`, onglet « Investir »). On choisit un ou plusieurs actifs du catalogue
 (cinq au plus) et une somme ; la page montre, à chaque échéance d'une semaine à douze mois, où cette somme s'est
 retrouvée quatre fois sur cinq par le passé, frais déduits, la fréquence des pertes de plus de 10 % et celle des

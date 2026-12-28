@@ -1453,6 +1453,10 @@ function renderApi() {
                   hasBalance ? meter(Math.min(account.balance / 5 * 100, 100), account.balance < 1.5 ? "serious" : "good") : null));
   box.append(tile("OpenRouter — dépensé par l'outil", money(or.days_30, "USD"), "30 jours · " + plural(or.calls, "appel", "appels") + " · aujourd'hui " + money(or.today, "USD")));
   box.append(tile("Anthropic — dépensé par l'outil", money(an.days_30, "USD"), "30 jours, estimation · " + plural(an.calls, "appel", "appels") + " · aujourd'hui " + money(an.today, "USD")));
+  // Lecture d'articles en entier (Firecrawl) : crédits comptés ce mois-ci, sous un plafond que le code ne dépasse jamais.
+  const reads = data.web_reads;
+  if (reads && (reads.configured || reads.month_credits)) box.append(tile("Lecture d'articles — crédits du mois", reads.month_credits + " sur " + reads.cap,
+    plural(reads.month_read, "article lu", "articles lus") + " · une page lue = un crédit · jamais plus de " + reads.hard_cap + " par mois"));
   if (api.watch) box.append(tile("Veille et résumé de marché — ce mois", num(api.watch.cost_usd, 3) + " $",
                   plural(api.watch.calls, "appel", "appels") + " du petit modèle" + (api.watch.model ? " · " + api.watch.model : ""),
                   api.watch.budget_usd > 0 ? meter(api.watch.cost_usd / api.watch.budget_usd * 100, "") : null));

@@ -609,6 +609,12 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
     data["radar"] = _radar(out, settings, listing)
     data["sentinel"] = _sentinel(settings, listing, watch)
     data["assistant"] = _vault(out)
+    try:  # compteur de la lecture d'articles : facultatif, sa panne ne doit pas empêcher la page
+        import lecture
+
+        data["web_reads"] = lecture.status(settings)
+    except Exception as exc:
+        log.warning("compteur de lecture d'articles indisponible : %s", type(exc).__name__)
     data["runs"] = _record_run(data["generated_at"])
     data["bilan"] = _bilan(settings)
     data["cadence"] = _cadence_log()

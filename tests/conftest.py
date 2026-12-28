@@ -118,7 +118,8 @@ def _isolation(tmp_path, monkeypatch):
     monkeypatch.setenv("RADAR", "0")  # le radar du monde lit des flux d'actualités : testé à part, avec des flux simulés
     # Variables que le code règle lui-même pendant une exécution : remises à zéro après chaque test.
     for name in ("LLM_PROVIDER", "LLM_PROVIDER_AUTO", "MODEL_NEWS", "MODEL_RISK", "MODEL_CIO", "MODEL_ASSISTANT",
-                 "EFFORT_NEWS", "EFFORT_RISK", "EFFORT_CIO"):
+                 "EFFORT_NEWS", "EFFORT_RISK", "EFFORT_CIO", "FIRECRAWL_API", "FIRECRAWL_API_KEY", "FIRECRAWL_MONTHLY_CREDITS",
+                 "FIRECRAWL_CONFIGURED", "CODE_ASSISTANT"):
         monkeypatch.delenv(name, raising=False)
     import usage_log
 

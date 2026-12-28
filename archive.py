@@ -39,6 +39,7 @@ SOURCES: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "depenses": ("SELECT * FROM llm_usage ORDER BY id", "created_at", ("created_at", "provider", "model", "role", "input_tokens", "output_tokens")),
     "incidents": ("SELECT * FROM incidents ORDER BY id", "created_at", ("created_at", "subject", "message")),
     "rondes": ("SELECT * FROM sentinel_rounds ORDER BY id", "created_at", ("created_at", "picked")),
+    "lectures": ("SELECT * FROM web_reads ORDER BY id", "created_at", ("created_at", "host", "purpose")),
 }
 JSON_COLUMNS = ("models", "quant_json", "news_json", "risk_json", "decision_json", "candidates")  # texte JSON de la base, rangé comme objet
 DROPPED = ("id", "prediction_id")  # identifiants internes de la base, sans valeur hors d'elle

@@ -100,6 +100,10 @@ jobs:
           # Code de l'assistant de discussion (facultatif) : s'il existe, les clés ci-dessus sont publiées chiffrées
           # avec lui dans cles.json, et l'assistant de la page les déverrouille dans le navigateur (coffre.py).
           CODE_ASSISTANT: ${{ secrets.CODE_ASSISTANT }}
+          # Lecture d'articles (lecture.py) : la page n'affiche que le compteur ; elle ne reçoit pas la clé,
+          # seulement le fait qu'elle existe.
+          FIRECRAWL_CONFIGURED: ${{ secrets.FIRECRAWL_API != '' }}
+          FIRECRAWL_MONTHLY_CREDITS: ${{ vars.FIRECRAWL_MONTHLY_CREDITS }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           # Veille des actualités : WATCH=0 pour l'arrêter, WATCH_MONTHLY_BUDGET_USD pour son plafond (5 $ par défaut).

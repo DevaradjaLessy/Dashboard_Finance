@@ -155,6 +155,10 @@ jobs:
           ANTHROPIC_API_KEY_NEWS: ${{ secrets.ANTHROPIC_API_KEY_NEWS }}
           ANTHROPIC_API_KEY_RISK: ${{ secrets.ANTHROPIC_API_KEY_RISK }}
           ANTHROPIC_API_KEY_CIO: ${{ secrets.ANTHROPIC_API_KEY_CIO }}
+          # Lecture de quelques articles en entier (lecture.py), facultative. Plafond mensuel : 600 crédits par
+          # défaut, jamais plus de 1 000 quelle que soit la variable FIRECRAWL_MONTHLY_CREDITS.
+          FIRECRAWL_API: ${{ secrets.FIRECRAWL_API }}
+          FIRECRAWL_MONTHLY_CREDITS: ${{ vars.FIRECRAWL_MONTHLY_CREDITS }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           # Texte libre saisi par l'utilisateur : transmis par variable, jamais recopié dans la commande.
@@ -192,6 +196,8 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SENTINEL_STATE_DIR: .state
+          FIRECRAWL_API: ${{ secrets.FIRECRAWL_API }}
+          FIRECRAWL_MONTHLY_CREDITS: ${{ vars.FIRECRAWL_MONTHLY_CREDITS }}
         timeout-minutes: 15
         run: python main.py --sentinel -v
 

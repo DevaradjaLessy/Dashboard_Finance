@@ -396,7 +396,9 @@ def render_markdown(
         ) or "- (aucun catalyseur relevé)"
         news_block = (
             f"**Sentiment : {a.sentiment}** (score {a.score_sentiment:+d} sur 100, "
-            f"d'après {news.n_titres} titres ; couverture de l'actif : {a.couverture}).\n\n"
+            f"d'après {news.n_titres} titres"
+            + (f" et {len(news.articles_lus)} article(s) lu(s) en entier" if getattr(news, "articles_lus", None) else "")
+            + f" ; couverture de l'actif : {a.couverture}).\n\n"
             f"{a.resume}\n\n**Lecture macro** — {a.lecture_macro}\n\n"
             f"**Catalyseurs**\n{catalysts}\n\n**Risques macroéconomiques**\n{_bullets(a.risques_macro)}\n\n"
             f"_Limite : {a.limites}_"
