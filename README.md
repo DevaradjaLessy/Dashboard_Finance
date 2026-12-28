@@ -263,7 +263,8 @@ Une chaîne du moins cher au plus cher, où chaque étape ne part que si la pré
 
 La sentinelle ne passe aucun ordre et ne prédit pas une hausse. Garde-fous : deux analyses par jour, cinq jours
 avant de réexaminer un actif, plafond mensuel `SENTINEL_MONTHLY_BUDGET_USD` (6 $), réserve du budget jamais
-entamée. Réglages : `SENTINELLE=arret` pour l'arrêter, `SENTINEL_NOTIFY=tout` pour être prévenu de chaque examen.
+entamée. Quand le plafond est atteint, une alerte le dit par courriel (une seule par mois) et la page l'affiche :
+les rondes s'arrêtent jusqu'au 1er du mois suivant. Réglages : `SENTINELLE=arret` pour l'arrêter, `SENTINEL_NOTIFY=tout` pour être prévenu de chaque examen.
 Ronde à la demande : « Run workflow » du travail du soir, choix `SENTINELLE`. Essai du courriel : automatisation
 « Essai du courriel d'alerte ». Les alertes sont publiques, comme la page : le dépôt est public.
 

@@ -1,40 +1,70 @@
 # Essai du courriel d'alerte.
 #
-# Dépose un ticket d'essai qui mentionne le propriétaire du dépôt : GitHub lui envoie un courriel, par le même
-# chemin que les alertes de la sentinelle. À lancer à la main (« Run workflow ») pour vérifier la réception.
+# Dépose un ticket qui mentionne le propriétaire du dépôt : GitHub lui envoie un courriel, par le même chemin
+# que les alertes de la sentinelle. Le courriel d'essai reprend la dernière ronde réelle qui a donné une
+# analyse (rien n'est inventé ni recalculé, aucun modèle n'est appelé) : il montre exactement la mise en forme
+# d'une alerte. Sans ronde enregistrée, un simple message d'essai est envoyé.
+# À lancer à la main (« Run workflow ») pour vérifier la réception.
 # Si rien n'arrive : github.com > Settings > Notifications, vérifier que « Email » est coché pour
 # « Participating, @mentions and custom », et l'adresse de réception.
 name: Essai du courriel d'alerte
 
 on:
   workflow_dispatch:
-  # Premier essai à la mise en service : quand ce fichier est ajouté ou modifié.
+  # Essai à la mise en service : quand ce fichier est ajouté ou modifié.
   push:
     paths:
       - ".github/workflows/essai_alerte.yml"
 
 permissions:
+  contents: read
   issues: write
 
 jobs:
   essai:
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       DESTINATAIRE: ${{ github.repository_owner }}
     steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v7
+
+      - name: Installer Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: pip install --require-hashes -r requirements.lock
+
+      - name: Préparer le courriel d'essai
+        run: |
+          python - <<'PYTHON'
+          import sentinelle
+          from pathlib import Path
+
+          sample = sentinelle.sample_alert()
+          if sample:
+              title, body = sample
+              title = "[Essai] " + title
+              body = ("> **Ceci est un essai de mise en forme**, reconstruit à partir de la dernière ronde réelle de la sentinelle. "
+                      "Ce n'est pas une nouvelle alerte.\n\n") + body
+          else:
+              title = "[Essai] Courriel d'alerte du tableau de bord"
+              body = ("Ceci est un **essai** du courriel d'alerte : aucune ronde n'a encore donné d'analyse à montrer.\n\n"
+                      "Si vous lisez ce message dans votre boîte de réception, les alertes de la sentinelle vous parviendront de la même façon.")
+          Path("titre-essai.txt").write_text(title, encoding="utf-8")
+          Path("corps-essai.md").write_text(body + "\n", encoding="utf-8")
+          PYTHON
+
       - name: Déposer le ticket d'essai
         run: |
           gh label create alerte --repo "$GITHUB_REPOSITORY" --color B60205 --description "Alerte de la sentinelle" 2>/dev/null || true
-          {
-            echo "Ceci est un **essai** du courriel d'alerte du tableau de bord : aucune analyse n'a été faite."
-            echo
-            echo "Si vous lisez ce message dans votre boîte de réception, les alertes de la sentinelle vous parviendront de la même façon."
-            echo "Vous pouvez fermer ce ticket."
-            echo
-            echo "@$DESTINATAIRE"
-          } > corps.md
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "Essai — courriel d'alerte du tableau de bord ($(date -u +%Y-%m-%d))" --body-file corps.md --label alerte \
-            || gh issue create --repo "$GITHUB_REPOSITORY" --title "Essai — courriel d'alerte du tableau de bord ($(date -u +%Y-%m-%d))" --body-file corps.md
+          printf '\n\n@%s\n' "$DESTINATAIRE" >> corps-essai.md
+          titre=$(cat titre-essai.txt)
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$titre" --body-file corps-essai.md --label alerte \
+            || gh issue create --repo "$GITHUB_REPOSITORY" --title "$titre" --body-file corps-essai.md

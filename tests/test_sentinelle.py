@@ -134,10 +134,13 @@ def test_chaine_complete_jusqu_a_l_alerte(chain):
     assert len(files) == 1 and files[0].name.endswith("-AAA.md")
     text = files[0].read_text(encoding="utf-8")
     title = text.splitlines()[0]
-    assert title == "Alerte — AAA : INVESTIR, maintenu après une seconde contradiction (confiance 55/100)"
-    for expected in ("Faits relevés par le code", "Tri (claude-haiku-5-5)", "Analyse (claude-opus-5-6) : INVESTIR, confiance 62/100",
-                     "Seconde contradiction (openai/gpt-6.3-astra)", "Niveau d'invalidation : 92,50", "Aucun ordre n'est passé"):
-        assert expected in text
+    assert title == "🟢 AAA — achat à étudier (INVESTIR, confiance 55/100)"
+    for expected in ("## 🟢 Société AAA (AAA) : un achat se défend", "| **Verdict** | INVESTIR — maintenu après une seconde contradiction |",
+                     "| **Cours** | 100,00 USD au 2026-12-28 |", "| **L'idée est invalidée si** | le cours passe sous 92,50 USD (à 7,5 % du cours) |",
+                     "| **Taille indicative** | 5,0 % du capital au plus — un quart de la taille pleine |", "### Pourquoi cet actif est ressorti",
+                     "2. **claude-haiku-5-5** a choisi", "3. **claude-opus-5-6** a rédigé l'analyse : INVESTIR, confiance 62/100.",
+                     "4. **openai/gpt-6.3-astra** a attaqué cette thèse", "Aucun ordre n'est passé", "Garde-fous appliqués par le code"):
+        assert expected in text, expected
     assert chain.sent and chain.sent[0].startswith(title)
     # La ronde est gardée, et le même actif n'est pas réexaminé avant le délai.
     rounds = sentinelle.recent_rounds()
@@ -166,7 +169,9 @@ def test_contradiction_qui_ramene_a_attendre(chain, monkeypatch):
     monkeypatch.setenv("SENTINEL_NOTIFY", "tout")
     chain.run(NOW + timedelta(days=10))
     title = next(chain.alerts.glob("*.md")).read_text(encoding="utf-8").splitlines()[0]
-    assert title == "Alerte — AAA : ATTENDRE, ramené de INVESTIR à ATTENDRE par la seconde contradiction (confiance 55/100)"
+    text = next(chain.alerts.glob("*.md")).read_text(encoding="utf-8")
+    assert title == "⏸️ AAA — ne rien faire pour l'instant (ATTENDRE, confiance 55/100)"
+    assert "| **Verdict** | ATTENDRE — ramené de INVESTIR à ATTENDRE par la seconde contradiction |" in text and "Taille indicative" not in text
 
 
 def test_pannes_et_plafonds(chain, monkeypatch):
@@ -175,8 +180,8 @@ def test_pannes_et_plafonds(chain, monkeypatch):
     round_ = chain.run()
     assert round_["final_verdict"] == "INVESTIR" and round_["second_model"] is None and "première analyse conservée" in round_["note"]
     assert chain.calls[-1] == "save:INVESTIR" and round_["alerted"]
-    title = next(chain.alerts.glob("*.md")).read_text(encoding="utf-8").splitlines()[0]
-    assert "sans seconde contradiction" in title
+    text = next(chain.alerts.glob("*.md")).read_text(encoding="utf-8")
+    assert "| **Verdict** | INVESTIR — sans seconde contradiction |" in text and "a attaqué cette thèse" not in text
     # Seconde contradiction non finançable : même repli, sans appel.
     chain.calls.clear(); chain.state.update(second="INVESTIR", second_ok=False)
     round_ = chain.run(NOW + timedelta(days=10))
@@ -239,7 +244,18 @@ def test_chaine_reelle_avec_modeles_simules(pipeline, tmp_path, monkeypatch):  #
     assert request["level"] == "approfondie" and "ronde de la sentinelle" in request["reason"] and "seconde contradiction" in request["reason"]
     assert len(database.list_predictions(db_path=get_settings().db_path)) == 1  # une seule analyse enregistrée pour la séance
     text = next((tmp_path / "alertes").glob("*.md")).read_text(encoding="utf-8")
-    assert "Alerte — TEST : INVESTIR, maintenu après une seconde contradiction" in text and "% du capital" in text
+    assert text.startswith("🟢 TEST — achat à étudier (INVESTIR") and "% du capital" in text
+    # Les arguments de l'analyse sont dans le courriel, en texte brut : ni adresse ni mention de compte à suivre.
+    assert "### Les arguments" in text and "**Pour**" in text and "**Contre**" in text and "### Ce qui ferait changer d'avis" in text
+    body = text.split("### Les arguments", 1)[1].split("### Comment la décision", 1)[0]
+    assert "http" not in body and "@" not in body
+    # L'aperçu du courriel se reconstruit à partir de cette ronde réelle, à l'identique.
+    title, body = sentinelle.sample_alert()
+    assert title == text.splitlines()[0]  # même titre que la vraie alerte
+    for part in ("### Pourquoi cet actif est ressorti", "- séance inhabituelle : -7,0 %", "- Choix du tri : Séance très inhabituelle sur un actif suivi.",
+                 "### Les arguments", "3. **claude-opus-5-6** a rédigé l'analyse : INVESTIR", f"4. **{budget.SAME_FAMILY_RISK}** a attaqué cette thèse"):
+        assert part in body and part in text, part
+    assert sentinelle.sample_alert(tmp_path / "vide.db") is None
     # La seconde contradiction ne modifie pas la première analyse.
     first = orchestrator.run_analysis("TEST", get_settings(), save=False)
     state["decision"] = fake_decision(verdict="ATTENDRE", niveau_invalidation="aucun", facteur_taille="nulle")
@@ -327,3 +343,43 @@ def test_seuils_rares_pour_le_catalogue_sensibles_pour_les_actifs_suivis():
     assert [c["ticker"] for c in sentinelle.candidates(rows, [], None, NOW)] == ["B", "D", "F"] or {c["ticker"] for c in sentinelle.candidates(rows, [], None, NOW)} == {"B", "D", "F"}
     # Les mêmes écarts modérés suffisent pour un actif que l'utilisateur suit.
     assert {c["ticker"] for c in sentinelle.candidates(rows, ["A", "C", "E"], None, NOW)} == {"A", "B", "C", "D", "E", "F"}
+
+
+def test_alerte_quand_le_plafond_arrete_les_rondes(chain, monkeypatch):
+    """Le mois où le plafond est atteint : un courriel le dit, une seule fois ; le mois suivant, les rondes reprennent."""
+    monkeypatch.setenv("SENTINEL_MONTHLY_BUDGET_USD", "0.30")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "Moi/Tableau")
+    monkeypatch.setattr(sentinelle, "_cost_since", lambda started, db=None: 0.16)  # chaque ronde de l'essai coûte 0,16 $
+    chain.state["first"] = "ATTENDRE"
+    first = chain.run()
+    assert sentinelle.CAP_MARK not in first["note"] and not list(chain.alerts.glob("*PLAFOND*")) and not sentinelle.public_view(now=NOW)["capped"]
+    # La deuxième ronde fait franchir le plafond : l'alerte part tout de suite, avec le bilan du mois.
+    second = chain.run(NOW + timedelta(hours=1))
+    files = list(chain.alerts.glob("*PLAFOND*"))
+    assert sentinelle.CAP_MARK in second["note"] and len(files) == 1
+    text = files[0].read_text(encoding="utf-8")
+    assert text.splitlines()[0] == "⛔ Sentinelle — plafond du mois atteint (0,30 $) : rondes arrêtées jusqu'au 1er janvier"
+    assert "| **Dépensé ce mois-ci** | 0,32 $ |" in text and "| **Rondes du mois** | 2 |" in text and "SENTINEL_MONTHLY_BUDGET_USD" in text
+    assert "https://moi.github.io/Tableau/#analyses" in text and "**Continue** : la page" in text
+    assert chain.sent and "plafond du mois atteint" in chain.sent[-1]
+    view = sentinelle.public_view(now=NOW + timedelta(hours=2))
+    assert view["capped"] and view["resumes"] == "1er janvier"
+    # Rondes suivantes du même mois : aucun modèle appelé, et pas de second courriel.
+    chain.calls.clear()
+    monkeypatch.setattr(sentinelle, "_cost_since", lambda started, db=None: 0.0)
+    third = chain.run(NOW + timedelta(days=2))
+    assert chain.calls == [] and "Plafond mensuel" in third["reason"] and len(list(chain.alerts.glob("*PLAFOND*"))) == 1
+    # Le mois suivant : le compteur repart de zéro et les rondes reprennent.
+    january = chain.run(datetime(2027, 1, 4, 22, 0, tzinfo=timezone.utc))
+    assert chain.calls[0] == "tri" and not sentinelle.public_view(now=datetime(2027, 1, 4, 23, 0, tzinfo=timezone.utc))["capped"]
+    # Sans plafond (0), jamais d'alerte de plafond.
+    monkeypatch.setenv("SENTINEL_MONTHLY_BUDGET_USD", "0")
+    assert not sentinelle.cap_reached(NOW, get_settings())
+
+
+def test_phrases_des_modeles_jamais_coupees_au_milieu_d_un_mot():
+    long = "Première phrase assez longue pour compter. " + "Deuxième phrase qui déborde largement de la limite fixée " * 6
+    assert sentinelle._lines([long], 1, 80) == ["Première phrase assez longue pour compter."]
+    cut = sentinelle._lines(["mot " * 80], 1, 101)[0]
+    assert cut.endswith("…") and len(cut) <= 101 and not cut.endswith(" …")
+    assert sentinelle._lines(["Court. Voir https://exemple.fr et @compte.", None, 3], 3) == ["Court. Voir et ."]

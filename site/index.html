@@ -1219,6 +1219,9 @@ function renderSentinel() {
   if (!s) return;
   const state = document.getElementById("sentinel-state"); state.replaceChildren();
   if (!s.active) state.append(callout("Sentinelle arrêtée", "La variable SENTINELLE vaut « arret » : aucune ronde n'est lancée.", "warning"));
+  else if (s.capped) state.append(callout("Plafond du mois atteint : rondes arrêtées", "La sentinelle a dépensé " + num(s.month_cost_usd, 2) + " $ sur "
+    + num(s.monthly_budget_usd, 2) + " $. Plus aucun modèle n'est appelé pour les rondes jusqu'au " + s.resumes
+    + " ; un courriel vous en a prévenu. Pour reprendre avant, relevez la variable SENTINEL_MONTHLY_BUDGET_USD.", "warning"));
   else if ((s.pending || []).length) state.append(callout("À examiner à la prochaine ronde", s.pending.join(", ") + " — situation inhabituelle relevée dans le catalogue, pas encore présentée au tri.", "info"));
   const table = document.getElementById("sentinel-rounds"); table.replaceChildren();
   const rounds = s.rounds || [];

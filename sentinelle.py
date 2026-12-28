@@ -31,6 +31,7 @@ import math
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Callable
 
 from pydantic import BaseModel, Field
@@ -411,41 +412,136 @@ def site_url() -> str:
     return ""
 
 
+WORDING = {"INVESTIR": ("🟢", "achat à étudier", "un achat se défend"), "VENDRE": ("🔴", "vente à étudier", "une vente se défend"),
+           "ATTENDRE": ("⏸️", "ne rien faire pour l'instant", "mieux vaut ne rien faire pour l'instant")}
+
+
+def _money(value: float, digits: int = 2) -> str:
+    return f"{value:,.{digits}f}".replace(",", " ").replace(".", ",")
+
+
+def _lines(values, limit: int = 3, length: int = 300) -> list[str]:
+    """Phrases rédigées par un modèle, rendues sûres pour un courriel : texte brut, sans adresse ni mention de compte."""
+    import watcher
+
+    out = []
+    for value in (values or [])[:limit]:
+        text = watcher.plain(value, 2000) if isinstance(value, str) else ""
+        if len(text) > length:  # coupé à la fin d'une phrase si possible, sinon d'un mot, jamais au milieu
+            cut = text[:length]
+            stop = max(cut.rfind(". "), cut.rfind(" ; "))
+            text = cut[:stop + 1] if stop > length * 0.5 else cut[:cut.rfind(" ")].rstrip(" ,;:") + "…"
+        if text:
+            out.append(text)
+    return out
+
+
 def alert_text(round_: dict, card: dict, first, final, models: dict) -> tuple[str, str]:
-    """Titre et corps de l'alerte. Tous les chiffres viennent du code ou de la décision enregistrée."""
-    verdict, confidence = final.verdict, final.confidence
+    """Titre et corps (Markdown) de l'alerte d'une ronde.
+
+    `first` et `final` sont les analyses avant et après la seconde contradiction. Les chiffres viennent du code
+    ou de la décision enregistrée ; les phrases des modèles sont passées en texte brut.
+    """
+    reco, before = final.reco, first.reco
+    verdict, confidence = reco.verdict, reco.confidence
+    icon, short, sentence = WORDING.get(verdict, ("", verdict, verdict))
     if round_["second_model"]:
-        kept = first.verdict == final.verdict
-        state = "maintenu après une seconde contradiction" if kept else f"ramené de {first.verdict} à {verdict} par la seconde contradiction"
+        state = "maintenu après une seconde contradiction" if before.verdict == verdict else f"ramené de {before.verdict} à {verdict} par la seconde contradiction"
     else:
         state = "sans seconde contradiction"
-    title = f"Alerte — {card['ticker']} : {verdict}, {state} (confiance {confidence}/100)"
-    price = f"{card['price']:,.2f}".replace(",", " ").replace(".", ",")
-    lines = [
-        f"**{card['name']} ({card['ticker']})** — cours {price} {card.get('currency') or ''} au {card.get('date')}",
-        "",
-        "**Ce que la chaîne a fait**",
-        f"1. Faits relevés par le code : {' ; '.join(card['flags'])}",
-        f"2. Tri ({models.get('tri', 'petit modèle')}) : {round_['reason']}",
-        f"3. Analyse ({models.get('cio', 'modèle de décision')}) : {first.verdict}, confiance {first.confidence}/100",
-    ]
-    if round_["second_model"]:
-        lines.append(f"4. Seconde contradiction ({round_['second_model']}), puis nouvelle décision : {verdict}, confiance {confidence}/100")
-    lines += ["", "**Repères calculés par le code**"]
-    if final.invalidation_price is not None:
-        level = f"{final.invalidation_price:,.2f}".replace(",", " ").replace(".", ",")
-        distance = f" (à {abs(final.invalidation_distance_pct):.1f} % du cours)".replace(".", ",") if final.invalidation_distance_pct is not None else ""
-        lines.append(f"- Niveau d'invalidation : {level}{distance} — {final.invalidation_label or ''}".rstrip(" —"))
+    title = f"{icon} {card['ticker']} — {short} ({verdict}, confiance {confidence}/100)"
+    currency = card.get("currency") or ""
+    out = [f"## {icon} {card['name']} ({card['ticker']}) : {sentence}", "",
+           "> Aide à la décision. Aucun ordre n'est passé : rien n'est acheté ni vendu automatiquement, et une analyse peut se tromper.", "",
+           "### En bref", "", "| | |", "|---|---|",
+           f"| **Verdict** | {verdict} — {state} |",
+           f"| **Confiance** | {confidence}/100 |",
+           f"| **Cours** | {_money(card['price'])} {currency} au {card.get('date')} |"]
+    if reco.invalidation_price is not None:
+        side = "sous" if verdict == "INVESTIR" else "au-dessus de"
+        distance = f" (à {abs(reco.invalidation_distance_pct):.1f} % du cours)".replace(".", ",") if reco.invalidation_distance_pct is not None else ""
+        out.append(f"| **L'idée est invalidée si** | le cours passe {side} {_money(reco.invalidation_price)} {currency}{distance} |")
     if verdict != "ATTENDRE":
-        lines.append(f"- Taille indicative : {final.position_size_pct:.1f} % du capital ({final.size_meaning})".replace(".", ","))
-    for note in (final.notes or [])[:3]:
-        lines.append(f"- {note}")
+        out.append(f"| **Taille indicative** | {reco.position_size_pct:.1f} % du capital au plus — {reco.size_meaning} |".replace(".", ",", 1))
+
+    out += ["", "### Pourquoi cet actif est ressorti", ""] + [f"- {flag}" for flag in card["flags"]]
+    out.append(f"- Choix du tri : {round_['reason']}")
+
+    decision, risk = getattr(final, "decision", None), getattr(final, "risk", None)
+    bull, bear = _lines(getattr(decision, "these_haussiere", None)), _lines(getattr(decision, "these_baissiere", None))
+    if bull or bear:
+        out += ["", "### Les arguments", ""]
+        if bull:
+            out += ["**Pour**", ""] + [f"- {text}" for text in bull] + [""]
+        if bear:
+            out += ["**Contre**", ""] + [f"- {text}" for text in bear] + [""]
+        objection = _lines([getattr(risk, "argument_le_plus_fort", None)], 1, 400)
+        if objection:
+            out += [f"**L'objection la plus forte du contradicteur** : {objection[0]}"]
+    review = _lines([getattr(decision, "conditions_de_revision", None)], 1, 400)
+    if review:
+        out += ["", "### Ce qui ferait changer d'avis", "", review[0]]
+
+    count = len(round_.get("candidates") or [])
+    out += ["", "### Comment la décision a été prise", "",
+            f"1. **Le code** a relevé {count} actif(s) dont la situation sort de l'ordinaire, puis a relu leurs cours à la source.",
+            f"2. **{models.get('tri') or 'Un petit modèle'}** a choisi celui-ci comme le plus utile à examiner.",
+            f"3. **{models.get('cio') or 'Le modèle de décision'}** a rédigé l'analyse : {before.verdict}, confiance {before.confidence}/100."]
+    if round_["second_model"]:
+        out.append(f"4. **{round_['second_model']}** a attaqué cette thèse, puis la décision a été reprise : {verdict}, confiance {confidence}/100.")
+    notes = [note for note in (reco.notes or [])[:3] if note]
+    if notes:
+        out += ["", "**Garde-fous appliqués par le code**", ""] + [f"- {note}" for note in notes]
     url = site_url()
-    lines += ["", f"Analyse complète, avec les arguments pour et contre : {url}#analyses" if url else "Analyse complète : onglet « Analyses avancées » de la page.",
-              "", "Ceci est une aide à la décision. Aucun ordre n'est passé : rien n'est acheté ni vendu automatiquement, et une analyse "
-              "peut se tromper. L'onglet « Bilan » mesure ce que les analyses passées ont réellement donné.",
-              "", f"Coût de cette ronde : {round_['cost_usd']:.2f} $.".replace(".", ",", 1)]
-    return title, "\n".join(lines)
+    link = f"[Lire l'analyse complète]({url}#analyses)" if url else "Analyse complète : onglet « Analyses avancées » de la page"
+    out += ["", "---", f"{link} · Coût de cette ronde : {_money(float(round_['cost_usd']))} $ · L'onglet « Bilan » mesure ce que les analyses passées ont donné."]
+    return title, "\n".join(out)
+
+
+CAP_MARK = "Alerte de plafond envoyée."
+MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
+
+
+def cap_reached(now: datetime, settings: Settings, db_path=None) -> bool:
+    cap = settings.sentinel_monthly_budget_usd
+    return cap > 0 and month_spend(now, db_path) >= cap
+
+
+def cap_alert_sent(now: datetime, db_path=None) -> bool:
+    """Le courriel « plafond atteint » est-il déjà parti ce mois-ci ? (un seul par mois)"""
+    month = now.strftime("%Y-%m")
+    return any(row["created_at"].startswith(month) and CAP_MARK in (row["note"] or "") for row in recent_rounds(200, db_path))
+
+
+def cap_alert_text(now: datetime, settings: Settings, spent: float, db_path=None) -> tuple[str, str]:
+    """Titre et corps de l'alerte « plafond du mois atteint : les rondes s'arrêtent »."""
+    cap = settings.sentinel_monthly_budget_usd
+    month = now.strftime("%Y-%m")
+    rounds = [row for row in recent_rounds(200, db_path) if row["created_at"].startswith(month)]
+    analyses = sum(1 for row in rounds if row["first_verdict"])
+    alerts = sum(1 for row in rounds if row["alerted"] and row["picked"])
+    resume = MONTHS[now.month % 12]
+    money = lambda value: f"{value:.2f}".replace(".", ",")  # noqa: E731
+    title = f"⛔ Sentinelle — plafond du mois atteint ({money(cap)} $) : rondes arrêtées jusqu'au 1er {resume}"
+    url = site_url()
+    link = f"[Suivre les rondes]({url}#analyses)" if url else "Suivi des rondes : onglet « Analyses avancées » de la page"
+    body = "\n".join([
+        f"## ⛔ Les rondes de la sentinelle sont arrêtées jusqu'au 1er {resume}", "",
+        f"> Le plafond de dépense que vous avez fixé pour ce mois est atteint. Jusqu'au 1er {resume}, vous ne recevrez plus d'alerte d'occasion.", "",
+        "### En bref", "", "| | |", "|---|---|",
+        f"| **Dépensé ce mois-ci** | {money(spent)} $ |",
+        f"| **Plafond** | {money(cap)} $ |",
+        f"| **Rondes du mois** | {len(rounds) + 1} |",
+        f"| **Analyses complètes** | {analyses} |",
+        f"| **Alertes d'occasion envoyées** | {alerts} |", "",
+        "### Ce qui s'arrête, ce qui continue", "",
+        "- **S'arrête** : le tri, les analyses automatiques et les alertes d'occasion.",
+        "- **Continue** : la page, les cours, la veille des actualités, et vos analyses lancées à la main.", "",
+        "### Pour reprendre avant la fin du mois", "",
+        "Relevez la variable `SENTINEL_MONTHLY_BUDGET_USD` du dépôt (Settings > Secrets and variables > Actions > Variables).", "",
+        "---", link,
+    ])
+    return title, body
 
 
 def write_alert(title: str, body: str, ticker: str, now: datetime, directory: Path | str = ALERT_DIR) -> Path:
@@ -482,6 +578,19 @@ def run(settings: Settings | None = None, listing: dict | None = None, watch_sta
         round_["note"] = (round_["note"] + f" Ronde interrompue ({type(exc).__name__}).").strip()
         database.record_incident("sentinelle", f"Ronde de la sentinelle interrompue ({type(exc).__name__}) : {exc}", db)
     round_["cost_usd"] = round(_cost_since(started, db), 5)
+    try:
+        spent = month_spend(now, db) + round_["cost_usd"]
+        cap = settings.sentinel_monthly_budget_usd
+        if cap > 0 and spent >= cap and not cap_alert_sent(now, db):
+            title, body = cap_alert_text(now, settings, spent, db)
+            write_alert(title, body, "PLAFOND", now, alert_dir)
+            round_["note"] = (round_["note"] + " " + CAP_MARK).strip()
+            try:
+                (notify or _notify)(title + "\n\n" + body, settings)
+            except Exception as exc:
+                log.warning("sentinelle : envoi Telegram impossible (%s)", type(exc).__name__)
+    except Exception as exc:  # l'alerte de plafond est un confort : son échec ne doit pas perdre la ronde
+        log.warning("sentinelle : alerte de plafond non écrite (%s)", type(exc).__name__)
     _record(round_, db)
     return round_
 
@@ -549,7 +658,7 @@ def _round(round_, started, settings, listing, watch_state, now, ask, analyse, s
 
     # 5. Alerte : par défaut seulement quand le verdict final est d'agir.
     if final.reco.verdict in ACTION_VERDICTS or settings.sentinel_notify == "tout":
-        title, body = alert_text({**round_, "cost_usd": _cost_since(started, db)}, card, first.reco, final.reco, models)
+        title, body = alert_text({**round_, "cost_usd": _cost_since(started, db)}, card, first, final, models)
         write_alert(title, body, picked, now, alert_dir)
         round_["alerted"] = True
         try:
@@ -614,6 +723,38 @@ def _notify(text: str, settings: Settings) -> bool:
     return telegram_notifier.send_report(text, settings) if telegram_notifier.is_configured(settings) else False
 
 
+def sample_alert(db_path=None, settings: Settings | None = None) -> tuple[str, str] | None:
+    """Aperçu du courriel d'alerte, reconstruit à partir de la dernière ronde réelle qui a donné une analyse.
+
+    Rien n'est inventé ni recalculé : mêmes faits relevés, même analyse enregistrée, même mise en forme que
+    le courriel d'une vraie alerte. Sert à l'essai du courriel (automatisation « Essai du courriel d'alerte »).
+    """
+    from orchestrator import load_stored
+
+    settings = settings or get_settings()
+    for row in recent_rounds(40, db_path):
+        if not row["prediction_id"] or not row["picked"]:
+            continue
+        stored = database.get_prediction(row["prediction_id"], db_path or settings.db_path)
+        if not stored:
+            continue
+        final = load_stored(stored)
+        try:
+            shortlist = json.loads(row["candidates"])
+        except (TypeError, ValueError):
+            shortlist = []
+        seen = next((c for c in shortlist if isinstance(c, dict) and c.get("ticker") == row["picked"]), {})
+        card = {"ticker": row["picked"], "name": seen.get("name") or stored.get("asset_name") or row["picked"],
+                "currency": getattr(final.quant, "currency", "") or "", "price": stored["entry_price"], "date": stored["entry_date"],
+                "flags": seen.get("flags") or ["situation relevée dans le catalogue"]}
+        first = SimpleNamespace(reco=SimpleNamespace(verdict=row["first_verdict"] or final.reco.verdict,
+                                                     confidence=row["first_confidence"] if row["first_confidence"] is not None else final.reco.confidence))
+        models = {"tri": settings.model_for("veille"), "cio": (final.models or {}).get("cio", "")}
+        round_ = {"second_model": row["second_model"], "reason": row["reason"], "candidates": shortlist, "cost_usd": row["cost_usd"]}
+        return alert_text(round_, card, first, final, models)
+    return None
+
+
 def public_view(db_path=None, settings: Settings | None = None, now: datetime | None = None) -> dict:
     """Ce que la page affiche : les dernières rondes et la dépense du mois."""
     settings = settings or get_settings()
@@ -629,6 +770,7 @@ def public_view(db_path=None, settings: Settings | None = None, now: datetime | 
                        "first_confidence": row["first_confidence"], "second_model": row["second_model"],
                        "final_verdict": row["final_verdict"], "final_confidence": row["final_confidence"],
                        "cost_usd": row["cost_usd"], "alerted": bool(row["alerted"]), "note": row["note"]})
-    return {"rounds": rounds, "month_cost_usd": round(month_spend(now, db_path), 4),
+    return {"rounds": rounds, "month_cost_usd": round(month_spend(now, db_path), 4), "capped": cap_reached(now, settings, db_path),
+            "resumes": f"1er {MONTHS[now.month % 12]}",
             "monthly_budget_usd": settings.sentinel_monthly_budget_usd, "notify": settings.sentinel_notify,
             "cooldown_days": COOLDOWN_DAYS, "max_per_day": MAX_ANALYSES_PER_DAY}

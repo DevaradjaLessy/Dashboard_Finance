@@ -137,7 +137,9 @@ def _sentinel(settings: Settings, listing: dict | None, watch: dict | None) -> d
         view = sentinelle.public_view(settings.db_path, settings)
         stopped = os.environ.get("SENTINELLE", "").strip().lower() == "arret"
         view["active"] = not stopped
-        view["pending"] = [] if stopped or not listing else sentinelle.pending(listing, settings.watchlist, watch, db_path=settings.db_path)
+        # Plafond du mois atteint : rien n'est mis en attente, pour ne pas lancer des rondes qui ne feraient rien.
+        idle = stopped or view.get("capped") or not listing
+        view["pending"] = [] if idle else sentinelle.pending(listing, settings.watchlist, watch, db_path=settings.db_path)
         state = os.environ.get("WATCH_STATE_PATH", "").strip()
         if state:
             kept = Path(state).parent / "sentinelle.json"
