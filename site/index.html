@@ -187,8 +187,13 @@ svg.chart .end { fill:var(--c); }
 .chart-head .perf { font-size:.9rem; font-weight:650; font-variant-numeric:tabular-nums; }
 .chart-head .perf small { color:var(--muted); font-weight:500; font-size:.8rem; }
 .tile .row { display:flex; align-items:flex-end; justify-content:space-between; gap:8px; }
-svg.mini { width:64px; height:24px; flex:none; overflow:visible; } svg.mini path { fill:none; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; }
+svg.mini { width:64px; height:24px; flex:none; overflow:hidden; } svg.mini path { fill:none; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
 svg.mini.rise path { stroke:var(--good); } svg.mini.fall path { stroke:var(--critical); } svg.mini.flat path { stroke:var(--muted); }
+svg.mini.plain path { stroke:var(--muted); }
+/* Dans une tuile étroite, la mini-courbe rétrécit avec la place disponible au lieu d'être coupée par le bord. */
+.spark-box { display:flex; flex-direction:column; align-items:flex-end; gap:1px; flex:1 1 44px; min-width:36px; max-width:64px; overflow:hidden; }
+.spark-box svg.mini { width:100%; }
+.spark-box small { font-size:.64rem; color:var(--muted); font-weight:500; letter-spacing:.01em; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
 table.sortable td.trend { padding-top:4px; padding-bottom:4px; } table.sortable th.plain { cursor:default; } table.sortable th.plain::after { content:""; }
 svg.chart .area { opacity:.9; }
 .draw .line { stroke-dasharray:1; stroke-dashoffset:1; animation:draw 1.1s var(--ease) .15s forwards; }
@@ -437,7 +442,7 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
         <thead><tr>
           <th data-key="name" class="l">Actif</th><th data-key="category" class="l">Catégorie</th>
           <th data-key="price">Cours</th><th data-key="day_pct">Jour</th><th data-key="month_pct">1 mois</th>
-          <th data-key="quarter_pct">3 mois</th><th data-key="year_pct">1 an</th><th class="plain l" title="Cours du dernier mois">Tendance</th><th data-key="volatility_pct">Volatilité</th>
+          <th data-key="quarter_pct">3 mois</th><th data-key="year_pct">1 an</th><th class="plain l" title="Cours du dernier mois : la couleur de la courbe suit la variation sur un mois">Courbe 1 mois</th><th data-key="volatility_pct">Volatilité</th>
           <th data-key="regime" class="l">Régime</th><th data-key="range_low_pct">Fourchette à 1 mois</th>
         </tr></thead>
         <tbody id="cat-body"></tbody>
@@ -613,7 +618,17 @@ const TONES = {
   "Valorisation tendue": ["warning", "▲"], "Éviter pour le moment": ["critical", "✕"],
 };
 const VERDICT_TONES = { INVESTIR: ["good", "✓"], VENDRE: ["serious", "▼"], ATTENDRE: ["", "●"] };
-const RISK_TONES = { "faible": ["good", "✓"], "modéré": ["warning", "▲"], "élevé": ["serious", "▼"] };
+// Table unique des niveaux de risque, utilisée partout. Une valeur inconnue reste neutre : jamais de coche par défaut.
+const RISK_TONES = { "faible": ["good", "✓"], "modéré": ["warning", "▲"], "modere": ["warning", "▲"], "élevé": ["serious", "▼"], "eleve": ["serious", "▼"],
+                     "extrême": ["critical", "✕"], "extreme": ["critical", "✕"], "très élevé": ["critical", "✕"] };
+function riskBadge(level) {
+  const tone = RISK_TONES[String(level || "").trim().toLowerCase()] || ["", "●"];
+  return badge(tone[0], tone[1], level || "non précisé", "small");
+}
+// Indicateurs qui ne sont pas des actifs : leur hausse n'est ni bonne ni mauvaise en soi (peur du marché, taux).
+const NEUTRAL_MARKETS = new Set(["^VIX", "^TNX"]);
+const plural = (n, one, many) => n + " " + (Math.abs(n) > 1 ? many : one);
+const dayLabel = iso => { const d = new Date(String(iso).slice(0, 10) + "T12:00:00"); return isNaN(d) ? String(iso) : d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }); };
 const REGIME_TONES = { "calme": ["good", "✓"], "tendu": ["warning", "▲"], "crise": ["serious", "▼"] };
 const HELP = {
   grille: "Part des critères de prudence remplis (tendance, risque, comptes, contexte). C'est une liste de contrôle, pas une prévision de hausse.",
@@ -629,7 +644,7 @@ const MARKET_HELP = {
   "SPY": "Fonds qui suit les 500 plus grandes entreprises américaines.", "^FCHI": "Indice des 40 plus grandes entreprises cotées à Paris.",
   "GC=F": "Once d'or, en dollars.", "BTC-USD": "Un bitcoin, en dollars.",
 };
-let data = null, lastOk = null, firstRender = true, previous = new Map(), current = new Map();
+let data = null, lastOk = null, firstRender = true, previous = new Map(), current = new Map(), quotes = new Map();
 
 /* ------------------------------------------------------------------ Outils */
 function el(tag, cls, text) {
@@ -656,8 +671,8 @@ function money(value, currency) {
   if (value === null || value === undefined) return "—";
   return num(value, 2) + (currency === "EUR" ? " €" : " $");
 }
-function changeNode(pct) {
-  const cls = pct > 0 ? "up" : pct < 0 ? "down" : "flat";
+function changeNode(pct, neutral) {
+  const cls = neutral ? "flat" : pct > 0 ? "up" : pct < 0 ? "down" : "flat";
   return el("span", "change " + cls, (pct > 0 ? "▲" : pct < 0 ? "▼" : "●") + " " + signed(pct) + " %");
 }
 function hour(iso) {
@@ -862,12 +877,15 @@ function priceChart(asset) {
   return box;
 }
 
-function miniSpark(values) {
-  const clean = (values || []).filter(v => v !== null && v !== undefined), w = 64, h = 24;
+/* Mini-courbe. `neutral` : tracé sans couleur de hausse ou de baisse, quand la courbe couvre une autre période que
+   la variation affichée à côté (une courbe rouge d'un mois près d'une variation du jour verte se contredisait).
+   Une marge de 2 px empêche le trait de toucher le bord de sa carte. */
+function miniSpark(values, neutral) {
+  const clean = (values || []).filter(v => v !== null && v !== undefined), w = 64, h = 24, pad = 2;
   if (clean.length < 3) return null;
   const min = Math.min(...clean), max = Math.max(...clean), span = (max - min) || 1, first = clean[0], last = clean[clean.length - 1];
-  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, class: "mini " + (last > first ? "rise" : last < first ? "fall" : "flat"), "aria-hidden": "true" });
-  root.append(svg("path", { d: clean.map((v, i) => (i ? "L" : "M") + (i * w / (clean.length - 1)).toFixed(1) + " " + (2 + (1 - (v - min) / span) * (h - 4)).toFixed(1)).join(" ") }));
+  const root = svg("svg", { viewBox: "0 0 " + w + " " + h, preserveAspectRatio: "none", class: "mini " + (neutral ? "plain" : last > first ? "rise" : last < first ? "fall" : "flat"), "aria-hidden": "true" });
+  root.append(svg("path", { d: clean.map((v, i) => (i ? "L" : "M") + (pad + i * (w - 2 * pad) / (clean.length - 1)).toFixed(1) + " " + (pad + (1 - (v - min) / span) * (h - 2 * pad)).toFixed(1)).join(" ") }));
   return root;
 }
 
@@ -939,7 +957,7 @@ function coneChart(asset, width, animate) {
 
 /* ------------------------------------------------------------------ Fiches */
 function cardHead(asset) {
-  const head = el("div", "card-head"), left = el("div"), live = asset.live || {}, value = live.price !== undefined ? live.price : asset.price;
+  const head = el("div", "card-head"), left = el("div"), live = quotes.get(asset.ticker) || asset.live || {}, value = live.price !== undefined ? live.price : asset.price;
   left.append(el("h3", "", asset.name || asset.ticker), el("span", "chip", asset.ticker));
   const price = el("div", "price"), now = el("div", "now");
   now.append(liveNumber("a:" + asset.ticker, value, num), el("span", "cur", asset.currency));
@@ -984,8 +1002,7 @@ function assetCard(asset) {
   };
   kpi("Grille de lecture", "grille", document.createTextNode(asset.score + "/100"), "critères de prudence remplis",
       meter(asset.score, asset.score >= 65 ? "good" : asset.score >= 45 ? "warning" : "serious"));
-  const risk = RISK_TONES[asset.risk_level] || ["", "●"];
-  kpi("Risque", "risque", badge(risk[0], risk[1], asset.risk_level, "small"), "volatilité prévue " + num(asset.volatility_pct, 1) + " % par an");
+  kpi("Risque", "risque", riskBadge(asset.risk_level), "volatilité prévue " + num(asset.volatility_pct, 1) + " % par an");
   const month = (asset.ranges || []).find(r => r.horizon === "1 mois");
   if (month) kpi("Fourchette à 1 mois", "fourchette", document.createTextNode(signed(month.low_pct, 1) + " / " + signed(month.high_pct, 1) + " %"),
                  "de " + num(month.low) + " à " + num(month.high));
@@ -996,11 +1013,16 @@ function assetCard(asset) {
 
   card.append(priceChart(asset));
   const coneTitle = el("div", "chart-title"); coneTitle.append(el("b", "", "Où le cours peut aller"), el("span", "", "4 fois sur 5, d'ici 12 mois"));
+  const liveNow = quotes.get(asset.ticker) || asset.live || {};
+  const coneBase = asset.as_of && typeof liveNow.price === "number" && Math.abs(liveNow.price / asset.price - 1) > 0.0005
+    ? el("p", "note", "L'éventail part de la clôture du " + dayLabel(asset.as_of) + " (" + num(asset.price) + " " + asset.currency + "), sur laquelle les fourchettes sont calculées. "
+        + "Le cours du moment, affiché en haut de la fiche, est de " + num(liveNow.price) + " " + asset.currency + ".") : null;
   const key = el("div", "legend");
   [["swatch up", "hausse possible"], ["swatch down", "baisse possible"], ["swatch past", "cours des 6 derniers mois"]].forEach(([cls, text]) => {
     const item = el("span"); item.append(el("i", cls), document.createTextNode(text)); key.append(item); });
-  card.append(coneTitle, responsive((width, moving) => coneChart(asset, width, moving), firstRender), key,
-              el("p", "note", "L'éventail s'élargit avec le temps : plus l'échéance est lointaine, plus le cours peut s'éloigner. Il ne dit pas dans quel sens il ira. Survolez ou touchez une échéance pour lire les deux bornes."));
+  card.append(coneTitle, responsive((width, moving) => coneChart(asset, width, moving), firstRender), key);
+  if (coneBase) card.append(coneBase);
+  card.append(el("p", "note", "L'éventail s'élargit avec le temps : plus l'échéance est lointaine, plus le cours peut s'éloigner. Il ne dit pas dans quel sens il ira. Survolez ou touchez une échéance pour lire les deux bornes."));
   if ((asset.ranges || []).some(r => r.calibrated === false))
     card.append(el("p", "note", "Points creux : peu d'historique à cette échéance, bornes surtout tirées d'une référence multi-actifs."));
 
@@ -1026,17 +1048,29 @@ function render() {
   current = new Map();
   document.getElementById("cadence").textContent = data.refresh_minutes;
 
+  // Un même actif peut figurer dans les repères de marché et dans les actifs suivis, relevés à quelques secondes
+  // d'écart : la page ne garde qu'un cours par actif, le plus récent, et l'affiche partout.
+  quotes = new Map();
+  const offer = (ticker, q) => { if (!q || typeof q.price !== "number") return; const held = quotes.get(ticker);
+    if (!held || String(q.time || "") > String(held.time || "")) quotes.set(ticker, q); };
+  (data.markets || []).forEach(m => offer(m.ticker, m));
+  (data.assets || []).forEach(a => offer(a.ticker, a.live));
   const markets = document.getElementById("markets"); markets.replaceChildren();
   data.markets.forEach(m => {
-    const node = tile(m.label, liveNumber("m:" + m.ticker, m.price, num), changeNode(m.change_pct)), spark = miniSpark(m.spark);
-    if (spark) { const row = el("div", "row"), value = node.querySelector(".value"); value.replaceWith(row); row.append(value, spark); }
-    const state = el("span", "session" + (m.session_open ? " open" : "")); state.title = m.session_open ? "marché ouvert" : "marché fermé";
+    const q = quotes.get(m.ticker) || m, neutral = NEUTRAL_MARKETS.has(m.ticker);
+    const node = tile(m.label, liveNumber("m:" + m.ticker, q.price, num), changeNode(q.change_pct, neutral)), spark = miniSpark(m.spark, true);
+    if (spark) { const row = el("div", "row"), value = node.querySelector(".value"), box = el("div", "spark-box");
+      const cap = el("small", "", (m.spark || []).length + " j"); cap.title = "Courbe des " + (m.spark || []).length + " dernières séances";
+      box.append(spark, cap); value.replaceWith(row); row.append(value, box); }
+    const state = el("span", "session" + (q.session_open ? " open" : "")); state.title = q.session_open ? "marché ouvert" : "marché fermé";
     node.querySelector(".label").prepend(state);
-    node.title = (MARKET_HELP[m.ticker] ? MARKET_HELP[m.ticker] + " " : "") + "Cours de " + hour(m.time) + (m.session_open ? ", marché ouvert." : ", marché fermé.");
+    node.title = (MARKET_HELP[m.ticker] ? MARKET_HELP[m.ticker] + " " : "") + "Cours de " + hour(q.time) + (q.session_open ? ", marché ouvert." : ", marché fermé.")
+      + (neutral ? " Sa variation est affichée sans couleur : ce n'est pas un actif, sa hausse n'est ni bonne ni mauvaise en soi." : "")
+      + " La petite courbe couvre les " + (m.spark || []).length + " dernières séances.";
     markets.append(node);
   });
-  const open = data.markets.filter(m => m.session_open).length;
-  document.getElementById("markets-sub").textContent = open + " marché(s) ouvert(s) sur " + data.markets.length;
+  const open = data.markets.filter(m => (quotes.get(m.ticker) || m).session_open).length;
+  document.getElementById("markets-sub").textContent = plural(open, "marché ouvert", "marchés ouverts") + " sur " + data.markets.length;
   stagger(markets);
 
   const alertSection = document.getElementById("alerts-section"), alertList = document.getElementById("alerts");
@@ -1048,7 +1082,7 @@ function render() {
   const assets = document.getElementById("assets"); assets.replaceChildren();
   if (!data.assets.length) assets.append(el("div", "card empty", "Aucun actif n'a pu être calculé."));
   data.assets.forEach(a => assets.append(assetCard(a)));
-  document.getElementById("assets-sub").textContent = data.assets.length + " actif(s) · données de " + hour(data.generated_at);
+  document.getElementById("assets-sub").textContent = plural(data.assets.length, "actif", "actifs") + " · données de " + hour(data.generated_at);
   stagger(assets);
   const errors = document.getElementById("errors"); errors.replaceChildren();
   Object.entries(data.errors || {}).forEach(([ticker, message]) => errors.append(el("p", "note", ticker + " : indisponible (" + message + ")")));
@@ -1063,7 +1097,11 @@ function renderWatch() {
   section.hidden = !w; list.replaceChildren();
   if (!w) return;
   const tones = { "important": ["serious", "▼"], "à surveiller": ["warning", "▲"] };
-  (w.signals || []).forEach(s => {
+  const ranked = (w.signals || []).slice().sort((x, y) => (y.niveau === "important") - (x.niveau === "important") || String(y.at).localeCompare(String(x.at)));
+  const top = [], rest = [], shownAssets = new Set();
+  ranked.forEach(s => { if (top.length < 3 && !shownAssets.has(s.ticker)) { top.push(s); shownAssets.add(s.ticker); } else rest.push(s); });
+  const more = el("ul", "plain");
+  [[top, list], [rest, more]].forEach(([group, target]) => group.forEach(s => {
     const li = el("li"), tone = tones[s.niveau] || ["", "●"];
     li.append(badge(tone[0], tone[1], s.niveau, "small"), el("strong", "", s.name + " "), el("span", "muted", "· " + hour(s.at)), el("div", "", s.resume));
     (s.titres || []).forEach(t => {
@@ -1072,14 +1110,15 @@ function renderWatch() {
       else line.append(el("span", "", t.title));
       line.append(el("span", "", " — " + t.source)); li.append(line);
     });
-    list.append(li);
-  });
+    target.append(li);
+  }));
+  if (rest.length) { const li = el("li"); li.append(foldable("Voir tout (" + plural(rest.length, "autre signalement", "autres signalements") + ")", more)); list.append(li); }
   if (!(w.signals || []).length) list.append(el("li", "muted", "Aucun événement notable détecté pour l'instant sur les actifs suivis."));
   const count = (w.signals || []).length;
-  document.getElementById("watch-sub").textContent = (count ? count + " signalement(s) · " : "") + "dernière lecture à " + hour(w.checked_at);
+  document.getElementById("watch-sub").textContent = (count ? plural(count, "signalement", "signalements") + " · " : "") + "dernière lecture à " + hour(w.checked_at);
   const usage = (data.api && data.api.watch) || null;
   document.getElementById("watch-note").textContent = "Un modèle ne lit que les titres nouveaux ; il ne voit pas les articles et peut se tromper."
-    + (usage ? " Ce mois-ci : " + usage.calls + " appel(s) du petit modèle (veille et résumé de marché), " + num(usage.cost_usd, 3) + " $." : "")
+    + (usage ? " Ce mois-ci : " + plural(usage.calls, "appel", "appels") + " du petit modèle (veille et résumé de marché), " + num(usage.cost_usd, 3) + " $." : "")
     + (w.telegram ? " Les signalements importants sont aussi envoyés sur Telegram." : " Telegram n'est pas configuré : les signalements n'apparaissent qu'ici.")
     + ((w.notes || []).length ? " " + w.notes.join(" ") : "");
 }
@@ -1112,8 +1151,9 @@ function renderSummary() {
   const list = document.getElementById("summary-points"); list.replaceChildren();
   (s.points || []).forEach(point => list.append(el("li", "", point)));
   document.getElementById("summary-sub").textContent = "d'après le catalogue de " + hour(s.catalogue_at);
+  document.getElementById("summary-note").title = s.source === "modèle" && s.model ? "Modèle utilisé : " + s.model : "";
   document.getElementById("summary-note").textContent = (s.source === "modèle"
-    ? "Écrit par un petit modèle (" + (s.model || "modèle") + ") à partir des seuls chiffres du catalogue ; chaque chiffre cité a été vérifié par le code. "
+    ? "Écrit par un modèle d'IA à partir des seuls chiffres du catalogue ; chaque chiffre cité a été vérifié par le code. "
     : "Écrit par le calcul, sans modèle. " + (s.note ? s.note + " " : ""))
     + "Il décrit ce qui s'est passé et ne prévoit rien. Cliquez sur un actif du catalogue pour sa fiche détaillée.";
 }
@@ -1182,7 +1222,7 @@ function renderRadar() {
     box.append(card);
   });
   if (!shown.length) box.append(el("div", "card empty", radarDomain === "*" ? "Aucun événement en cours ne touche vos actifs suivis, selon la carte de liens." : "Aucun événement repéré dans ce domaine pour l'instant."));
-  document.getElementById("radar-sub").textContent = radar.events.length + " événement(s) en cours · lecture de " + hour(radar.generated_at);
+  document.getElementById("radar-sub").textContent = plural(radar.events.length, "événement", "événements") + " en cours · lecture de " + hour(radar.generated_at);
 
   const table = document.getElementById("radar-measures"), empty = document.getElementById("radar-measures-empty"); table.replaceChildren();
   const rows = (radar.measures || []).filter(m => m.horizon === 5).concat((radar.measures || []).filter(m => m.horizon !== 5));
@@ -1192,11 +1232,11 @@ function renderRadar() {
     const head = el("tr"); ["Type d'événement", "Canal", "Sens supposé", "Après", "Hypothèses mesurées", "Dans le sens supposé", "Mouvements inhabituels", "Lecture"].forEach((t, i) => head.append(el("th", i > 2 && i < 7 ? "n" : "", t)));
     table.append(head);
     rows.forEach(m => { const tr = el("tr");
-      tr.append(el("td", "", m.type), el("td", "", m.channel), el("td", "", m.direction), el("td", "n", m.horizon + " séance(s)"), el("td", "n", String(m.n)),
+      tr.append(el("td", "", m.type), el("td", "", m.channel), el("td", "", m.direction), el("td", "n", plural(m.horizon, "séance", "séances")), el("td", "n", String(m.n)),
                 el("td", "n", m.match_pct === null || m.match_pct === undefined ? "—" : m.match_pct + " %"), el("td", "n", m.unusual_pct + " %"), el("td", m.reading === "trop tôt" ? "muted" : "", m.reading));
       table.append(tr); });
   }
-  document.getElementById("radar-measures-sub").textContent = radar.tracked + " événement(s) suivis · un lien n'est qualifié qu'à partir de " + radar.min_measures + " hypothèses mesurées";
+  document.getElementById("radar-measures-sub").textContent = plural(radar.tracked, "événement suivi", "événements suivis") + " · un lien n'est qualifié qu'à partir de " + radar.min_measures + " hypothèses mesurées";
   document.getElementById("radar-note").textContent = "« Dans le sens supposé » : part des cas où le cours est allé dans le sens que la carte de liens suppose ; par simple hasard, on attend environ une fois sur deux. "
     + "« Mouvements inhabituels » : part des cas où l'actif est sorti de sa fourchette habituelle ; par simple hasard, environ une fois sur cinq. "
     + "Tant qu'un lien ne s'écarte pas nettement de ces repères sur assez de cas, il n'a rien démontré."
@@ -1211,7 +1251,7 @@ function renderRadarTab() {
   tab.hidden = !brief; moveInk();
   if (!brief) return;
   count.hidden = !brief.events; count.textContent = brief.events;
-  count.title = brief.watchlist ? brief.watchlist + " événement(s) touchent un actif suivi" : "";
+  count.title = brief.watchlist ? (brief.watchlist > 1 ? brief.watchlist + " événements touchent" : "1 événement touche") + " un actif suivi" : "";
   if (radar && radar.generated_at !== brief.generated_at && !document.getElementById("panel-monde").hidden) loadRadar();
 }
 /* Sentinelle : dernières rondes (ce qui a été relevé, trié, analysé, contredit) et ce qui attend d'être examiné. */
@@ -1257,20 +1297,20 @@ function renderBilan() {
   tab.hidden = !b;
   if (!b) return;
   const tiles = document.getElementById("bilan-tiles"); tiles.replaceChildren();
-  tiles.append(tile("Analyses enregistrées", String(b.count), b.judged + " jugée(s) · " + b.waiting + " en attente d'échéance"));
+  tiles.append(tile("Analyses enregistrées", String(b.count), plural(b.judged, "jugée", "jugées") + " · " + b.waiting + " en attente d'échéance"));
   [["7", "à 7 jours"], ["30", "à 30 jours"]].forEach(([key, label]) => {
     const t = b.totals[key] || { n: 0 };
     if (!t.n) { tiles.append(tile("Résultat " + label, "—", "aucune analyse jugée à cet horizon")); return; }
     const gap = t.followed_eur - t.bought_eur, value = el("span", t.followed_eur > 0 ? "up" : t.followed_eur < 0 ? "down" : "", eur(t.followed_eur));
-    tiles.append(tile("En suivant les verdicts " + label, value, t.n + " analyse(s) · un simple achat aurait donné " + eur(t.bought_eur)
+    tiles.append(tile("En suivant les verdicts " + label, value, plural(t.n, "analyse", "analyses") + " · un simple achat aurait donné " + eur(t.bought_eur)
       + " · " + (gap >= 0 ? "les analyses ont fait mieux de " : "manque à gagner de ") + num(Math.abs(gap), 2)));
     tiles.append(tile("Verdicts gagnants " + label, t.wins + " sur " + t.n, "selon la règle de jugement fixée à l'avance", meter(t.wins / t.n * 100, "")));
   });
   stagger(tiles);
-  document.getElementById("bilan-sub").textContent = b.judged + " analyse(s) jugée(s) sur " + b.count;
+  document.getElementById("bilan-sub").textContent = plural(b.judged, "analyse jugée", "analyses jugées") + " sur " + b.count;
   document.getElementById("bilan-stake").textContent = "mise fictive de " + num(b.stake, 0) + " par analyse, dans la devise de l'actif";
   document.getElementById("bilan-note").textContent = "Chaque analyse est comparée à ce que le marché a réellement fait, à 7 puis à 30 jours. "
-    + (b.judged < b.min_for_rules ? "Avec " + b.judged + " analyse(s) jugée(s), ce bilan ne permet encore aucune conclusion : il en faut environ " + b.min_for_rules
+    + (b.judged < b.min_for_rules ? "Avec " + plural(b.judged, "analyse jugée", "analyses jugées") + ", ce bilan ne permet encore aucune conclusion : il en faut environ " + b.min_for_rules
       + " avant d'en tirer une règle. Une erreur isolée n'est pas un biais." : "Le nombre d'analyses jugées permet de commencer à chercher des régularités, à confirmer avant tout réglage.");
 
   const table = document.getElementById("bilan-table"); table.replaceChildren();
@@ -1323,7 +1363,7 @@ function renderWorkflows() {
     table.append(tr);
   });
   const failed = state.runs.filter(run => run.conclusion === "failure" || run.conclusion === "timed_out").length;
-  document.getElementById("workflows-sub").textContent = failed ? failed + " exécution(s) en échec dans ce relevé" : "aucun échec dans ce relevé";
+  document.getElementById("workflows-sub").textContent = failed ? plural(failed, "exécution en échec", "exécutions en échec") + " dans ce relevé" : "aucun échec dans ce relevé";
   if (state.errors.length) document.getElementById("workflows-note").textContent = "Relevé incomplet : " + state.errors.join(" ; ");
 }
 
@@ -1343,7 +1383,7 @@ function renderRuns() {
     const cell = el("td", "n", gap === null ? "—" : gap < 60 ? gap + " min" : Math.floor(gap / 60) + " h " + (gap % 60) + " min");
     if (gap !== null && gap > 3 * data.refresh_minutes) cell.classList.add("down"); tr.append(cell);
     tr.append(el("td", "", (run.loop ? "boucle de cadence" : names[run.event] || run.event) + (run.workflow === "Analyse quotidienne" ? " (travail du soir)" : "")));
-    tr.append(el("td", "", (run.number ? "n° " + run.number : "—") + (skipped > 0 ? " · " + skipped + " exécution(s) sans publication avant celle-ci" : "")));
+    tr.append(el("td", "", (run.number ? "n° " + run.number : "—") + (skipped > 0 ? " · " + plural(skipped, "exécution", "exécutions") + " sans publication avant celle-ci" : "")));
     table.append(tr);
   });
   const sorted = gaps.slice().sort((a, b) => a - b), median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
@@ -1374,10 +1414,10 @@ function renderApi() {
   box.append(tile("OpenRouter — solde du compte", hasBalance ? liveNumber("balance", account.balance, v => money(v, "USD")) : "—",
                   hasBalance ? "lu en direct chez OpenRouter" : "clé absente ou solde illisible",
                   hasBalance ? meter(Math.min(account.balance / 5 * 100, 100), account.balance < 1.5 ? "serious" : "good") : null));
-  box.append(tile("OpenRouter — dépensé par l'outil", money(or.days_30, "USD"), "30 jours · " + or.calls + " appel(s) · aujourd'hui " + money(or.today, "USD")));
-  box.append(tile("Anthropic — dépensé par l'outil", money(an.days_30, "USD"), "30 jours, estimation · " + an.calls + " appel(s) · aujourd'hui " + money(an.today, "USD")));
+  box.append(tile("OpenRouter — dépensé par l'outil", money(or.days_30, "USD"), "30 jours · " + plural(or.calls, "appel", "appels") + " · aujourd'hui " + money(or.today, "USD")));
+  box.append(tile("Anthropic — dépensé par l'outil", money(an.days_30, "USD"), "30 jours, estimation · " + plural(an.calls, "appel", "appels") + " · aujourd'hui " + money(an.today, "USD")));
   if (api.watch) box.append(tile("Veille et résumé de marché — ce mois", num(api.watch.cost_usd, 3) + " $",
-                  api.watch.calls + " appel(s) du petit modèle" + (api.watch.model ? " · " + api.watch.model : ""),
+                  plural(api.watch.calls, "appel", "appels") + " du petit modèle" + (api.watch.model ? " · " + api.watch.model : ""),
                   api.watch.budget_usd > 0 ? meter(api.watch.cost_usd / api.watch.budget_usd * 100, "") : null));
   stagger(box);
   document.getElementById("api-sub").textContent = "mois de " + new Date(st.month + "-15").toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
@@ -1489,7 +1529,7 @@ function analysisCard(a) {
   view("essentiel", "L'essentiel", () => {
     const box = el("div"), facts = el("div", "facts");
     if (b.question) box.append(callout("Votre question", b.question, "info"));
-    if (b.risk_level) facts.append(fact("Risque, selon l'avocat du diable", badge(toneOf(b.risk_level), toneOf(b.risk_level) === "serious" ? "▼" : toneOf(b.risk_level) === "warning" ? "▲" : "✓", b.risk_level, "small")));
+    if (b.risk_level) facts.append(fact("Risque, selon l'avocat du diable", riskBadge(b.risk_level)));
     if (b.news.available && b.news.sentiment) facts.append(fact("Ton des actualités", badge(toneOf(b.news.sentiment), toneOf(b.news.sentiment) === "serious" ? "▼" : toneOf(b.news.sentiment) === "good" ? "✓" : "●", b.news.sentiment, "small"),
                                                     b.news.headlines ? b.news.headlines + " titres lus" : ""));
     if (b.size) facts.append(fact("Taille de position", document.createTextNode(b.size.charAt(0).toUpperCase() + b.size.slice(1)),
@@ -1577,7 +1617,7 @@ function levelCards(holder, budget) {
     head.append(document.createTextNode(text[0]), el("span", "n", "≈ " + num(level.cost_usd, 2) + " $"));
     col.append(head, el("div", "muted", text[1]));
     col.lastChild.style.fontSize = ".86rem";
-    const line = el("div", "", level.available ? "Environ " + level.possible + " analyse(s) possibles avec ce qui reste" : "Indisponible : " + level.why);
+    const line = el("div", "", level.available ? "Environ " + plural(level.possible, "analyse possible", "analyses possibles") + " avec ce qui reste" : "Indisponible : " + level.why);
     line.style.cssText = "font-size:.9rem;font-weight:600;margin-top:8px"; if (!level.available) line.classList.add("down");
     col.append(line);
     if (level.level === "approfondie" && level.available && !level.other_family)
@@ -1602,7 +1642,7 @@ function renderBudget() {
   tiles.append(tile("Analyses automatiques", budget.automatic.allowed ? "autorisées" : "en pause",
     budget.automatic.allowed ? "au niveau « " + budget.automatic.level + " », hors réserve" : "le surplus hors réserve ne suffit pas aujourd'hui"));
   stagger(tiles);
-  document.getElementById("budget-sub").textContent = budget.days_left + " jour(s) avant le renouvellement du mois";
+  document.getElementById("budget-sub").textContent = plural(budget.days_left, "jour", "jours") + " avant le renouvellement du mois";
   document.getElementById("budget-note").textContent = "Coûts estimés d'après les appels réellement facturés quand il y en a assez, sinon d'après les tarifs publics. "
     + "Le reste Anthropic est calculé (crédits du mois moins ce que cet outil a compté) : le solde exact se lit dans la console Anthropic. "
     + "Au lancement, « auto » sert le niveau standard, ou le niveau inférieur si les crédits ne suffisent plus, et l'écrit dans le rapport.";
@@ -1697,7 +1737,7 @@ function renderCatalogue() {
   });
   if (!rows.length) { const tr = el("tr"), td = el("td", "empty", "Aucun actif ne correspond à cette recherche."); td.colSpan = 11; tr.append(td); body.append(tr); }
   body.classList.remove("rows-in"); void body.offsetWidth; body.classList.add("rows-in");
-  document.getElementById("cat-count").textContent = rows.length + " actif(s) sur " + catalogue.assets.length;
+  document.getElementById("cat-count").textContent = plural(rows.length, "actif", "actifs") + " sur " + catalogue.assets.length;
   document.querySelectorAll("#cat-table th[data-key]").forEach(th => th.setAttribute("aria-sort",
     th.dataset.key === catSort.key ? (catSort.dir > 0 ? "ascending" : "descending") : "none"));
 }

@@ -93,7 +93,7 @@
       const heading = /^(#{1,4})\s+(.*)$/.exec(line);
       if (heading) { const h = el(heading[1].length <= 2 ? "h3" : "h4"); inline(heading[2], h); out.append(h); i++; continue; }
       if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes("-")) {
-        const wrap = el("div", "scroll"), table = el("table"), head = el("tr");
+        const wrap = el("div", "chat-scroll"), table = el("table"), head = el("tr");
         cells(line).forEach(c => { const th = el("th"); inline(c, th); head.append(th); }); table.append(head); i += 2;
         while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { const tr = el("tr"); cells(lines[i]).forEach(c => { const td = el("td"); inline(c, td); tr.append(td); }); table.append(tr); i++; }
         wrap.append(table); out.append(wrap); continue;
@@ -362,7 +362,7 @@
   const launch = el("button", "chat-launch"); launch.type = "button"; launch.setAttribute("aria-expanded", "false"); launch.setAttribute("aria-controls", "chat-panel");
   launch.append(svg(ICON.spark), document.createTextNode("Assistant"));
   const panel = el("section", "chat-panel" + (prefs.wide ? " wide" : "")); panel.id = "chat-panel"; panel.hidden = true; panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "Assistant du tableau de bord");
-  const head = el("header", "chat-head"), who = el("div", "who"), dot = el("span", "chat-dot"); dot.append(svg(ICON.spark)); who.append(dot, document.createTextNode("Assistant"));
+  const head = el("header", "chat-head"), who = el("div", "chat-who"), dot = el("span", "chat-dot"); dot.append(svg(ICON.spark)); who.append(dot, document.createTextNode("Assistant"));
   const modelButton = el("button", "chat-model"); modelButton.type = "button"; modelButton.setAttribute("aria-haspopup", "menu"); modelButton.setAttribute("aria-expanded", "false");
   const iconButton = (icon, label, action) => { const b = el("button", "chat-icon"); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.append(svg(ICON[icon])); b.addEventListener("click", action); return b; };
   const menu = el("div", "chat-menu"); menu.hidden = true; menu.setAttribute("role", "menu");
@@ -392,12 +392,12 @@
     MODELS.forEach((m, i) => {
       if (m.divider) menu.append(el("hr"));
       const b = el("button"); b.type = "button"; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(m.id === current.id));
-      const text = el("span"); text.append(el("span", "name", m.label), el("span", "hint", `${m.hint} · ${usd(m.price[0], 2)} / ${usd(m.price[1], 2)} par million`));
-      b.append(text, el("span", "end", m.id === current.id ? "✓" : String(i + 1)));
+      const text = el("span"); text.append(el("span", "chat-name", m.label), el("span", "chat-hint", `${m.hint} · ${usd(m.price[0], 2)} / ${usd(m.price[1], 2)} par million`));
+      b.append(text, el("span", "chat-end", m.id === current.id ? "✓" : String(i + 1)));
       b.addEventListener("click", () => { prefs.model = m.id; savePrefs(); closeMenu(); render(); input.focus(); });
       menu.append(b);
     });
-    menu.append(el("hr"), el("div", "label", "Effort de réflexion"));
+    menu.append(el("hr"), el("div", "chat-label", "Effort de réflexion"));
     const seg = el("div", "chat-seg");
     EFFORTS.forEach(([value, label]) => { const b = el("button", "", label); b.type = "button"; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(prefs.effort === value));
       b.addEventListener("click", () => { prefs.effort = value; savePrefs(); renderMenu(); renderHead(); }); seg.append(b); });
@@ -405,7 +405,7 @@
     const web = el("button"); web.type = "button"; web.setAttribute("role", "menuitemcheckbox");
     const webOk = route(current) === "anthropic";
     web.setAttribute("aria-checked", String(prefs.web && webOk)); web.disabled = !webOk;
-    const wt = el("span"); wt.append(el("span", "name", "Recherche web"), el("span", "hint", webOk ? "Environ 0,01 $ par recherche, en plus de la réponse" : "Avec les modèles Claude et votre clé Anthropic"));
+    const wt = el("span"); wt.append(el("span", "chat-name", "Recherche web"), el("span", "chat-hint", webOk ? "Environ 0,01 $ par recherche, en plus de la réponse" : "Avec les modèles Claude et votre clé Anthropic"));
     web.append(wt, el("span", "chat-switch"));
     web.addEventListener("click", () => { prefs.web = !prefs.web; savePrefs(); renderMenu(); renderHead(); });
     menu.append(web);
@@ -424,26 +424,40 @@
   function renderSettings() {
     const box = el("div", "chat-settings");
     box.append(el("h3", "", "Clés et réglages"));
-    box.append(el("p", "", "Vos clés restent dans ce navigateur. Elles ne sont ni dans la page, ni dans le dépôt, ni envoyées ailleurs qu'au service qu'elles ouvrent (api.anthropic.com ou openrouter.ai)."));
+    box.append(el("p", "", "Ce sont les mêmes clés que celles de votre secret GitHub « API ». Collez-en le contenu dans l'un des deux champs : chaque clé est reconnue à son préfixe et rangée à sa place. "
+      + "Elles restent dans ce navigateur : ni dans la page, ni dans le dépôt, ni envoyées ailleurs qu'au service qu'elles ouvrent (api.anthropic.com ou openrouter.ai)."));
     const field = (name, label, prefix, hint) => {
       const l = el("label", "", label), i = el("input"); i.type = "password"; i.autocomplete = "off"; i.spellcheck = false; i.placeholder = prefix + "…"; i.value = keys.read(name);
-      const state = el("div", "state", hint); l.htmlFor = i.id = "chat-cle-" + name;
-      i.addEventListener("input", () => { const v = i.value.trim(); state.className = "state" + (!v ? "" : v.startsWith(prefix) ? " ok" : " bad");
+      const state = el("div", "chat-state", hint); l.htmlFor = i.id = "chat-cle-" + name;
+      i.addEventListener("input", () => { const v = i.value.trim(); state.className = "chat-state" + (!v ? "" : v.startsWith(prefix) ? " is-ok" : " is-bad");
         state.textContent = !v ? hint : v.startsWith(prefix) ? "Format reconnu." : `Une clé de ce service commence par « ${prefix} ».`; });
       box.append(l, i, state); return i;
     };
     const anthropic = field("anthropic", "Clé Anthropic (modèles Claude)", "sk-ant-", "Pour Haiku, Sonnet, Opus et la recherche web.");
     const openrouter = field("openrouter", "Clé OpenRouter (GPT-6.3 Astra, Gemini)", "sk-or-", "Sert aussi aux modèles Claude si la clé Anthropic manque.");
-    const check = el("label", "check"), remember = el("input"); remember.type = "checkbox"; remember.checked = keys.remembered();
-    check.append(remember, document.createTextNode("Se souvenir de mes clés sur cet appareil"));
+    // Un texte collé qui contient les deux clés (comme le secret « API ») : chacune va dans son champ.
+    const sort = (text, target) => {
+      const ant = /sk-ant-[A-Za-z0-9_\-]+/.exec(text), or = /sk-or-[A-Za-z0-9_\-]+/.exec(text);
+      if (!ant && !or) return false;
+      if (ant) anthropic.value = ant[0]; if (or) openrouter.value = or[0];
+      if (target === anthropic && !ant) anthropic.value = ""; if (target === openrouter && !or) openrouter.value = "";
+      [anthropic, openrouter].forEach(i => i.dispatchEvent(new Event("input"))); return true;
+    };
+    [anthropic, openrouter].forEach(i => i.addEventListener("paste", event => {
+      const text = (event.clipboardData || window.clipboardData).getData("text");
+      if (/sk-(ant|or)-/.test(text) && (text.trim().length > 120 || /\s/.test(text.trim()) || (i === anthropic) !== text.trim().startsWith("sk-ant-")) && sort(text, i)) event.preventDefault();
+    }));
+    const check = el("label", "chat-check"), remember = el("input"); remember.type = "checkbox"; remember.checked = keys.remembered();
+    check.append(remember, el("span", "", "Se souvenir de mes clés sur cet appareil (pour ne plus les saisir)"));
     box.append(check, el("p", "", "Décoché : les clés sont oubliées à la fermeture de l'onglet. Coché : elles restent sur cet appareil, à éviter sur un ordinateur partagé. Dans les deux cas, préférez des clés dédiées, avec une limite de dépense réglée chez Anthropic et OpenRouter."));
     const capLabel = el("label", "", "Plafond de dépense de l'assistant, par jour (en dollars)"), cap = el("input"); cap.type = "number"; cap.min = "0.05"; cap.step = "0.05"; cap.value = String(prefs.capUsd);
     capLabel.htmlFor = cap.id = "chat-plafond";
-    box.append(capLabel, cap, el("div", "state", "Une fois atteint, l'assistant ne répond plus jusqu'au lendemain. Ces dépenses ne figurent pas dans l'onglet « Clés et dépenses » : elles partent de ce navigateur."));
-    const row = el("div", "row"), save = el("button", "btn", "Enregistrer"), wipe = el("button", "btn ghost", "Effacer mes clés");
+    box.append(capLabel, cap, el("div", "chat-state", "Une fois atteint, l'assistant ne répond plus jusqu'au lendemain. Ces dépenses ne figurent pas dans l'onglet « Clés et dépenses » : elles partent de ce navigateur."));
+    const row = el("div", "chat-row"), save = el("button", "btn", "Enregistrer"), wipe = el("button", "btn ghost", "Effacer mes clés");
     save.type = wipe.type = "button";
     save.addEventListener("click", () => {
-      keys.write("anthropic", anthropic.value.trim(), remember.checked); keys.write("openrouter", openrouter.value.trim(), remember.checked);
+      const pick = (value, pattern) => { const found = pattern.exec(value); return found ? found[0] : value.trim(); };
+      keys.write("anthropic", pick(anthropic.value, /sk-ant-[A-Za-z0-9_\-]+/), remember.checked); keys.write("openrouter", pick(openrouter.value, /sk-or-[A-Za-z0-9_\-]+/), remember.checked);
       const value = parseFloat(cap.value); if (isFinite(value) && value > 0) prefs.capUsd = Math.round(value * 100) / 100; savePrefs();
       view = "fil"; render(); input.focus();
     });
@@ -455,7 +469,7 @@
   const SUGGESTIONS = ["Résume l'état du marché ce matin, en trois points.", "Que conclut la dernière analyse avancée, et qu'est-ce qui la ferait changer d'avis ?",
                        "Quels actifs du catalogue ont le plus bougé sur un mois ?", "Explique-moi la fourchette à un mois de mes actifs suivis."];
   function renderEmpty() {
-    const box = el("div", "chat-empty"), big = el("div", "big"); big.append(svg(ICON.spark));
+    const box = el("div", "chat-empty"), big = el("div", "chat-big"); big.append(svg(ICON.spark));
     const ready = !!route(modelOf(prefs.model));
     box.append(big, el("h3", "", ready ? "Que voulez-vous savoir ?" : "Pour commencer, ajoutez une clé"),
       el("p", "", ready ? "Je réponds à partir des données de ce tableau de bord : cours, fourchettes, analyses, sentinelle, catalogue."
@@ -470,9 +484,9 @@
     line.append(el("span", "", meta.label + (meta.via ? " · " + meta.via : "")), el("span", "", `${(meta.tokensIn || 0).toLocaleString("fr-FR")} → ${(meta.tokensOut || 0).toLocaleString("fr-FR")} jetons`),
       el("span", "", (meta.estimated ? "≈ " : "") + usd(meta.cost || 0, 4)));
     if (meta.searches) line.append(el("span", "", meta.searches + " recherche(s) web"));
-    if (meta.cut) line.append(el("span", "warn", "réponse coupée à la longueur maximale"));
-    if (meta.stopped) line.append(el("span", "warn", "arrêtée"));
-    if ((meta.unverified || []).length) { const w = el("span", "warn", `chiffres absents des données transmises, à vérifier : ${meta.unverified.slice(0, 6).join(" ; ")}`); w.title = "Ces nombres figurent dans la réponse mais pas dans les données fournies au modèle."; line.append(w); }
+    if (meta.cut) line.append(el("span", "chat-warn", "réponse coupée à la longueur maximale"));
+    if (meta.stopped) line.append(el("span", "chat-warn", "arrêtée"));
+    if ((meta.unverified || []).length) { const w = el("span", "chat-warn", `chiffres absents des données transmises, à vérifier : ${meta.unverified.slice(0, 6).join(" ; ")}`); w.title = "Ces nombres figurent dans la réponse mais pas dans les données fournies au modèle."; line.append(w); }
     return line;
   }
   function messageNode(turn) {

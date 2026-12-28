@@ -238,3 +238,20 @@ def test_memoire_conservee_prioritaire_sur_la_page_publiee(tmp_path, monkeypatch
     assert watcher.load_state(kept, "https://x/watch.json")[0]["seen"] == {"AAA": ["page"]}
     monkeypatch.setattr(watcher, "load_previous", lambda url, timeout=20, attempts=3: (None, "réponse HTTP 503"))
     assert watcher.load_state(None, "https://x/watch.json") == (None, "réponse HTTP 503")
+
+
+def test_resume_sans_numero_de_titre():
+    """Le lecteur ne voit pas la liste numérotée des titres : un résumé ne doit pas y renvoyer."""
+    tidy = watcher.tidy_summary
+    assert tidy("Le titre 7 indique que Mt. Gox a de nouveau déplacé du bitcoin, un mouvement de plus.") == "Mt. Gox a de nouveau déplacé du bitcoin, un mouvement de plus."
+    assert tidy("Les titres 2 et 5 rapportent qu'une amende de plusieurs millions a été prononcée.") == "Une amende de plusieurs millions a été prononcée."
+    assert tidy("Un titre signale des transferts de bitcoins par Metaplanet sur deux jours.") == "Des transferts de bitcoins par Metaplanet sur deux jours."
+    assert tidy("La société publie ses résultats annuels (titre 3), en hausse.") == "La société publie ses résultats annuels, en hausse."
+    assert tidy("La société publie ses résultats, selon les titres 1 et 4.") == "La société publie ses résultats."
+    # Une phrase ordinaire n'est pas touchée, même si elle parle d'un titre boursier.
+    for kept in ("Le titre a perdu du terrain après l'annonce d'un avertissement sur résultats.", "Mt. Gox a transféré des bitcoins.", ""):
+        assert tidy(kept) == kept
+    # Les signalements déjà enregistrés sont nettoyés à la relecture.
+    state = watcher.clean_state({"seen": {}, "signals": [{"ticker": "BTC-USD", "niveau": "à surveiller", "titres": [],
+                                                          "resume": "Le titre 7 indique que Mt. Gox a de nouveau déplacé du bitcoin."}]})
+    assert state["signals"][0]["resume"] == "Mt. Gox a de nouveau déplacé du bitcoin."
