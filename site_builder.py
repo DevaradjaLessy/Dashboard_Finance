@@ -535,6 +535,17 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
         (out / "fonts").mkdir(exist_ok=True)
         for font in fonts.glob("*.woff2"):
             (out / "fonts" / font.name).write_bytes(font.read_bytes())
+    # Assistant de discussion : son code, son apparence, et la bibliothèque officielle d'Anthropic qu'il charge.
+    # Tout est servi par la page elle-même ; aucun fichier ne contient de clé.
+    for name in ("chat.js", "chat.css"):
+        source = TEMPLATE.parent / name
+        if source.is_file():
+            (out / name).write_bytes(source.read_bytes())
+    vendor = TEMPLATE.parent / "vendor"
+    if vendor.is_dir():
+        (out / "vendor").mkdir(exist_ok=True)
+        for script in vendor.glob("*.js"):
+            (out / "vendor" / script.name).write_bytes(script.read_bytes())
     (out / ".nojekyll").write_text("", encoding="utf-8")  # GitHub Pages sert les fichiers tels quels
     listing = None
     try:  # le catalogue est facultatif : son absence ne doit jamais empêcher la publication de la page

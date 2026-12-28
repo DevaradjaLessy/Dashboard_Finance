@@ -242,6 +242,23 @@ le résultat de chaque étape ; ce compte rendu et le journal des publications (
 d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
 
+**Assistant de discussion** (`site/chat.js`, `site/chat.css`, bouton « Assistant » en bas de la page). Une fenêtre
+de discussion qui répond à partir des données du tableau de bord : cours, fourchettes, analyses, sentinelle,
+catalogue. Quand la question cite un actif, sa fiche est jointe ; quand elle porte sur l'ensemble du marché, le
+catalogue l'est. Modèle par défaut : Claude Haiku 5.5 ; le sélecteur propose aussi Sonnet 5.6, Opus 5.6,
+GPT-6.3 Astra et Gemini 3.8 Flash, et choisit le service tout seul (API d'Anthropic pour les modèles Claude,
+OpenRouter pour les autres, ou pour tous si seule la clé OpenRouter est saisie). Recherche web en option, avec
+les modèles Claude.
+
+La page étant statique et publique, elle ne contient aucune clé : l'utilisateur saisit les siennes dans les
+réglages de l'assistant. Elles restent dans son navigateur (oubliées à la fermeture de l'onglet, ou gardées sur
+l'appareil s'il le demande) et ne partent que vers `api.anthropic.com` ou `openrouter.ai`. Les modèles Claude sont
+appelés avec la bibliothèque officielle d'Anthropic, servie par la page elle-même (`site/vendor/`). Garde-fous :
+coût de chaque réponse affiché, plafond de dépense par jour (1 $ par défaut), longueur de réponse bornée, texte
+des modèles jamais interprété comme du code, chiffres d'une réponse absents des données transmises signalés.
+L'assistant reste neutre (aucune recommandation d'achat ou de vente) et ne passe aucun ordre. Ses dépenses
+partent du navigateur : elles ne figurent pas dans l'onglet « Clés et dépenses ».
+
 **Sentinelle et alertes par courriel** (`sentinelle.py`, section « Sentinelle » de l'onglet « Analyses avancées »).
 Une chaîne du moins cher au plus cher, où chaque étape ne part que si la précédente le justifie :
 

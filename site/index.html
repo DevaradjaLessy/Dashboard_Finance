@@ -75,7 +75,9 @@ a { color:var(--accent-text); }
 .brand { display:flex; align-items:center; gap:10px; font-weight:750; letter-spacing:-.015em; font-size:1.08rem; color:var(--text); text-decoration:none; }
 .brand svg { width:28px; height:28px; border-radius:8px; flex:none; }
 .brand small { font-weight:600; color:var(--muted); font-size:.82rem; letter-spacing:0; }
-.bar-right { display:flex; align-items:center; gap:8px; }
+.bar-right { display:flex; align-items:center; gap:8px; min-width:0; max-width:100%; }
+/* Un état long (« il y a 1 j 2 h ») ne doit jamais élargir la page sur un téléphone : il est abrégé par des points de suspension. */
+.bar-right .status { min-width:0; flex:0 1 auto; } #status-text { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .status { display:inline-flex; align-items:center; gap:8px; padding:6px 13px; border-radius:999px; font-size:.86rem; font-weight:600;
   background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow); white-space:nowrap; transition:background-color .3s, border-color .3s, color .3s; }
 .status.stale { background:var(--warning-soft); border-color:var(--warning); color:var(--warning-text); }
@@ -1218,10 +1220,10 @@ function renderSentinel() {
   section.hidden = !s;
   if (!s) return;
   const state = document.getElementById("sentinel-state"); state.replaceChildren();
-  if (!s.active) state.append(callout("Sentinelle arrêtée", "La variable SENTINELLE vaut « arret » : aucune ronde n'est lancée.", "warning"));
+  if (!s.active) state.append(callout("Sentinelle arrêtée", "La variable SENTINELLE vaut « arret » : aucune ronde n'est lancée.", "warn"));
   else if (s.capped) state.append(callout("Plafond du mois atteint : rondes arrêtées", "La sentinelle a dépensé " + num(s.month_cost_usd, 2) + " $ sur "
     + num(s.monthly_budget_usd, 2) + " $. Plus aucun modèle n'est appelé pour les rondes jusqu'au " + s.resumes
-    + " ; un courriel vous en a prévenu. Pour reprendre avant, relevez la variable SENTINEL_MONTHLY_BUDGET_USD.", "warning"));
+    + " ; un courriel vous en a prévenu. Pour reprendre avant, relevez la variable SENTINEL_MONTHLY_BUDGET_USD.", "warn"));
   else if ((s.pending || []).length) state.append(callout("À examiner à la prochaine ronde", s.pending.join(", ") + " — situation inhabituelle relevée dans le catalogue, pas encore présentée au tri.", "info"));
   const table = document.getElementById("sentinel-rounds"); table.replaceChildren();
   const rounds = s.rounds || [];
@@ -1949,6 +1951,10 @@ setInterval(tick, 30 * 1000);
 setInterval(() => { if (!document.getElementById("panel-catalogue").hidden) loadCatalogue(); }, RELOAD_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveInk);
+// Ce que l'assistant de discussion (chat.js) peut lire de la page : les données déjà chargées, rien d'autre.
+window.tableau = { donnees: () => data, catalogue: () => catalogue };
 </script>
+<link rel="stylesheet" href="chat.css">
+<script src="chat.js" defer></script>
 </body>
 </html>

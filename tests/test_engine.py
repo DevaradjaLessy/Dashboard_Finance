@@ -233,7 +233,13 @@ def test_page_web(monkeypatch, tmp_path):
     assert len(payload["markets"]) == len(site_builder.MARKETS) and payload["refresh_minutes"] in (15, 120)
     assert {c["horizon"] for c in payload["calibration"]} <= set(fc.HORIZONS)
     html = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
-    assert 'fetch("data.json?ts="' in html and "<script src=" not in html  # aucune ressource externe
+    import re as _re
+
+    # Aucune ressource externe : les seuls fichiers chargés sont ceux de la page elle-même (l'assistant de discussion).
+    # (icône incluse dans la page et police embarquée mises à part).
+    loaded = [u for u in _re.findall(r'<(?:script|link)[^>]*(?:src|href)="([^"]+)"', html) if not u.startswith("data:")]
+    assert 'fetch("data.json?ts="' in html and sorted(loaded) == ["chat.css", "chat.js", "fonts/inter-latin.woff2"]
+    assert not any(u.startswith(("http", "//")) for u in loaded)
     assert "portfolio" not in json.dumps(payload).lower()  # le portefeuille n'est jamais publié
 
 
@@ -716,3 +722,33 @@ def test_etat_des_automatisations(tmp_path, monkeypatch):
     assert state["runs"][0] == {"workflow": "Cadence de la page", "number": "3", "event": "push", "status": "queued", "conclusion": "", "at": "2026-12-24T08:04:10Z"}
     assert state["runs"][1]["conclusion"] == "success" and len(state["runs"]) == 2
     assert state["errors"] == ["ci.yml | lecture impossible", "HTTP 403  b x /b"]
+
+
+def test_assistant_de_discussion_publie_sans_aucune_cle(monkeypatch, tmp_path):
+    """La page publie l'assistant (code, apparence, bibliothèque officielle d'Anthropic) ; aucun de ces fichiers ne contient de clé."""
+    import re
+
+    import data_provider
+    import site_builder
+
+    monkeypatch.setenv("WATCHLIST", "AAA")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-" + "x" * 40)   # même présentes dans l'environnement,
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-" + "y" * 40)      # les clés ne doivent jamais atteindre la page
+    monkeypatch.setattr(data_provider, "fetch_closed_ohlcv", lambda ticker, **kwargs: (_frame(), "synthétique"))
+    out = tmp_path / "site"
+    site_builder.write_site(out)
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert 'src="chat.js"' in page and 'href="chat.css"' in page and "window.tableau" in page
+    for name in ("chat.js", "chat.css", "vendor/anthropic-sdk.js"):
+        assert (out / name).is_file() and (out / name).stat().st_size > 1000, name
+    secret = re.compile(r"sk-(ant|or)-[A-Za-z0-9_-]{20,}")
+    for published in out.rglob("*"):
+        if published.is_file() and published.suffix in (".js", ".css", ".html", ".json"):
+            assert not secret.search(published.read_text(encoding="utf-8", errors="ignore")), published.name
+    chat = (out / "chat.js").read_text(encoding="utf-8")
+    # Le texte d'un modèle n'est jamais injecté comme du HTML, et le modèle par défaut est le moins cher.
+    assert "innerHTML" not in chat and "outerHTML" not in chat and "insertAdjacentHTML" not in chat and "eval(" not in chat
+    assert 'model: "claude-haiku-5-5"' in chat and "dangerouslyAllowBrowser: true" in chat
+    # Seuls les deux services de modèles sont appelés, et la bibliothèque vient de la page elle-même.
+    hosts = set(re.findall(r"https://([a-z0-9.-]+)/", chat))
+    assert hosts <= {"openrouter.ai", "exemple.fr"} | {"api.anthropic.com"} and 'import("./vendor/anthropic-sdk.js")' in chat
