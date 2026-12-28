@@ -40,7 +40,7 @@
   const keys = {
     saved(name) { return store.get(localStorage, "tb.cle." + name, null) || ""; },
     temporary(name) { return store.get(sessionStorage, "tb.cle." + name, null) || ""; },
-    read(name) { return keys.temporary(name) || keys.saved(name); },
+    read(name) { return keys.temporary(name) || vault.keys[name] || keys.saved(name); },
     hasSaved() { return NAMES.some(n => keys.saved(n)); },
     hasTemporary() { return NAMES.some(n => keys.temporary(n)); },
     setSaved(name, value) { try { if (value) store.set(localStorage, "tb.cle." + name, value); else localStorage.removeItem("tb.cle." + name); } catch { /* stockage refusé */ } },
@@ -48,6 +48,38 @@
     clearTemporary() { NAMES.forEach(n => keys.setTemporary(n, "")); },
     clearAll() { NAMES.forEach(n => { keys.setSaved(n, ""); keys.setTemporary(n, ""); }); },
   };
+  /* Coffre : les clés du dépôt, publiées chiffrées dans cles.json, déverrouillées ici par le code de l'utilisateur.
+     Le déchiffrement se fait dans le navigateur (WebCrypto : PBKDF2-SHA256 puis AES-256-GCM) ; les clés en clair ne
+     sont gardées qu'en mémoire, le temps de la visite. Seul le code peut être retenu sur l'appareil. */
+  const vault = {
+    keys: {}, error: "",
+    code() { return store.get(sessionStorage, "tb.code", null) || store.get(localStorage, "tb.code", null) || ""; },
+    remember(code, onDevice) { store.drop("tb.code"); if (code) store.set(onDevice ? localStorage : sessionStorage, "tb.code", code); },
+    open() { return Object.keys(vault.keys).length > 0; },
+    lock() { vault.keys = {}; store.drop("tb.code"); },
+    async unlock(code) {
+      const bytes = text => Uint8Array.from(atob(text), ch => ch.charCodeAt(0)), utf8 = new TextEncoder();
+      const response = await fetch("cles.json?ts=" + Date.now(), { cache: "no-store" });
+      if (!response.ok) throw new Error("absent");
+      const v = await response.json();
+      if (v.v !== 1 || !(v.iterations >= 100000 && v.iterations <= 5000000)) throw new Error("format");
+      const material = await crypto.subtle.importKey("raw", utf8.encode(code.normalize("NFC").trim()), "PBKDF2", false, ["deriveKey"]);
+      const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: bytes(v.salt), iterations: v.iterations, hash: "SHA-256" }, material, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+      let plain;
+      try { plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes(v.iv), additionalData: utf8.encode("tableau-de-bord/cles/v1") }, key, bytes(v.data)); }
+      catch { throw new Error("code"); }
+      const found = JSON.parse(new TextDecoder().decode(plain)), kept = {};
+      NAMES.forEach(n => { if (typeof found[n] === "string" && found[n]) kept[n] = found[n]; });
+      vault.keys = kept; return true;
+    },
+    // À l'ouverture : si un code est retenu sur l'appareil, le coffre s'ouvre tout seul.
+    async resume() {
+      if (vault.open() || !vault.code()) return;
+      try { await vault.unlock(vault.code()); vault.error = ""; }
+      catch (err) { if (err.message === "code") { vault.error = "Le code retenu sur cet appareil n'ouvre plus le coffre : il a sans doute été changé."; store.drop("tb.code"); } }
+    },
+  };
+  const published = () => { const d = board(); return (d && d.assistant) || {}; };
   const today = () => new Date().toISOString().slice(0, 10);
   function spend() {
     const s = store.get(localStorage, "tb.chat.depense", {});
@@ -390,7 +422,8 @@
 
   function toggle(open) {
     panel.hidden = !open; launch.setAttribute("aria-expanded", String(open));
-    if (open) { lastFocus = document.activeElement; render(); setTimeout(() => input.focus(), 60); }
+    if (open) { lastFocus = document.activeElement; render(); setTimeout(() => input.focus(), 60);
+      if (!vault.open() && vault.code()) vault.resume().then(() => { if (!busy && view === "fil") render(); }); }
     else { closeMenu(); if (lastFocus && lastFocus.focus) launch.focus(); }
   }
   function closeMenu() { menu.hidden = true; modelButton.setAttribute("aria-expanded", "false"); }
@@ -433,14 +466,19 @@
   function renderSettings() {
     const box = el("div", "chat-settings");
     box.append(el("h3", "", "Clés et réglages"));
-    const temporary = keys.hasTemporary(), saved = keys.hasSaved();
+    const temporary = keys.hasTemporary(), opened = vault.open(), saved = keys.hasSaved() || opened, pub = published();
     const status = el("div", "chat-keys " + (temporary ? "is-temp" : saved ? "is-ok" : ""));
     const mask = name => { const v = keys.read(name); return v ? "…" + v.slice(-4) : "aucune"; };
-    status.append(el("strong", "", temporary ? "Autres clés, pour cette session" : saved ? "Vos clés par défaut" : "Aucune clé enregistrée"),
+    status.append(el("strong", "", temporary ? "Autres clés, pour cette session" : opened ? "Les clés de votre dépôt, déverrouillées par votre code" : saved ? "Vos clés par défaut" : "Aucune clé disponible"),
       el("span", "", temporary ? `Anthropic ${mask("anthropic")} · OpenRouter ${mask("openrouter")}. Vos clés par défaut reviendront à la fermeture de l'onglet.`
+                    : opened ? `Anthropic ${mask("anthropic")} · OpenRouter ${mask("openrouter")}. Déchiffrées dans ce navigateur, gardées en mémoire le temps de la visite.`
                     : saved ? `Anthropic ${mask("anthropic")} · OpenRouter ${mask("openrouter")}. Enregistrées sur cet appareil : l'assistant les utilise sans rien vous demander.`
-                    : "Enregistrez vos clés une fois sur cet appareil : l'assistant les utilisera ensuite par défaut."));
+                    : pub.vault ? "Vos clés sont publiées chiffrées avec la page : votre code secret les déverrouille." : "Enregistrez vos clés une fois sur cet appareil : l'assistant les utilisera ensuite par défaut."));
     box.append(status);
+    if (pub.problem) box.append(el("p", "chat-state is-bad", pub.problem));
+    if (opened) { const lock = el("button", "btn ghost", "Verrouiller sur cet appareil"); lock.type = "button"; lock.title = "Oublie le code et les clés déchiffrées sur cet appareil";
+      lock.addEventListener("click", () => { vault.lock(); render(); }); const r = el("div", "chat-row"); r.append(lock); box.append(r); }
+    else if (pub.vault && !temporary) box.append(unlockForm(true));
     if (temporary) { const back = el("button", "btn ghost", saved ? "Revenir à mes clés par défaut" : "Retirer ces clés"); back.type = "button";
       back.addEventListener("click", () => { keys.clearTemporary(); render(); }); const r = el("div", "chat-row"); r.append(back); box.append(r); }
 
@@ -491,19 +529,47 @@
     const end = el("div", "chat-row"), keepCap = el("button", "btn ghost", "Enregistrer le plafond"), wipe = el("button", "btn ghost", "Effacer toutes mes clés de cet appareil");
     keepCap.type = wipe.type = "button";
     keepCap.addEventListener("click", () => { saveCap(); view = "fil"; render(); });
-    wipe.addEventListener("click", () => { keys.clearAll(); render(); });
+    wipe.addEventListener("click", () => { keys.clearAll(); vault.lock(); render(); });
     end.append(keepCap, wipe); box.append(end);
     return box;
   }
 
   const SUGGESTIONS = ["Résume l'état du marché ce matin, en trois points.", "Que conclut la dernière analyse avancée, et qu'est-ce qui la ferait changer d'avis ?",
                        "Quels actifs du catalogue ont le plus bougé sur un mois ?", "Explique-moi la fourchette à un mois de mes actifs suivis."];
+  function unlockForm(compact) {
+    const form = el("form", "chat-unlock"), code = el("input"), go = el("button", "btn", "Déverrouiller"), note = el("div", "chat-state", vault.error || "");
+    code.type = "password"; code.autocomplete = "current-password"; code.placeholder = "Votre code secret"; code.setAttribute("aria-label", "Code secret de l'assistant");
+    go.type = "submit"; if (vault.error) note.className = "chat-state is-bad";
+    const keep = el("label", "chat-check"), box = el("input"); box.type = "checkbox"; box.checked = true;
+    keep.append(box, el("span", "", "Retenir le code sur cet appareil"));
+    form.append(code, go, note); if (!compact) form.append(keep);
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const value = code.value; if (!value.trim()) return;
+      go.disabled = true; note.className = "chat-state"; note.textContent = "Ouverture du coffre…";
+      try { await vault.unlock(value); vault.error = ""; vault.remember(value, box.checked); view = "fil"; render(); input.focus(); }
+      catch (err) {
+        go.disabled = false; note.className = "chat-state is-bad";
+        note.textContent = err.message === "code" ? "Code incorrect." : err.message === "absent" ? "Le coffre n'est pas encore publié : réessayez après la prochaine mise à jour de la page."
+          : "Le coffre n'a pas pu être ouvert sur cet appareil.";
+        code.select();
+      }
+    });
+    return form;
+  }
   function renderEmpty() {
     const box = el("div", "chat-empty"), big = el("div", "chat-big"); big.append(svg(ICON.spark));
-    const ready = !!route(modelOf(prefs.model));
+    const ready = !!route(modelOf(prefs.model)), pub = published();
+    if (!ready && pub.vault) {
+      box.append(big, el("h3", "", "Déverrouillez l'assistant"), el("p", "", "Saisissez votre code secret : vos clés, publiées chiffrées avec la page, sont déchiffrées ici, dans votre navigateur."), unlockForm(false));
+      const other = el("button", "chat-link", "Utiliser d'autres clés à la place"); other.type = "button"; other.addEventListener("click", () => { view = "reglages"; render(); });
+      box.append(other); setTimeout(() => { const i = box.querySelector("input[type=password]"); if (i) i.focus(); }, 80);
+      return box;
+    }
     box.append(big, el("h3", "", ready ? "Que voulez-vous savoir ?" : "Pour commencer, ajoutez une clé"),
       el("p", "", ready ? "Je réponds à partir des données de ce tableau de bord : cours, fourchettes, analyses, sentinelle, catalogue."
                         : "Enregistrez vos clés une fois sur cet appareil : l'assistant les utilisera ensuite par défaut, sans rien vous redemander."));
+    if (!ready && pub.problem) box.append(el("p", "chat-state is-bad", pub.problem));
     if (!ready) { const b = el("button", "btn", "Enregistrer mes clés"); b.type = "button"; b.addEventListener("click", () => { view = "reglages"; render(); }); box.append(b); return box; }
     const chips = el("div", "chat-chips");
     SUGGESTIONS.forEach(text => { const b = el("button", "", text); b.type = "button"; b.addEventListener("click", () => ask(text)); chips.append(b); });
@@ -603,4 +669,6 @@
   document.body.append(launch, panel);
   // Pour les essais automatisés : les fonctions pures, sans rien qui touche aux clés.
   window.assistantTableau = { markdown, unverified, digest, mentioned, modeles: MODELS.map(m => m.id) };
+  // La page prévient quand ses données arrivent : l'accueil de l'assistant se met alors à jour (coffre publié ou non).
+  window.addEventListener("tableau:donnees", () => { if (!panel.hidden && !busy && view === "fil" && !thread.length) render(); });
 })();

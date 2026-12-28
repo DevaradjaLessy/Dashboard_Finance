@@ -152,6 +152,37 @@ def _sentinel(settings: Settings, listing: dict | None, watch: dict | None) -> d
         return None
 
 
+def _vault(out: Path) -> dict:
+    """Coffre de l'assistant : les clés de modèles chiffrées avec le code de l'utilisateur, dans `cles.json`.
+
+    Facultatif et isolé. Sans secret CODE_ASSISTANT, rien n'est publié et l'assistant demande les clés comme
+    avant. Un code trop faible n'est pas utilisé : la raison est affichée, rien n'est publié. Les clés en
+    clair ne sont jamais écrites dans un fichier publié.
+    """
+    target = out / "cles.json"
+    try:
+        import coffre
+        from config import _env
+
+        code = os.environ.get("CODE_ASSISTANT", "")
+        if not code.strip():
+            target.unlink(missing_ok=True)
+            return {"vault": False}
+        problem = coffre.strength_problem(code)
+        keys = {"anthropic": _env("ANTHROPIC_API_KEY"), "openrouter": _env("OPENROUTER_API_KEY")}
+        if problem or not any(keys.values()):
+            target.unlink(missing_ok=True)
+            return {"vault": False, "problem": ("Code de l'assistant refusé : " + problem + ".") if problem
+                    else "Code de l'assistant fourni, mais aucune clé de modèle n'est disponible pour cette publication."}
+        sealed = coffre.seal(keys, code)
+        target.write_text(json.dumps(sealed, separators=(",", ":")), encoding="utf-8")
+        return {"vault": True, "services": sealed["services"]}
+    except Exception as exc:
+        log.warning("coffre de l'assistant non publié : %s", type(exc).__name__)
+        target.unlink(missing_ok=True)
+        return {"vault": False}
+
+
 def _bilan(settings: Settings) -> dict | None:
     """Bilan des analyses face au marché réel, avec le cours du moment pour celles qui ne sont pas encore jugées."""
     try:
@@ -574,6 +605,7 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
         log.warning("catalogue non publié : %s", exc)
     data["radar"] = _radar(out, settings, listing)
     data["sentinel"] = _sentinel(settings, listing, watch)
+    data["assistant"] = _vault(out)
     data["runs"] = _record_run(data["generated_at"])
     data["bilan"] = _bilan(settings)
     data["cadence"] = _cadence_log()

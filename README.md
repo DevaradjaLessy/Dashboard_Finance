@@ -255,7 +255,17 @@ La page étant statique et publique, elle ne contient aucune clé, et ne peut pa
 appareil, dans les réglages de l'assistant : ce sont ses clés par défaut, utilisées ensuite sans rien saisir. Un
 seul collage du contenu du secret range les deux clés. Il peut aussi utiliser d'autres clés, à part, pour la seule
 session en cours, sans effacer celles par défaut. Les clés restent dans le navigateur et ne partent que vers
-`api.anthropic.com` ou `openrouter.ai`. Les modèles Claude sont
+`api.anthropic.com` ou `openrouter.ai`.
+
+*Déverrouillage par code secret* (`coffre.py`, facultatif). Pour ne manipuler aucune clé dans le navigateur :
+créer un secret GitHub `CODE_ASSISTANT` contenant un code secret. À chaque publication, l'automatisation chiffre
+alors les clés du secret `API` avec ce code (PBKDF2-SHA256 à 600 000 tours, puis AES-256-GCM) et publie le
+résultat dans `cles.json`. L'assistant demande le code, déchiffre les clés dans le navigateur et les garde en
+mémoire le temps de la visite ; seul le code peut être retenu sur l'appareil. Limite à connaître : le fichier
+chiffré est public, donc on peut y essayer des codes sans limite de tentatives ; seule la longueur du code
+protège. Un code de moins de 14 caractères, ou fait seulement de chiffres, est refusé et rien n'est publié
+(quatre mots sans rapport entre eux conviennent). Pour tout arrêter : supprimer le secret `CODE_ASSISTANT` ; si
+le code a pu être connu d'un tiers, changer aussi les deux clés chez Anthropic et OpenRouter. Les modèles Claude sont
 appelés avec la bibliothèque officielle d'Anthropic, servie par la page elle-même (`site/vendor/`). Garde-fous :
 coût de chaque réponse affiché, plafond de dépense par jour (1 $ par défaut), longueur de réponse bornée, texte
 des modèles jamais interprété comme du code, chiffres d'une réponse absents des données transmises signalés.

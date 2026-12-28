@@ -97,6 +97,9 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           API: ${{ secrets.API }}  # secret unique contenant les clés (modèles, et Telegram si renseigné)
+          # Code de l'assistant de discussion (facultatif) : s'il existe, les clés ci-dessus sont publiées chiffrées
+          # avec lui dans cles.json, et l'assistant de la page les déverrouille dans le navigateur (coffre.py).
+          CODE_ASSISTANT: ${{ secrets.CODE_ASSISTANT }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           # Veille des actualités : WATCH=0 pour l'arrêter, WATCH_MONTHLY_BUDGET_USD pour son plafond (5 $ par défaut).

@@ -1973,7 +1973,7 @@ async function load(manual) {
     const fresh = await response.json();
     lastOk = Date.now();
     const changed = !data || fresh.generated_at !== data.generated_at, wasLoaded = !!data;
-    if (changed) { data = fresh; render(); if (wasLoaded) toast("Données mises à jour à " + hour(data.generated_at)); }
+    if (changed) { data = fresh; render(); window.dispatchEvent(new Event("tableau:donnees")); if (wasLoaded) toast("Données mises à jour à " + hour(data.generated_at)); }
     else if (manual) toast("Déjà à jour : prochaines données attendues sous " + data.refresh_minutes + " minutes");
   } catch (error) {
     if (!data) document.getElementById("status-text").textContent = "Données indisponibles pour le moment";

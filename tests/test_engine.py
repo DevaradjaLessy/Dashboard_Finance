@@ -752,3 +752,57 @@ def test_assistant_de_discussion_publie_sans_aucune_cle(monkeypatch, tmp_path):
     # Seuls les deux services de modèles sont appelés, et la bibliothèque vient de la page elle-même.
     hosts = set(re.findall(r"https://([a-z0-9.-]+)/", chat))
     assert hosts <= {"openrouter.ai", "exemple.fr"} | {"api.anthropic.com"} and 'import("./vendor/anthropic-sdk.js")' in chat
+
+
+def test_coffre_de_l_assistant(monkeypatch, tmp_path):
+    """Les clés ne sont publiées que chiffrées, avec un code assez long ; un code faible ou absent ne publie rien."""
+    import json
+    import re
+
+    import coffre
+    import data_provider
+    import site_builder
+
+    code = "tulipe orage violon marée"
+    sealed = coffre.seal({"anthropic": "sk-ant-api03-" + "a" * 30, "openrouter": "sk-or-v1-" + "b" * 30, "autre": "ignorée"}, code)
+    assert sealed["cipher"] == "AES-256-GCM" and sealed["iterations"] >= 600_000 and sealed["services"] == ["anthropic", "openrouter"]
+    assert "sk-" not in json.dumps(sealed)                                                   # rien en clair
+    assert coffre.unseal(sealed, code) == {"anthropic": "sk-ant-api03-" + "a" * 30, "openrouter": "sk-or-v1-" + "b" * 30}
+    assert coffre.unseal(sealed, "  " + code + " ") == coffre.unseal(sealed, code)           # espaces autour ignorés
+    with pytest.raises(ValueError, match="code incorrect"):
+        coffre.unseal(sealed, "tulipe orage violon maree")
+    assert coffre.seal({"anthropic": "x" * 20}, code)["data"] != coffre.seal({"anthropic": "x" * 20}, code)["data"]  # sel et vecteur neufs à chaque fois
+    for weak in ("1234", "soleil2024", "12345678901234567", "aaaaaaaaaaaaaaaaaa", ""):
+        assert coffre.strength_problem(weak) is not None
+        with pytest.raises(ValueError):
+            coffre.seal({"anthropic": "sk-ant-x"}, weak)
+    assert coffre.strength_problem(code) is None
+    with pytest.raises(ValueError, match="aucune clé"):
+        coffre.seal({"anthropic": ""}, code)
+
+    # Dans la page : publié seulement avec un code solide ; jamais de clé en clair dans un fichier publié.
+    monkeypatch.setenv("WATCHLIST", "AAA")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-" + "c" * 40)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-" + "d" * 40)
+    monkeypatch.setattr(data_provider, "fetch_closed_ohlcv", lambda ticker, **kwargs: (_frame(), "synthétique"))
+    out = tmp_path / "site"
+    data = json.loads(site_builder.write_site(out).read_text(encoding="utf-8"))
+    assert data["assistant"] == {"vault": False} and not (out / "cles.json").exists()        # pas de code : rien
+    monkeypatch.setenv("CODE_ASSISTANT", "1234")
+    data = json.loads(site_builder.write_site(out).read_text(encoding="utf-8"))
+    assert data["assistant"]["vault"] is False and "au moins 14" in data["assistant"]["problem"] and not (out / "cles.json").exists()
+    assert "1234" not in data["assistant"]["problem"]                                        # le code lui-même n'est jamais publié
+    monkeypatch.setenv("CODE_ASSISTANT", code)
+    data = json.loads(site_builder.write_site(out).read_text(encoding="utf-8"))
+    assert data["assistant"] == {"vault": True, "services": ["anthropic", "openrouter"]}
+    vault = json.loads((out / "cles.json").read_text(encoding="utf-8"))
+    assert coffre.unseal(vault, code)["anthropic"] == "sk-ant-api03-" + "c" * 40
+    secret = re.compile(r"sk-(ant|or)-[A-Za-z0-9_-]{20,}")
+    for published in out.rglob("*"):
+        if published.is_file() and published.suffix in (".js", ".css", ".html", ".json"):
+            text = published.read_text(encoding="utf-8", errors="ignore")
+            assert not secret.search(text) and code not in text, published.name
+    # Le code retiré : le coffre publié auparavant disparaît.
+    monkeypatch.delenv("CODE_ASSISTANT")
+    site_builder.write_site(out)
+    assert not (out / "cles.json").exists()
