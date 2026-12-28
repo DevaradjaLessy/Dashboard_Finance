@@ -139,9 +139,10 @@ def candidates(listing: dict | None, watchlist, watch_state: dict | None = None,
         low, high = row.get("range_low_pct"), row.get("range_high_pct")
         if not _fresh_enough(row.get("date"), now):
             continue  # ligne gardée d'une version précédente : son cours ne décrit plus la situation
-        price_flags, price_weight = _price_flags(day, month, vol, low, high)
-        flags += price_flags
-        weight += price_weight
+        if not _rolling_contract(ticker):
+            price_flags, price_weight = _price_flags(day, month, vol, low, high)
+            flags += price_flags
+            weight += price_weight
         if not flags:
             continue
         is_watched = ticker in watched
@@ -152,6 +153,16 @@ def candidates(listing: dict | None, watchlist, watch_state: dict | None = None,
                       "watched": is_watched, "flags": flags, "weight": round(weight + (2.0 if is_watched else 0.0), 2)})
     cards.sort(key=lambda c: (-c["weight"], c["ticker"]))
     return cards[:MAX_CANDIDATES]
+
+
+def _rolling_contract(ticker: str) -> bool:
+    """Contrat à terme « continu » (symbole en =F) : la source colle bout à bout des contrats d'échéances différentes.
+
+    Le jour où elle passe d'une échéance à la suivante, le cours saute sans que le marché ait bougé d'autant
+    (constaté le 28 décembre 2026 : gaz naturel à -15,8 % le jour du changement de contrat). Un écart de cours
+    n'y est donc pas un fait fiable : ces actifs ne sont relevés que pour une actualité importante.
+    """
+    return ticker.upper().endswith("=F")
 
 
 def _fresh_enough(day: str | None, now: datetime) -> bool:
@@ -220,7 +231,8 @@ def confirm(cards: list[dict], now: datetime | None = None, fetch: Callable | No
         if gap > max(MAX_PRICE_GAP_PCT, 3 * usual):
             rejected.append({"ticker": card["ticker"], "why": f"cours du catalogue et cours relu en désaccord de {gap:.1f} %".replace(".", ",")})
             continue
-        flags, weight = _price_flags(fresh["day_pct"], fresh["month_pct"], vol, card.get("range_low_pct"), card.get("range_high_pct"), CONFIRM_SLACK)
+        flags, weight = ([], 0.0) if _rolling_contract(card["ticker"]) else _price_flags(
+            fresh["day_pct"], fresh["month_pct"], vol, card.get("range_low_pct"), card.get("range_high_pct"), CONFIRM_SLACK)
         news = [f for f in card["flags"] if f.startswith("actualité importante")]
         if not flags and not news:
             rejected.append({"ticker": card["ticker"], "why": "écart non retrouvé dans les cours relus"})
@@ -256,6 +268,14 @@ def triage(cards: list[dict], settings: Settings, ask: Callable | None = None) -
         return None, "Rien ne sort de l'ordinaire ce soir : aucun modèle n'a été appelé."
     if ask is None:
         from agents.llm_client import call_structured as ask
+
+        try:  # même règle que partout : l'API Anthropic quand le compte répond et a du crédit, sinon OpenRouter
+            import preflight
+
+            preflight.prefer_anthropic(settings)
+            settings = get_settings()
+        except Exception as exc:
+            log.info("sentinelle : choix du service non vérifié (%s)", type(exc).__name__)
     facts = facts_text(cards)
     try:
         answer = ask("veille", SYSTEM_PROMPT, f"<fiches>\n{facts}\n</fiches>", Tri, settings)

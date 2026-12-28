@@ -1743,8 +1743,19 @@ function renderAsset(a) {
   if (facts.children.length) view.append(facts);
 
   const grid = el("div", "asset-grid"), chartCard = el("div", "card"), coneCard = el("div", "card");
-  const shaped = { ticker: a.ticker, history: a.history, history_dates: a.dates, currency: a.currency, ranges: a.ranges || [], price };
+  // Le graphique est fait de clôtures. Quand une séance est en cours, son cours du moment est ajouté comme dernier
+  // point : sans cela, la courbe ne bougeait qu'une fois par jour, après la clôture.
+  let history = a.history || [], dates = a.dates || [], live = false;
+  if (a.date && dates.length && a.date > dates[dates.length - 1] && typeof a.price === "number" && isFinite(a.price)) {
+    history = history.concat([a.price]); dates = dates.concat([a.date]); live = true;
+  }
+  const shaped = { ticker: a.ticker, history, history_dates: dates, currency: a.currency, ranges: a.ranges || [], price };
   chartCard.append(el("div", "chart-title"), priceChart(shaped)); chartCard.firstChild.append(el("b", "", "Cours"));
+  const read = catalogue && catalogue.generated_at ? ", relevé à " + hour(catalogue.generated_at) : "";
+  chartCard.append(el("p", "note", live
+    ? "Le dernier point est le cours de la séance en cours (différé d'environ quinze minutes)" + read + " ; les points précédents sont des clôtures. Le catalogue est relu toutes les heures."
+    : "Dernière clôture : " + (dates.length ? new Date(dates[dates.length - 1] + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : "—")
+      + ". Hors séance (nuit, week-end, jour férié), la courbe ne bouge pas ; en séance, le cours du moment s'ajoute, relu toutes les heures."));
   grid.append(chartCard);
   if ((a.ranges || []).length) {
     const title = el("div", "chart-title"); title.append(el("b", "", "Où le cours peut aller"), el("span", "", "4 fois sur 5, d'ici 12 mois"));

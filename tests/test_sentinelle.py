@@ -307,3 +307,15 @@ def test_une_panne_ne_supprime_pas_l_examen(chain):
     second = chain.run(NOW + timedelta(minutes=20), verify=unreadable)
     assert second["candidates"] == [] and "impossibles à relire" in second["note"]
     assert sentinelle.pending(rows, [], None, NOW + timedelta(minutes=40)) == ["AAA", "CCC"]
+
+
+def test_contrats_a_terme_continus_ecartes_des_ecarts_de_cours():
+    """Un contrat à terme continu saute le jour du changement d'échéance : son écart de cours n'est pas un fait fiable."""
+    watch = {"signals": [{"at": "2026-12-28T20:00:00Z", "ticker": "CL=F", "niveau": "important", "resume": "Décision de l'OPEP.",
+                          "titres": [{"source": "A"}, {"source": "B"}]}]}
+    cards = sentinelle.candidates(listing(row("NG=F", day_pct=-15.8, month_pct=-30.0), row("CL=F", day_pct=-9.0), row("XOM", day_pct=-9.0)), [], watch, NOW)
+    by = {c["ticker"]: c for c in cards}
+    assert set(by) == {"CL=F", "XOM"}  # le gaz naturel n'est pas relevé pour son seul saut de cours
+    assert len(by["CL=F"]["flags"]) == 1 and by["CL=F"]["flags"][0].startswith("actualité importante")  # seulement pour l'actualité
+    kept, _ = sentinelle.confirm([by["CL=F"]], NOW, lambda ticker: {"price": 100.0, "date": "2026-12-28", "day_pct": -9.0, "month_pct": 1.0})
+    assert kept[0]["flags"] == by["CL=F"]["flags"]
