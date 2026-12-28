@@ -6,8 +6,9 @@
 # régénérée que toutes les deux heures ou plus.
 #
 # Comment : chaque exécution demande la régénération de la page, attend le prochain quart d'heure, puis
-# demande sa propre relance. La cadence ne dépend donc plus de l'horloge de GitHub, sauf pour le premier
-# démarrage de la journée.
+# demande sa propre relance. La cadence ne dépend donc plus de l'horloge de GitHub. Le premier démarrage de
+# la journée est assuré par « Réveil de la boucle » (reveil.yml), à la première publication de la page après
+# 6 h UTC ; les démarrages planifiés ci-dessous restent comme secours.
 #
 # Limites voulues :
 #   - seulement en semaine, de 6 h à 22 h UTC (Europe puis États-Unis) ; en dehors, la boucle s'arrête
@@ -22,12 +23,8 @@ on:
   # la boucle ; si elle tourne déjà, il est simplement absorbé.
   schedule:
     - cron: "3,18,33,48 5-21 * * 1-5"
-  # Relance par elle-même, ou lancement à la main.
+  # Relance par elle-même, démarrage par le réveil (reveil.yml), ou lancement à la main.
   workflow_dispatch:
-  # Mise en service : la boucle démarre quand ce fichier est modifié.
-  push:
-    paths:
-      - ".github/workflows/cadence.yml"
 
 permissions:
   actions: write  # demander l'exécution de « Page en direct » et sa propre relance
