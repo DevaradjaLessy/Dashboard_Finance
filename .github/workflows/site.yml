@@ -104,9 +104,11 @@ jobs:
           # seulement le fait qu'elle existe.
           FIRECRAWL_CONFIGURED: ${{ secrets.FIRECRAWL_API != '' }}
           FIRECRAWL_MONTHLY_CREDITS: ${{ vars.FIRECRAWL_MONTHLY_CREDITS }}
-          # Conditions macro officielles (macro.py) : clé gratuite de FRED, facultative. MACRO=0 pour l'arrêter.
-          FRED_API: ${{ secrets.FRED_API }}
-          MACRO: ${{ vars.MACRO }}
+          # Conditions macro (macro.py) : DÉSACTIVÉ. Aucune clé FRED n'est transmise au code, même si le secret
+          # existe : les conditions d'utilisation de FRED, lues le 28 décembre 2026, interdisent de mettre ses
+          # données en cache, d'en publier une copie et de s'en servir avec un programme d'intelligence
+          # artificielle (voir l'en-tête de macro.py). Ne pas rebrancher sans avoir réglé ces trois points.
+          MACRO: "0"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           # Veille des actualités : WATCH=0 pour l'arrêter, WATCH_MONTHLY_BUDGET_USD pour son plafond (5 $ par défaut).

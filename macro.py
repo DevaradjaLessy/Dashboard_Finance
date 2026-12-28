@@ -1,5 +1,19 @@
 """Conditions macroéconomiques, lues dans des chiffres officiels (FRED, banque de réserve fédérale de Saint-Louis).
 
+ÉTAT : DÉSACTIVÉ, jamais exécuté contre le vrai service. Les automatisations ne transmettent aucune clé.
+Les conditions d'utilisation de FRED (API Terms of Use et Legal Notices, lues en entier le 28 décembre 2026)
+interdisent, sans accord écrit préalable de la banque :
+- de stocker, mettre en cache ou archiver ses données, d'en fournir une copie stockée à un tiers, de les
+  intégrer à une base ou à une compilation (interdiction « l » de l'API) : or ce module garde les chiffres
+  six heures et les publie dans data.json, sur une page publique ;
+- d'utiliser l'API « in connection with the development or training of any software program or system or
+  machine learning, including large language models, generative artificial intelligence » (interdiction
+  « k ») : or ce module transmet les chiffres à l'analyste des actualités et à l'assistant.
+Elles imposent aussi une mention (« This product uses the FRED® API but is not endorsed or certified by the
+Federal Reserve Bank of St. Louis. ») et la citation de la source. Le code est gardé parce que sa structure
+(séries datées, règles de lecture, contrôle croisé, bloc de la page) resservira avec les sources d'origine
+(BCE, Eurostat, Trésor et statistiques américaines), si leurs conditions le permettent.
+
 Pourquoi : le contexte macro des analyses reposait sur des titres de presse. FRED publie gratuitement les
 séries officielles (taux directeurs, taux longs, inflation, chômage, conditions financières).
 Elles donnent des chiffres datés au lieu d'impressions, et une seconde source pour un repère que la page

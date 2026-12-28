@@ -243,7 +243,11 @@ le résultat de chaque étape ; ce compte rendu et le journal des publications (
 d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
 
-**Conditions macro officielles** (`macro.py`, facultatif). Avec le secret `FRED_API` (clé gratuite de FRED, la
+**Conditions macro officielles** (`macro.py`) — **désactivé, jamais mis en service.** Les conditions
+d'utilisation de FRED, lues en entier le 28 décembre 2026, interdisent de mettre ses données en cache, d'en
+publier une copie et de s'en servir avec un programme d'intelligence artificielle : exactement ce que fait ce
+module. Les automatisations ne lui transmettent donc aucune clé. Ce qui suit décrit ce qui était prévu, et qui
+resservira si les mêmes chiffres peuvent être lus à leur source d'origine. Avec le secret `FRED_API` (clé gratuite de FRED, la
 base de données de la banque de réserve fédérale de Saint-Louis), l'outil lit neuf séries officielles : taux
 directeurs de la Fed et de la BCE, taux américain à 10 ans, courbe des taux, inflation américaine et de la zone
 euro, chômage américain, conditions financières et euro-dollar. Seules des séries d'organismes publics sont
