@@ -250,9 +250,12 @@ GPT-6.3 Astra et Gemini 3.8 Flash, et choisit le service tout seul (API d'Anthro
 OpenRouter pour les autres, ou pour tous si seule la clé OpenRouter est saisie). Recherche web en option, avec
 les modèles Claude.
 
-La page étant statique et publique, elle ne contient aucune clé : l'utilisateur saisit les siennes dans les
-réglages de l'assistant. Elles restent dans son navigateur (oubliées à la fermeture de l'onglet, ou gardées sur
-l'appareil s'il le demande) et ne partent que vers `api.anthropic.com` ou `openrouter.ai`. Les modèles Claude sont
+La page étant statique et publique, elle ne contient aucune clé, et ne peut pas lire le secret `API` du dépôt
+(un secret GitHub n'est lisible que par les automatisations). L'utilisateur enregistre donc ses clés une fois par
+appareil, dans les réglages de l'assistant : ce sont ses clés par défaut, utilisées ensuite sans rien saisir. Un
+seul collage du contenu du secret range les deux clés. Il peut aussi utiliser d'autres clés, à part, pour la seule
+session en cours, sans effacer celles par défaut. Les clés restent dans le navigateur et ne partent que vers
+`api.anthropic.com` ou `openrouter.ai`. Les modèles Claude sont
 appelés avec la bibliothèque officielle d'Anthropic, servie par la page elle-même (`site/vendor/`). Garde-fous :
 coût de chaque réponse affiché, plafond de dépense par jour (1 $ par défaut), longueur de réponse bornée, texte
 des modèles jamais interprété comme du code, chiffres d'une réponse absents des données transmises signalés.

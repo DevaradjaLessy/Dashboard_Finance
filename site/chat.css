@@ -94,6 +94,9 @@ button[aria-checked="true"] > .chat-switch { background:var(--accent); } button[
 .chat-chips button:hover { border-color:var(--accent); background:var(--accent-soft); transform:translateX(2px); }
 .chat-settings { padding:2px 2px 10px; font-size:.92rem; }
 .chat-settings h3 { margin:6px 0 8px; font-size:1rem; } .chat-settings p { margin:0 0 10px; color:var(--muted); font-size:.86rem; line-height:1.45; }
+.chat-keys { display:flex; flex-direction:column; gap:2px; padding:10px 12px; border-radius:12px; background:var(--soft); border-left:3px solid var(--line); margin:0 0 12px; font-size:.86rem; }
+.chat-keys strong { font-size:.9rem; } .chat-keys span { color:var(--muted); line-height:1.4; }
+.chat-keys.is-ok { background:var(--good-soft); border-left-color:var(--good); } .chat-keys.is-temp { background:var(--warning-soft); border-left-color:var(--warning); }
 .chat-settings label { display:block; font-size:.8rem; font-weight:650; margin:10px 0 4px; }
 .chat-settings input[type="password"], .chat-settings input[type="number"] { font:inherit; width:100%; box-sizing:border-box; padding:8px 10px; border-radius:10px; border:1px solid var(--line); background:var(--page); color:var(--text); }
 .chat-settings input:focus { outline:2px solid var(--accent); outline-offset:1px; }

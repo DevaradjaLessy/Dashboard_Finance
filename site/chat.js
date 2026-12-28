@@ -34,10 +34,19 @@
   const prefs = { ...DEFAULTS, ...store.get(localStorage, "tb.chat.prefs", {}) };
   if (!MODELS.some(m => m.id === prefs.model)) prefs.model = DEFAULTS.model;
   const savePrefs = () => store.set(localStorage, "tb.chat.prefs", prefs);
+  // Clés par défaut : enregistrées une fois sur l'appareil, utilisées ensuite sans rien saisir.
+  // Autres clés : saisies à part pour la session en cours ; elles passent devant sans effacer celles par défaut.
+  const NAMES = ["anthropic", "openrouter"];
   const keys = {
-    read(name) { return store.get(sessionStorage, "tb.cle." + name, null) || store.get(localStorage, "tb.cle." + name, null) || ""; },
-    remembered() { return !!(store.get(localStorage, "tb.cle.anthropic", null) || store.get(localStorage, "tb.cle.openrouter", null)); },
-    write(name, value, remember) { store.drop("tb.cle." + name); if (value) store.set(remember ? localStorage : sessionStorage, "tb.cle." + name, value); },
+    saved(name) { return store.get(localStorage, "tb.cle." + name, null) || ""; },
+    temporary(name) { return store.get(sessionStorage, "tb.cle." + name, null) || ""; },
+    read(name) { return keys.temporary(name) || keys.saved(name); },
+    hasSaved() { return NAMES.some(n => keys.saved(n)); },
+    hasTemporary() { return NAMES.some(n => keys.temporary(n)); },
+    setSaved(name, value) { try { if (value) store.set(localStorage, "tb.cle." + name, value); else localStorage.removeItem("tb.cle." + name); } catch { /* stockage refusé */ } },
+    setTemporary(name, value) { try { if (value) store.set(sessionStorage, "tb.cle." + name, value); else sessionStorage.removeItem("tb.cle." + name); } catch { /* stockage refusé */ } },
+    clearTemporary() { NAMES.forEach(n => keys.setTemporary(n, "")); },
+    clearAll() { NAMES.forEach(n => { keys.setSaved(n, ""); keys.setTemporary(n, ""); }); },
   };
   const today = () => new Date().toISOString().slice(0, 10);
   function spend() {
@@ -424,17 +433,28 @@
   function renderSettings() {
     const box = el("div", "chat-settings");
     box.append(el("h3", "", "Clés et réglages"));
+    const temporary = keys.hasTemporary(), saved = keys.hasSaved();
+    const status = el("div", "chat-keys " + (temporary ? "is-temp" : saved ? "is-ok" : ""));
+    const mask = name => { const v = keys.read(name); return v ? "…" + v.slice(-4) : "aucune"; };
+    status.append(el("strong", "", temporary ? "Autres clés, pour cette session" : saved ? "Vos clés par défaut" : "Aucune clé enregistrée"),
+      el("span", "", temporary ? `Anthropic ${mask("anthropic")} · OpenRouter ${mask("openrouter")}. Vos clés par défaut reviendront à la fermeture de l'onglet.`
+                    : saved ? `Anthropic ${mask("anthropic")} · OpenRouter ${mask("openrouter")}. Enregistrées sur cet appareil : l'assistant les utilise sans rien vous demander.`
+                    : "Enregistrez vos clés une fois sur cet appareil : l'assistant les utilisera ensuite par défaut."));
+    box.append(status);
+    if (temporary) { const back = el("button", "btn ghost", saved ? "Revenir à mes clés par défaut" : "Retirer ces clés"); back.type = "button";
+      back.addEventListener("click", () => { keys.clearTemporary(); render(); }); const r = el("div", "chat-row"); r.append(back); box.append(r); }
+
     box.append(el("p", "", "Ce sont les mêmes clés que celles de votre secret GitHub « API ». Collez-en le contenu dans l'un des deux champs : chaque clé est reconnue à son préfixe et rangée à sa place. "
       + "Elles restent dans ce navigateur : ni dans la page, ni dans le dépôt, ni envoyées ailleurs qu'au service qu'elles ouvrent (api.anthropic.com ou openrouter.ai)."));
     const field = (name, label, prefix, hint) => {
-      const l = el("label", "", label), i = el("input"); i.type = "password"; i.autocomplete = "off"; i.spellcheck = false; i.placeholder = prefix + "…"; i.value = keys.read(name);
+      const l = el("label", "", label), i = el("input"); i.type = "password"; i.autocomplete = "off"; i.spellcheck = false; i.placeholder = prefix + "…"; i.value = "";
       const state = el("div", "chat-state", hint); l.htmlFor = i.id = "chat-cle-" + name;
       i.addEventListener("input", () => { const v = i.value.trim(); state.className = "chat-state" + (!v ? "" : v.startsWith(prefix) ? " is-ok" : " is-bad");
         state.textContent = !v ? hint : v.startsWith(prefix) ? "Format reconnu." : `Une clé de ce service commence par « ${prefix} ».`; });
       box.append(l, i, state); return i;
     };
-    const anthropic = field("anthropic", "Clé Anthropic (modèles Claude)", "sk-ant-", "Pour Haiku, Sonnet, Opus et la recherche web.");
-    const openrouter = field("openrouter", "Clé OpenRouter (GPT-6.3 Astra, Gemini)", "sk-or-", "Sert aussi aux modèles Claude si la clé Anthropic manque.");
+    const anthropic = field("anthropic", "Clé Anthropic (modèles Claude)", "sk-ant-", saved || temporary ? "Laissez vide pour garder la clé actuelle." : "Pour Haiku, Sonnet, Opus et la recherche web.");
+    const openrouter = field("openrouter", "Clé OpenRouter (GPT-6.3 Astra, Gemini)", "sk-or-", saved || temporary ? "Laissez vide pour garder la clé actuelle." : "Sert aussi aux modèles Claude si la clé Anthropic manque.");
     // Un texte collé qui contient les deux clés (comme le secret « API ») : chacune va dans son champ.
     const sort = (text, target) => {
       const ant = /sk-ant-[A-Za-z0-9_\-]+/.exec(text), or = /sk-or-[A-Za-z0-9_\-]+/.exec(text);
@@ -447,22 +467,32 @@
       const text = (event.clipboardData || window.clipboardData).getData("text");
       if (/sk-(ant|or)-/.test(text) && (text.trim().length > 120 || /\s/.test(text.trim()) || (i === anthropic) !== text.trim().startsWith("sk-ant-")) && sort(text, i)) event.preventDefault();
     }));
-    const check = el("label", "chat-check"), remember = el("input"); remember.type = "checkbox"; remember.checked = keys.remembered();
-    check.append(remember, el("span", "", "Se souvenir de mes clés sur cet appareil (pour ne plus les saisir)"));
-    box.append(check, el("p", "", "Décoché : les clés sont oubliées à la fermeture de l'onglet. Coché : elles restent sur cet appareil, à éviter sur un ordinateur partagé. Dans les deux cas, préférez des clés dédiées, avec une limite de dépense réglée chez Anthropic et OpenRouter."));
+    const pick = (value, pattern) => { const found = pattern.exec(value); return found ? found[0] : value.trim(); };
+    const typed = () => ({ anthropic: pick(anthropic.value, /sk-ant-[A-Za-z0-9_\-]+/), openrouter: pick(openrouter.value, /sk-or-[A-Za-z0-9_\-]+/) });
+
     const capLabel = el("label", "", "Plafond de dépense de l'assistant, par jour (en dollars)"), cap = el("input"); cap.type = "number"; cap.min = "0.05"; cap.step = "0.05"; cap.value = String(prefs.capUsd);
     capLabel.htmlFor = cap.id = "chat-plafond";
-    box.append(capLabel, cap, el("div", "chat-state", "Une fois atteint, l'assistant ne répond plus jusqu'au lendemain. Ces dépenses ne figurent pas dans l'onglet « Clés et dépenses » : elles partent de ce navigateur."));
-    const row = el("div", "chat-row"), save = el("button", "btn", "Enregistrer"), wipe = el("button", "btn ghost", "Effacer mes clés");
-    save.type = wipe.type = "button";
-    save.addEventListener("click", () => {
-      const pick = (value, pattern) => { const found = pattern.exec(value); return found ? found[0] : value.trim(); };
-      keys.write("anthropic", pick(anthropic.value, /sk-ant-[A-Za-z0-9_\-]+/), remember.checked); keys.write("openrouter", pick(openrouter.value, /sk-or-[A-Za-z0-9_\-]+/), remember.checked);
-      const value = parseFloat(cap.value); if (isFinite(value) && value > 0) prefs.capUsd = Math.round(value * 100) / 100; savePrefs();
-      view = "fil"; render(); input.focus();
+    const saveCap = () => { const value = parseFloat(cap.value); if (isFinite(value) && value > 0) prefs.capUsd = Math.round(value * 100) / 100; savePrefs(); };
+
+    const row = el("div", "chat-row"), asDefault = el("button", "btn", saved ? "Remplacer mes clés par défaut" : "Enregistrer comme mes clés par défaut"),
+          forSession = el("button", "btn ghost", "Utiliser pour cette session seulement");
+    asDefault.type = forSession.type = "button";
+    asDefault.addEventListener("click", () => {
+      const v = typed(); NAMES.forEach(n => { if (v[n]) keys.setSaved(n, v[n]); }); keys.clearTemporary(); saveCap(); view = "fil"; render(); input.focus();
     });
-    wipe.addEventListener("click", () => { keys.write("anthropic", "", false); keys.write("openrouter", "", false); render(); });
-    row.append(save, wipe); box.append(row);
+    forSession.addEventListener("click", () => {
+      const v = typed(); if (!v.anthropic && !v.openrouter) { saveCap(); view = "fil"; render(); return; }
+      NAMES.forEach(n => keys.setTemporary(n, v[n])); saveCap(); view = "fil"; render(); input.focus();
+    });
+    row.append(asDefault, forSession); box.append(row);
+    box.append(el("p", "", "« Par défaut » : les clés restent sur cet appareil et servent à chaque visite ; à éviter sur un ordinateur partagé. "
+      + "« Cette session » : d'autres clés, à part, oubliées à la fermeture de l'onglet, sans toucher à celles par défaut. Préférez des clés dédiées, avec une limite de dépense réglée chez Anthropic et OpenRouter."));
+    box.append(capLabel, cap, el("div", "chat-state", "Une fois atteint, l'assistant ne répond plus jusqu'au lendemain. Ces dépenses ne figurent pas dans l'onglet « Clés et dépenses » : elles partent de ce navigateur."));
+    const end = el("div", "chat-row"), keepCap = el("button", "btn ghost", "Enregistrer le plafond"), wipe = el("button", "btn ghost", "Effacer toutes mes clés de cet appareil");
+    keepCap.type = wipe.type = "button";
+    keepCap.addEventListener("click", () => { saveCap(); view = "fil"; render(); });
+    wipe.addEventListener("click", () => { keys.clearAll(); render(); });
+    end.append(keepCap, wipe); box.append(end);
     return box;
   }
 
@@ -473,8 +503,8 @@
     const ready = !!route(modelOf(prefs.model));
     box.append(big, el("h3", "", ready ? "Que voulez-vous savoir ?" : "Pour commencer, ajoutez une clé"),
       el("p", "", ready ? "Je réponds à partir des données de ce tableau de bord : cours, fourchettes, analyses, sentinelle, catalogue."
-                        : "L'assistant appelle directement Anthropic ou OpenRouter avec votre clé, gardée dans ce navigateur."));
-    if (!ready) { const b = el("button", "btn", "Ajouter ma clé"); b.type = "button"; b.addEventListener("click", () => { view = "reglages"; render(); }); box.append(b); return box; }
+                        : "Enregistrez vos clés une fois sur cet appareil : l'assistant les utilisera ensuite par défaut, sans rien vous redemander."));
+    if (!ready) { const b = el("button", "btn", "Enregistrer mes clés"); b.type = "button"; b.addEventListener("click", () => { view = "reglages"; render(); }); box.append(b); return box; }
     const chips = el("div", "chat-chips");
     SUGGESTIONS.forEach(text => { const b = el("button", "", text); b.type = "button"; b.addEventListener("click", () => ask(text)); chips.append(b); });
     box.append(chips); return box;
