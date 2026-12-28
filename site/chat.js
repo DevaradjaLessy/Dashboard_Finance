@@ -247,8 +247,9 @@
     return found.slice(0, 3);
   }
   const WHOLE_MARKET = /catalogue|classement|quels? (sont |est )?(les |l')?(actifs?|actions?|etf|valeurs?|cryptos?)|plus forte?s?|plus grosses?|meilleure?s?|pires?|\btop\b|secteurs?|tous les actifs|l'ensemble des/i;
-  async function attachments(question) {
+  async function attachments(question, extra) {
     const parts = [], labels = [], d = board(), cat = await loadListing();
+    if (extra && extra.text) { parts.push(extra.text); labels.push(extra.label || "données de la page"); }
     const tickers = [];
     const view = /^#actif\/(.+)$/.exec(location.hash);
     if (view) tickers.push(decodeURIComponent(view[1]));
@@ -609,7 +610,7 @@
     body.scrollTop = body.scrollHeight;
   }
 
-  async function ask(question) {
+  async function ask(question, extra) {
     question = (question || "").trim();
     if (!question || busy) return;
     const model = modelOf(prefs.model), service = route(model);
@@ -631,7 +632,7 @@
       const stick = body.scrollHeight - body.scrollTop - body.clientHeight < 80; bubble.replaceChildren(markdown(shown)); if (stick) body.scrollTop = body.scrollHeight; }); };
     const answer = { role: "assistant", text: "" };
     try {
-      const joined = await attachments(question);
+      const joined = await attachments(question, extra);
       turn.attached = joined.text; turn.labels = joined.labels;
       const system = systemPrompt(board()), messages = wire(), web = prefs.web && service === "anthropic";
       setStatus(service === "anthropic" ? "Envoi à Anthropic…" : "Envoi à OpenRouter…");
@@ -668,7 +669,9 @@
 
   document.body.append(launch, panel);
   // Pour les essais automatisés : les fonctions pures, sans rien qui touche aux clés.
-  window.assistantTableau = { markdown, unverified, digest, mentioned, modeles: MODELS.map(m => m.id) };
+  window.assistantTableau = { markdown, unverified, digest, mentioned, modeles: MODELS.map(m => m.id),
+    // Une autre page (le simulateur « Investir ») peut ouvrir l'assistant avec une question et ses chiffres déjà calculés.
+    poser(question, donnees, etiquette) { toggle(true); if (route(modelOf(prefs.model))) ask(question, { text: String(donnees || ""), label: etiquette }); else input.value = question; } };
   // La page prévient quand ses données arrivent : l'accueil de l'assistant se met alors à jour (coffre publié ou non).
   window.addEventListener("tableau:donnees", () => { if (!panel.hidden && !busy && view === "fil" && !thread.length) render(); });
 })();

@@ -499,6 +499,9 @@ def build_data(settings: Settings | None = None, now: datetime | None = None, wa
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "refresh_minutes": refresh_minutes(now),
         "base_currency": settings.base_currency,
+        # Règles de taille de l'outil, publiées pour que le simulateur « Investir » applique les mêmes partout.
+        "rules": {"max_position_pct": settings.max_position_pct, "risk_per_trade_pct": settings.risk_per_trade_pct,
+                  "round_trip_cost_pct": settings.round_trip_cost_pct},
         "display_mode": settings.display_mode,
         "markets": markets,
         "assets": assets + simple,
@@ -568,7 +571,7 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
             (out / "fonts" / font.name).write_bytes(font.read_bytes())
     # Assistant de discussion : son code, son apparence, et la bibliothèque officielle d'Anthropic qu'il charge.
     # Tout est servi par la page elle-même ; aucun fichier ne contient de clé.
-    for name in ("chat.js", "chat.css"):
+    for name in ("chat.js", "chat.css", "investir.js"):
         source = TEMPLATE.parent / name
         if source.is_file():
             (out / name).write_bytes(source.read_bytes())

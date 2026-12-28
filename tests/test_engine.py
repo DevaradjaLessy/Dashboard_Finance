@@ -238,7 +238,7 @@ def test_page_web(monkeypatch, tmp_path):
     # Aucune ressource externe : les seuls fichiers chargés sont ceux de la page elle-même (l'assistant de discussion).
     # (icône incluse dans la page et police embarquée mises à part).
     loaded = [u for u in _re.findall(r'<(?:script|link)[^>]*(?:src|href)="([^"]+)"', html) if not u.startswith("data:")]
-    assert 'fetch("data.json?ts="' in html and sorted(loaded) == ["chat.css", "chat.js", "fonts/inter-latin.woff2"]
+    assert 'fetch("data.json?ts="' in html and sorted(loaded) == ["chat.css", "chat.js", "fonts/inter-latin.woff2", "investir.js"]
     assert not any(u.startswith(("http", "//")) for u in loaded)
     assert "portfolio" not in json.dumps(payload).lower()  # le portefeuille n'est jamais publié
 
@@ -739,8 +739,11 @@ def test_assistant_de_discussion_publie_sans_aucune_cle(monkeypatch, tmp_path):
     site_builder.write_site(out)
     page = (out / "index.html").read_text(encoding="utf-8")
     assert 'src="chat.js"' in page and 'href="chat.css"' in page and "window.tableau" in page
-    for name in ("chat.js", "chat.css", "vendor/anthropic-sdk.js"):
+    for name in ("chat.js", "chat.css", "vendor/anthropic-sdk.js", "investir.js"):
         assert (out / name).is_file() and (out / name).stat().st_size > 1000, name
+    simulator = (out / "investir.js").read_text(encoding="utf-8")
+    assert "innerHTML" not in simulator and "fetch(\"http" not in simulator          # texte jamais interprété, aucun appel extérieur
+    assert json.loads((out / "data.json").read_text(encoding="utf-8"))["rules"] == {"max_position_pct": 20.0, "risk_per_trade_pct": 1.0, "round_trip_cost_pct": 0.2}
     secret = re.compile(r"sk-(ant|or)-[A-Za-z0-9_-]{20,}")
     for published in out.rglob("*"):
         if published.is_file() and published.suffix in (".js", ".css", ".html", ".json"):

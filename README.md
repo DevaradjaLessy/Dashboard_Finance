@@ -243,6 +243,19 @@ le résultat de chaque étape ; ce compte rendu et le journal des publications (
 d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
 
+**Simulateur « Investir »** (`site/investir.js`, onglet « Investir »). On choisit un ou plusieurs actifs du catalogue
+(cinq au plus) et une somme ; la page montre, à chaque échéance d'une semaine à douze mois, où cette somme s'est
+retrouvée quatre fois sur cinq par le passé, frais déduits, la fréquence des pertes de plus de 10 % et celle des
+hausses, le graphique de l'actif et l'éventail de la somme en euros. Si l'utilisateur indique son capital, le
+code juge la somme par des règles fixes, celles de l'outil (`MAX_POSITION_PCT`, `RISK_PER_TRADE_PCT`,
+`ROUND_TRIP_COST_PCT`, publiées dans `data.json`) : poids dans le capital, perte d'un mauvais mois, part des
+frais ; il indique la somme maximale que ces règles admettent. Tout est calculé dans le navigateur à partir des
+fiches du catalogue ; le capital et les sommes y restent. Ce que la page ne fait pas : aucun chiffre unique de
+gain (aucun signal validé sur le sens du cours), aucun calcul par un modèle (l'assistant peut seulement
+expliquer, à la demande, les chiffres déjà calculés), pas d'effet de change pour un actif coté dans une autre
+devise, et pas de fourchette d'ensemble pour un panier (chaque actif a la sienne ; le total n'est donné que
+comme cas extrême).
+
 **Garde et alertes de panne** (`garde.yml`, `sante.py`). Deux boucles se relancent elles-mêmes et veillent l'une
 sur l'autre : `cadence.yml` régénère la page tous les quarts d'heure et relance la garde si elle s'arrête ;
 `garde.yml`, décalée de sept minutes, relance la boucle si elle s'arrête. À chaque tour, la garde relève l'état

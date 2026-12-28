@@ -310,6 +310,19 @@ footer { color:var(--muted); font-size:.84rem; margin-top:34px; border-top:1px s
 #cat-body tr[data-ticker] { cursor:pointer; } #cat-body tr[data-ticker]:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .asset-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-bottom:14px; }
 .asset-head h2 { font-size:1.5rem; letter-spacing:-.025em; }
+/* Onglet « Investir » */
+.invest-fields { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
+.invest-fields label { display:flex; flex-direction:column; gap:5px; font-size:.8rem; font-weight:650; color:var(--muted); flex:1 1 200px; min-width:0; }
+.invest-fields label:first-child { flex:2 1 280px; } .invest-fields.small { margin-top:6px; } .invest-fields.small label { flex:0 1 240px; }
+.invest-fields input, .invest-amount input { font:inherit; font-size:.95rem; padding:9px 12px; border-radius:10px; border:1px solid var(--line); background:var(--page); color:var(--text); min-width:0; width:100%; box-sizing:border-box; }
+.invest-fields input:focus, .invest-amount input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+.invest-fields .btn { flex:none; height:40px; }
+.invest-amount { display:flex; align-items:center; gap:8px; flex:none; font-weight:650; } .invest-amount input { width:120px; text-align:right; font-variant-numeric:tabular-nums; }
+.invest-verdict { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:14px 0 6px; } .invest-verdict .note { margin:0; }
+.invest-why li { display:flex; gap:10px; align-items:flex-start; padding:5px 0; font-size:.93rem; } .invest-why .check { flex:none; margin-top:1px; }
+.invest-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+.invest-line .asset-grid { margin-top:8px; } .invest-line table.mini td.n, .invest-line table.mini th.n { text-align:right; }
+@media (max-width:560px) { .invest-line .card-head { flex-direction:column; } .invest-amount input { width:110px; } }
 .asset-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr)); gap:16px; margin-top:16px; }
 .reading { margin:0; padding:0; list-style:none; } .reading li { padding:7px 0 7px 22px; position:relative; font-size:.95rem; }
 .reading li::before { content:""; position:absolute; left:4px; top:15px; width:7px; height:7px; border-radius:50%; background:var(--accent); }
@@ -388,6 +401,7 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
   <nav class="tabs" role="tablist" aria-label="Rubriques">
     <button role="tab" id="tab-marche" data-tab="marche" aria-controls="panel-marche" aria-selected="true">Marché</button>
     <button role="tab" id="tab-catalogue" data-tab="catalogue" aria-controls="panel-catalogue" aria-selected="false" tabindex="-1">Catalogue <span class="count" id="count-catalogue" hidden></span></button>
+    <button role="tab" id="tab-investir" data-tab="investir" aria-controls="panel-investir" aria-selected="false" tabindex="-1">Investir</button>
     <button role="tab" id="tab-analyses" data-tab="analyses" aria-controls="panel-analyses" aria-selected="false" tabindex="-1">Analyses avancées <span class="count" id="count-analyses" hidden></span></button>
     <button role="tab" id="tab-monde" data-tab="monde" aria-controls="panel-monde" aria-selected="false" tabindex="-1" hidden>Monde <span class="count" id="count-monde" hidden></span></button>
     <button role="tab" id="tab-bilan" data-tab="bilan" aria-controls="panel-bilan" aria-selected="false" tabindex="-1">Bilan</button>
@@ -429,6 +443,29 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
       <div id="assets" class="cards"><div class="card skeleton" style="height:420px"></div><div class="card skeleton" style="height:420px"></div></div>
       <div id="errors"></div>
     </section>
+  </div>
+
+  <div class="panel" role="tabpanel" id="panel-investir" data-panel="investir" aria-labelledby="tab-investir" hidden>
+    <div class="section-head"><h2>Simuler un investissement</h2><span class="sub" id="invest-sub"></span></div>
+    <div class="callout info"><b>Comment lire cette page</b>Choisissez un actif et une somme. La page montre où cette somme s'est retrouvée
+      <strong>quatre fois sur cinq</strong> par le passé, à chaque échéance, frais déduits, et dit si elle est cohérente avec votre capital.
+      Ce n'est pas une prévision : l'outil ne sait pas dans quel sens le cours ira, et il ne vous dit ni d'acheter ni de vendre.</div>
+    <form class="card invest-form" id="invest-form" autocomplete="off" novalidate>
+      <div class="invest-fields">
+        <label>Actif<input id="invest-pick" list="invest-list" type="text" placeholder="Nom ou symbole : Apple, CAC 40, BTC-USD…" aria-label="Actif à simuler"><datalist id="invest-list"></datalist></label>
+        <label>Somme à investir (€)<input id="invest-sum" type="number" min="0" step="any" value="1000" inputmode="decimal"></label>
+        <button class="btn" type="submit">Simuler</button>
+      </div>
+      <p class="note" id="invest-warn" role="status"></p>
+      <div class="invest-fields small">
+        <label>Votre capital total (€), facultatif<input id="invest-capital" type="number" min="0" step="any" inputmode="decimal" placeholder="pour juger la somme"></label>
+        <label>Frais par ordre (€)<input id="invest-fee" type="number" min="0" step="any" inputmode="decimal"></label>
+      </div>
+      <p class="note">Votre capital et vos sommes restent dans ce navigateur : ils ne sont ni publiés ni envoyés. Les frais comptent deux ordres (achat et vente),
+        plus l'écart habituel entre prix d'achat et de vente retenu par l'outil.</p>
+    </form>
+    <div id="invest-lines" class="stack" style="margin-top:16px"></div>
+    <p class="callout" id="invest-total" hidden style="margin-top:16px"></p>
   </div>
 
   <div class="panel" role="tabpanel" id="panel-catalogue" data-panel="catalogue" aria-labelledby="tab-catalogue" hidden>
@@ -1787,6 +1824,10 @@ function renderAsset(a) {
     facts.append(fact("Agitation", badge(tone[0], tone[1], a.regime, "small"), a.volatility_pct ? "volatilité prévue " + num(a.volatility_pct, 1) + " % par an" : "")); }
   if (facts.children.length) view.append(facts);
 
+  const simulate = el("button", "btn", "Simuler une somme sur cet actif"); simulate.type = "button"; simulate.style.marginTop = "14px";
+  // « window.history » : plus bas dans cette fonction, « history » désigne l'historique des cours de l'actif.
+  simulate.addEventListener("click", () => { window.history.pushState(null, "", "#investir/" + encodeURIComponent(a.ticker)); showTab("investir", false, a.ticker); });
+  view.append(simulate);
   const grid = el("div", "asset-grid"), chartCard = el("div", "card"), coneCard = el("div", "card");
   // Le graphique est fait de clôtures. Quand une séance est en cours, son cours du moment est ajouté comme dernier
   // point : sans cela, la courbe ne bougeait qu'une fois par jour, après la clôture.
@@ -1881,7 +1922,7 @@ function moveInk() {
   if (!active) return;
   ink.style.width = active.offsetWidth - 20 + "px"; ink.style.transform = "translateX(" + (active.offsetLeft + 10) + "px)";
 }
-function showTab(name, keepScroll) {
+function showTab(name, keepScroll, detail) {
   tabs.forEach(b => { const on = b.dataset.tab === name; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
   document.querySelectorAll(".panel").forEach(p => { p.hidden = p.dataset.panel !== name; });
   moveInk();
@@ -1889,8 +1930,11 @@ function showTab(name, keepScroll) {
   if (active && active.scrollIntoView) active.scrollIntoView({ block: "nearest", inline: "center", behavior: REDUCED ? "auto" : "smooth" });
   if (name === "catalogue") loadCatalogue();
   if (name === "monde") loadRadar();
+  if (name === "investir" && window.investir) window.investir.ouvrir(detail);
   if (name === "analyses" && !catalogue) loadCatalogue().then(() => { if (catalogue && data) renderAnalyses(); });
-  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  // L'adresse garde le détail éventuel (« #investir/AAPL ») : le simulateur, chargé après la page, le relit.
+  const wanted = "#" + name + (detail ? "/" + encodeURIComponent(detail) : "");
+  if (location.hash !== wanted) history.replaceState(null, "", wanted);
   if (!keepScroll) window.scrollTo({ top: 0 });
 }
 tabs.forEach((b, i) => {
@@ -1907,6 +1951,7 @@ window.addEventListener("resize", moveInk);
 function route(keepScroll) {
   const name = decodeURIComponent(location.hash.slice(1));
   if (name.startsWith("actif/") && name.length > 6) { showAsset(name.slice(6)); return true; }
+  if (name.startsWith("investir/") && name.length > 9) { showTab("investir", keepScroll, name.slice(9)); return true; }
   if (name !== "actif" && document.querySelector('.panel[data-panel="' + name + '"]')) { showTab(name, keepScroll); return true; }
   return false;
 }
@@ -1995,6 +2040,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveInk);
 window.tableau = { donnees: () => data, catalogue: () => catalogue };
 </script>
 <link rel="stylesheet" href="chat.css">
+<script src="investir.js" defer></script>
 <script src="chat.js" defer></script>
 </body>
 </html>
