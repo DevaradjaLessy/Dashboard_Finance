@@ -201,17 +201,44 @@ def run_analysis(
 
     if save:
         step("Enregistrement")
-        result.prediction_id, result.saved = database.save_prediction(
-            _record(result), settings.db_path
-        )
-        if not result.saved:
-            log.info(
-                "%s : une recommandation existait déjà pour la séance du %s, elle est conservée",
-                ticker, quant.as_of,
-            )
-        # L'analyse est enregistrée : la réserve des étapes payées n'a plus d'utilité.
-        database.cache_clear(ticker, quant.as_of, settings.db_path)
+        save_result(result, settings)
     return result
+
+
+def save_result(result: AnalysisResult, settings: Settings | None = None) -> AnalysisResult:
+    """Enregistre une analyse terminée. Une recommandation déjà enregistrée pour la séance est conservée."""
+    settings = settings or get_settings()
+    result.prediction_id, result.saved = database.save_prediction(_record(result), settings.db_path)
+    if not result.saved:
+        log.info("%s : une recommandation existait déjà pour la séance du %s, elle est conservée",
+                 result.ticker, result.quant.as_of)
+    # L'analyse est enregistrée : la réserve des étapes payées n'a plus d'utilité.
+    database.cache_clear(result.ticker, result.quant.as_of, settings.db_path)
+    return result
+
+
+def second_opinion(result: AnalysisResult, settings: Settings | None = None, request: dict | None = None,
+                   on_step: Callable[[str], None] | None = None) -> AnalysisResult:
+    """Soumet une analyse terminée à un second contradicteur, puis fait trancher de nouveau.
+
+    Le calcul quantitatif et les actualités sont repris tels quels (rien n'est repayé) ; seuls l'avocat
+    du diable (modèle du rôle « risk » des réglages reçus) et la décision sont refaits. L'analyse reçue
+    n'est pas modifiée : une nouvelle est renvoyée, non enregistrée.
+    """
+    settings = settings or get_settings()
+    step = on_step or (lambda _name: None)
+    step("Seconde contradiction")
+    risk = risk_agent.run(result.quant, result.news, settings, result.fundamentals)
+    step("Nouvel arbitrage du CIO")
+    question = (request or {}).get("question") or None
+    decision = cio_agent.decide(result.quant, result.news, risk, settings, result.fundamentals, None, question)
+    reco = cio_agent.finalize(decision, result.quant, None)
+    report_md = render_markdown(result.quant, result.news, risk, decision, reco, settings.display_mode, result.fundamentals, None)
+    return AnalysisResult(
+        ticker=result.ticker, quant=result.quant, data=result.data, news=result.news, risk=risk, decision=decision, reco=reco,
+        report_md=_with_request(report_md, request), fundamentals=result.fundamentals,
+        models={role: settings.model_for(role) for role in ROLES}, request=request,
+    )
 
 
 def load_fundamentals(ticker: str) -> fundamentals_module.Fundamentals | None:

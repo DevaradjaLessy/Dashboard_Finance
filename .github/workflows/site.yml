@@ -109,6 +109,8 @@ jobs:
           WATCH_MONTHLY_BUDGET_USD: ${{ vars.WATCH_MONTHLY_BUDGET_USD }}
           # Radar du monde : RADAR=0 pour l'arrêter, RADAR_MONTHLY_BUDGET_USD pour son plafond (3 $ par défaut).
           RADAR: ${{ vars.RADAR }}
+          # Sentinelle : SENTINELLE=arret pour l'arrêter (relevé des situations à examiner, sans appel de modèle ici).
+          SENTINELLE: ${{ vars.SENTINELLE }}
           RADAR_MONTHLY_BUDGET_USD: ${{ vars.RADAR_MONTHLY_BUDGET_USD }}
           # Présence d'une clé Anthropic nommée (vrai ou faux, jamais sa valeur), pour le diagnostic affiché.
           CLE_ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY != '' }}

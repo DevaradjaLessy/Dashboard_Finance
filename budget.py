@@ -223,6 +223,38 @@ def decide(requested: str = "auto", manual: bool = True, wallet: Wallets | None 
             "cost": 0.0, "models": {}, "efforts": {}, "other_family": False, "degraded": True}
 
 
+def second_opinion(wallet: Wallets, measured: dict | None = None, manual: bool = False) -> dict:
+    """Second contradicteur d'une analyse qui conclut à agir : quel modèle, à quel coût, et est-ce finançable ?
+
+    Le contradicteur d'une autre famille (OpenRouter) est préféré : il n'a pas les mêmes angles morts que
+    les modèles Claude qui ont rédigé l'analyse. Si le solde OpenRouter ne le permet pas, Claude Opus le remplace.
+    La décision est ensuite reprise par le modèle de décision du niveau approfondi.
+
+    Returns:
+        {"ok", "reason", "model", "effort", "cio", "cio_effort", "other_family", "cost"}.
+    """
+    effort = LINEUPS["approfondie"]["efforts"]["risk"]
+    cio, cio_effort = LINEUPS["approfondie"]["models"]["cio"], LINEUPS["approfondie"]["efforts"]["cio"]
+    other = role_cost("risk", OTHER_FAMILY, effort, measured)
+    other_family = wallet.openrouter_left is not None and wallet.openrouter_left >= other * OPENROUTER_MULTIPLE
+    model = OTHER_FAMILY if other_family else SAME_FAMILY_RISK
+    risk_cost, cio_cost = role_cost("risk", model, effort, measured), role_cost("cio", cio, cio_effort, measured)
+    plan = {"ok": False, "reason": "", "model": model, "effort": effort, "cio": cio, "cio_effort": cio_effort,
+            "other_family": other_family, "cost": round(risk_cost + cio_cost, 4)}
+    left = wallet.claude_left
+    if wallet.claude_via == "aucun" or left is None:
+        return {**plan, "reason": "aucune clé de modèle utilisable"}
+    spendable = left if manual else max(left - wallet.reserve_usd, 0.0) / max(wallet.days_left, 1)
+    claude_cost = cio_cost + (0.0 if other_family else risk_cost)
+    if wallet.claude_via == "openrouter":
+        claude_cost = (risk_cost + cio_cost) * OPENROUTER_MULTIPLE
+    if spendable < claude_cost:
+        return {**plan, "reason": f"il faudrait {claude_cost:.2f} $ et il reste {max(spendable, 0):.2f} $ utilisables".replace(".", ",")}
+    if wallet.monthly_cap_left is not None and wallet.monthly_cap_left < plan["cost"]:
+        return {**plan, "reason": "le plafond mensuel que vous avez fixé (MONTHLY_BUDGET_EUR) serait dépassé"}
+    return {**plan, "ok": True}
+
+
 def apply(plan: dict) -> None:
     """Règle les modèles et les efforts de l'exécution en cours selon le niveau retenu."""
     for role in ROLES:

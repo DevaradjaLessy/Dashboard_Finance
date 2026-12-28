@@ -1,6 +1,6 @@
 """Résumé de marché : un court texte écrit par un petit modèle à partir des chiffres du catalogue.
 
-Un seul appel par reconstruction du catalogue (toutes les trois heures environ), pour tous les actifs à la
+Un seul appel par reconstruction du catalogue (toutes les heures environ), pour tous les actifs à la
 fois : quelques millièmes de dollar par jour. Le modèle ne reçoit que des chiffres calculés ici et n'a le
 droit d'en citer aucun autre : après sa réponse, chaque nombre du texte est recherché dans les chiffres
 fournis. S'il en manque un seul, le texte est écarté et remplacé par un résumé écrit par le code. Sans

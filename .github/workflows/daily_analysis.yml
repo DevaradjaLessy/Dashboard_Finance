@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       actif:
-        description: "Actif à analyser (ou AUTRE)"
+        description: "Actif à analyser (ou AUTRE ; SENTINELLE = ronde d'alerte, sans choisir d'actif)"
         type: choice
         required: true
         default: "SPY"
@@ -39,6 +39,7 @@ on:
           - "GC=F"
           - "ETH-USD"
           - "AUTRE"
+          - "SENTINELLE"
       autre:
         description: "Seulement si vous avez choisi AUTRE : symbole Yahoo (ex. SAN.PA). Vide si votre question nomme l'actif."
         type: string
@@ -71,13 +72,18 @@ concurrency:
 jobs:
   analyse:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     permissions:
       contents: write  # enregistrer la base SQLite dans le dépôt
+      issues: write    # déposer les alertes de la sentinelle (GitHub les envoie par courriel)
     # Réglages non secrets, visibles de toutes les étapes.
     env:
       # Lancement manuel : l'actif choisi (ou le symbole saisi avec AUTRE). Exécution planifiée : la liste de suivi.
-      WATCHLIST: ${{ inputs.autre || (inputs.actif != 'AUTRE' && inputs.actif) || vars.WATCHLIST || 'SPY,BTC-USD,ANT' }}
+      WATCHLIST: ${{ inputs.autre || (inputs.actif != 'AUTRE' && inputs.actif != 'SENTINELLE' && inputs.actif) || vars.WATCHLIST || 'SPY,BTC-USD,ANT' }}
+      # Ronde de la sentinelle : chaque soir (sauf variable SENTINELLE = arret), ou sur demande avec le choix SENTINELLE.
+      RONDE: ${{ (github.event_name == 'schedule' && vars.SENTINELLE != 'arret') || inputs.actif == 'SENTINELLE' }}
+      SENTINEL_MONTHLY_BUDGET_USD: ${{ vars.SENTINEL_MONTHLY_BUDGET_USD }}
+      SENTINEL_NOTIFY: ${{ vars.SENTINEL_NOTIFY }}
       # AUTRE sans symbole ni question : rien de payant ne doit partir.
       SYMBOLE_MANQUANT: ${{ inputs.actif == 'AUTRE' && inputs.autre == '' && inputs.question == '' }}
       # AUTRE sans symbole mais avec une question : les actifs sont tirés de la question.
@@ -141,7 +147,7 @@ jobs:
       # Les secrets ne sont donnés qu'à l'étape qui en a besoin : l'installation des
       # dépendances (code tiers) ne les voit jamais.
       - name: Rédiger les analyses avancées
-        if: env.CLE_DISPONIBLE == 'true' && env.SYMBOLE_MANQUANT != 'true' && (github.event_name == 'workflow_dispatch' || vars.AUTO_ANALYSIS == '1')
+        if: env.CLE_DISPONIBLE == 'true' && env.SYMBOLE_MANQUANT != 'true' && inputs.actif != 'SENTINELLE' && (github.event_name == 'workflow_dispatch' || vars.AUTO_ANALYSIS == '1')
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -161,6 +167,56 @@ jobs:
           if [ -n "$QUESTION" ]; then options+=(--question "$QUESTION"); fi
           if [ "$DEPUIS_QUESTION" = "true" ]; then options+=(--from-question); else options+=(--watchlist); fi
           python main.py "${options[@]}"
+
+      # ------------------------------------------------------------------ Sentinelle (sentinelle.py)
+      # Le code relève les situations inhabituelles (gratuit) ; un petit modèle en choisit au plus une ; elle est
+      # analysée par les modèles Claude ; si l'analyse conclut à agir, un second contradicteur l'attaque ; une
+      # alerte est alors écrite. Une seule escalade par ronde, plafond mensuel propre (SENTINEL_MONTHLY_BUDGET_USD).
+      # Les cours et la veille viennent de la mémoire conservée par l'automatisation de la page.
+      - name: Retrouver les cours et la veille pour la sentinelle
+        if: env.CLE_DISPONIBLE == 'true' && env.RONDE == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: .state
+          key: veille-aucun
+          restore-keys: veille-
+
+      - name: Ronde de la sentinelle
+        if: env.CLE_DISPONIBLE == 'true' && env.RONDE == 'true'
+        continue-on-error: true  # une ronde en panne ne doit pas empêcher la sauvegarde de la base
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          API: ${{ secrets.API }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SENTINEL_STATE_DIR: .state
+        timeout-minutes: 15
+        run: python main.py --sentinel -v
+
+      # Courriel : chaque alerte devient un ticket du dépôt qui mentionne son propriétaire ; GitHub lui envoie
+      # alors un courriel, sans mot de passe de messagerie à confier. Le jeton ne sert qu'à cette étape.
+      - name: Envoyer les alertes par courriel
+        if: always() && hashFiles('.alertes/*.md') != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESTINATAIRE: ${{ github.repository_owner }}
+        run: |
+          gh label create alerte --repo "$GITHUB_REPOSITORY" --color B60205 --description "Alerte de la sentinelle" 2>/dev/null || true
+          for fichier in .alertes/*.md; do
+            titre=$(head -n 1 "$fichier")
+            { tail -n +3 "$fichier"; printf '\n\n@%s\n' "$DESTINATAIRE"; } > corps-alerte.md
+            if ! gh issue create --repo "$GITHUB_REPOSITORY" --title "$titre" --body-file corps-alerte.md --label alerte \
+              && ! gh issue create --repo "$GITHUB_REPOSITORY" --title "$titre" --body-file corps-alerte.md; then
+              # Envoi impossible : l'alerte ne doit pas se perdre en silence. Elle reste visible sur la page
+              # (section « Sentinelle ») et l'échec est noté dans les incidents, enregistrés avec la base.
+              TITRE="$titre" python -c "import os, database; database.record_incident('alerte', 'Courriel d\'alerte non envoyé (ticket refusé par GitHub) : ' + os.environ['TITRE'])"
+              echo "::warning::Courriel d'alerte non envoyé : $titre"
+            fi
+          done
+          rm -f corps-alerte.md
 
       # Dépense du mois et alerte à chaque palier franchi (10 € par défaut).
       - name: Suivre les dépenses de modèles

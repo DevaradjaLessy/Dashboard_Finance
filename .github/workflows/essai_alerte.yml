@@ -1,0 +1,40 @@
+# Essai du courriel d'alerte.
+#
+# Dépose un ticket d'essai qui mentionne le propriétaire du dépôt : GitHub lui envoie un courriel, par le même
+# chemin que les alertes de la sentinelle. À lancer à la main (« Run workflow ») pour vérifier la réception.
+# Si rien n'arrive : github.com > Settings > Notifications, vérifier que « Email » est coché pour
+# « Participating, @mentions and custom », et l'adresse de réception.
+name: Essai du courriel d'alerte
+
+on:
+  workflow_dispatch:
+  # Premier essai à la mise en service : quand ce fichier est ajouté ou modifié.
+  push:
+    paths:
+      - ".github/workflows/essai_alerte.yml"
+
+permissions:
+  issues: write
+
+jobs:
+  essai:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DESTINATAIRE: ${{ github.repository_owner }}
+    steps:
+      - name: Déposer le ticket d'essai
+        run: |
+          gh label create alerte --repo "$GITHUB_REPOSITORY" --color B60205 --description "Alerte de la sentinelle" 2>/dev/null || true
+          {
+            echo "Ceci est un **essai** du courriel d'alerte du tableau de bord : aucune analyse n'a été faite."
+            echo
+            echo "Si vous lisez ce message dans votre boîte de réception, les alertes de la sentinelle vous parviendront de la même façon."
+            echo "Vous pouvez fermer ce ticket."
+            echo
+            echo "@$DESTINATAIRE"
+          } > corps.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Essai — courriel d'alerte du tableau de bord ($(date -u +%Y-%m-%d))" --body-file corps.md --label alerte \
+            || gh issue create --repo "$GITHUB_REPOSITORY" --title "Essai — courriel d'alerte du tableau de bord ($(date -u +%Y-%m-%d))" --body-file corps.md

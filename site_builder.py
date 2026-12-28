@@ -124,6 +124,32 @@ def _radar(out: Path, settings: Settings, listing: dict | None) -> dict | None:
         return None
 
 
+def _sentinel(settings: Settings, listing: dict | None, watch: dict | None) -> dict | None:
+    """Sentinelle : dernières rondes, et relevé gratuit des actifs qui justifieraient une nouvelle ronde.
+
+    Aucun modèle n'est appelé ici. Le relevé est déposé à côté de la mémoire du veilleur : la boucle de
+    cadence le lit et lance une ronde (travail du soir, choix SENTINELLE) si un actif nouveau en ressort.
+    Entièrement facultatif : une panne ici laisse la page se publier. SENTINELLE=arret l'arrête.
+    """
+    try:
+        import sentinelle
+
+        view = sentinelle.public_view(settings.db_path, settings)
+        stopped = os.environ.get("SENTINELLE", "").strip().lower() == "arret"
+        view["active"] = not stopped
+        view["pending"] = [] if stopped or not listing else sentinelle.pending(listing, settings.watchlist, watch, db_path=settings.db_path)
+        state = os.environ.get("WATCH_STATE_PATH", "").strip()
+        if state:
+            kept = Path(state).parent / "sentinelle.json"
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text(json.dumps({"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "pending": view["pending"]},
+                                       ensure_ascii=False), encoding="utf-8")
+        return _clean(view)
+    except Exception as exc:
+        log.warning("relevé de la sentinelle interrompu : %s", exc)
+        return None
+
+
 def _bilan(settings: Settings) -> dict | None:
     """Bilan des analyses face au marché réel, avec le cours du moment pour celles qui ne sont pas encore jugées."""
     try:
@@ -218,7 +244,7 @@ PROBE_VERSION = 2  # à augmenter pour refaire l'essai de la deuxième source sa
 
 
 def _catalogue_extras(listing: dict, settings: Settings) -> None:
-    """Compléments calculés une seule fois par reconstruction du catalogue (toutes les trois heures environ) :
+    """Compléments calculés une seule fois par reconstruction du catalogue (toutes les heures environ) :
     le résumé de marché, écrit par un petit modèle et vérifié, et l'essai de la deuxième source de cours."""
     stamp = listing.get("generated_at")
     if (listing.get("summary") or {}).get("catalogue_at") != stamp:
@@ -534,6 +560,7 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
     except Exception as exc:
         log.warning("catalogue non publié : %s", exc)
     data["radar"] = _radar(out, settings, listing)
+    data["sentinel"] = _sentinel(settings, listing, watch)
     data["runs"] = _record_run(data["generated_at"])
     data["bilan"] = _bilan(settings)
     data["cadence"] = _cadence_log()

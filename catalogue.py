@@ -28,7 +28,7 @@ import forecasting
 
 log = logging.getLogger(__name__)
 
-MAX_AGE_HOURS = 3  # en deçà, le catalogue déjà publié est réutilisé tel quel
+MAX_AGE_HOURS = 1  # en deçà, le catalogue déjà publié est réutilisé tel quel (une heure : la sentinelle s'appuie dessus)
 MIN_SESSIONS_ANALYSIS = 320  # historique exigé par l'analyse complète d'un actif
 WORKERS = 6
 HISTORY_START = "2000-01-01"

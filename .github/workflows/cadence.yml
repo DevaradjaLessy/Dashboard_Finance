@@ -80,6 +80,48 @@ jobs:
           printf '%s | tour %s | suivi | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_RUN_NUMBER" "$(echo "$etat — $echecs" | tr '\n' ' ' | cut -c1-230)" >> .cadence/journal.txt
           cat .cadence/journal.txt
 
+      # Sentinelle : la page vient de relever, sans rien dépenser, les actifs dont la situation sort de l'ordinaire
+      # (fichier conservé avec la mémoire du veilleur). Si un actif nouveau en ressort, une ronde est lancée tout
+      # de suite dans le travail du soir (choix SENTINELLE), sans attendre la nuit. Garde-fous : jamais deux rondes
+      # à moins de 45 minutes, six lancements par jour au plus. Variable SENTINELLE = arret pour l'arrêter.
+      - name: Retrouver le relevé de la sentinelle
+        if: steps.heures.outputs.actif == 'oui' && vars.SENTINELLE != 'arret'
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: .state
+          key: veille-aucun
+          restore-keys: veille-
+
+      - name: Lancer une ronde de la sentinelle si un actif nouveau ressort
+        if: steps.heures.outputs.actif == 'oui' && vars.SENTINELLE != 'arret'
+        continue-on-error: true
+        run: |
+          mkdir -p .cadence
+          fichier=.state/sentinelle.json
+          if [ ! -f "$fichier" ]; then echo "Aucun relevé de la sentinelle."; exit 0; fi
+          maintenant=$(date -u +%s)
+          releve=$(jq -r '.at // ""' "$fichier")
+          age=$(( maintenant - $(date -u -d "$releve" +%s 2>/dev/null || echo 0) ))
+          actifs=$(jq -r '(.pending // []) | join(", ")' "$fichier")
+          if [ -z "$actifs" ]; then echo "Rien de nouveau à examiner."; exit 0; fi
+          if [ "$age" -gt 2400 ]; then echo "Relevé trop ancien ($(( age / 60 )) min) : ignoré."; exit 0; fi
+          # Exécutions récentes du travail du soir : une en cours, une lancée depuis moins de 45 minutes, ou déjà six
+          # lancements aujourd'hui, et rien ne part.
+          limite=$(date -u -d "@$(( maintenant - 2700 ))" +%Y-%m-%dT%H:%M:%SZ)
+          jour=$(date -u +%Y-%m-%d)
+          if ! etat=$(gh run list --repo "$DEPOT" --workflow daily_analysis.yml --limit 30 --json status,createdAt,event \
+                      --jq "[ (map(select(.status != \"completed\")) | length), (map(select(.createdAt > \"$limite\")) | length), (map(select(.event == \"workflow_dispatch\" and (.createdAt | startswith(\"$jour\")))) | length) ] | join(\" \")" 2>&1); then
+            echo "État du travail du soir illisible : aucune ronde lancée par prudence. $etat"; exit 0
+          fi
+          read -r actives recentes du_jour <<< "$etat"
+          if [ "$actives" != "0" ] || [ "$recentes" != "0" ] || [ "$du_jour" -ge 6 ]; then
+            echo "Ronde non lancée (en cours : $actives, depuis 45 min : $recentes, aujourd'hui : $du_jour) — à examiner : $actifs"; exit 0
+          fi
+          if sortie=$(gh workflow run daily_analysis.yml --repo "$DEPOT" --ref "$BRANCHE" -f actif=SENTINELLE 2>&1); then resultat="lancée"; else resultat="échec : $sortie"; fi
+          printf '%s | tour %s | sentinelle | %s (%s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_RUN_NUMBER" "$(echo "$resultat" | tr '\n' ' ' | cut -c1-160)" "$(echo "$actifs" | cut -c1-60)" >> .cadence/journal.txt
+          echo "Ronde de la sentinelle $resultat — à examiner : $actifs"
+
       - name: Conserver le journal de la boucle
         if: always() && hashFiles('.cadence/journal.txt') != ''
         uses: actions/cache/save@v6

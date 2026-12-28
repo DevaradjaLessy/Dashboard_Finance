@@ -206,6 +206,46 @@ def run_spend(send: bool = False) -> None:
         telegram_notifier.send_report("Dépenses de modèles\n\n" + "\n".join(f"- {m}" for m in fresh + low))
 
 
+def run_sentinel() -> None:
+    """Ronde de la sentinelle : faits relevés par le code, tri par un petit modèle, analyse, contradiction, alerte."""
+    import catalogue
+    import sentinelle
+    import site_builder
+    import watcher
+
+    settings = get_settings()
+    folder = os.environ.get("SENTINEL_STATE_DIR", "").strip() or os.path.dirname(os.environ.get("WATCH_STATE_PATH", "").strip())
+    kept = os.path.join(folder, "catalogue.json") if folder else None
+    base = site_builder._catalogue_url()
+    # Catalogue conservé par l'automatisation de la page (cours de moins de deux jours) ; à défaut, le publié.
+    listing = catalogue.kept(kept) or catalogue.published(base)
+    if not listing:
+        _step_failed("sentinelle", "Ronde de la sentinelle non faite", detail="catalogue des cours introuvable")
+        return
+    # Des cours trop anciens ne décrivent plus la situation : mieux vaut ne rien examiner que payer une analyse à tort.
+    try:
+        age = datetime.now(timezone.utc) - datetime.strptime(listing["generated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (KeyError, ValueError):
+        age = None
+    if age is None or age.total_seconds() > 36 * 3600:
+        _step_failed("sentinelle", "Ronde de la sentinelle non faite", detail="le catalogue des cours date de plus de 36 heures")
+        return
+    watch_state, _ = watcher.load_state(os.path.join(folder, "watch.json") if folder else None,
+                                        base.replace("catalogue.json", "watch.json") if base else None)
+    round_ = sentinelle.run(settings, listing, watch_state)
+    print(f"\n=== Sentinelle : {len(round_['candidates'])} situation(s) relevée(s) ===")
+    for card in round_["candidates"]:
+        print(f"  {card['ticker']:<10} {' ; '.join(card['flags'])[:150]}")
+    print(f"  Tri : {round_['picked'] or 'aucun actif retenu'} — {round_['reason']}")
+    if round_["first_verdict"]:
+        print(f"  Analyse : {round_['first_verdict']} (confiance {round_['first_confidence']}/100)")
+    if round_["second_model"]:
+        print(f"  Seconde contradiction ({round_['second_model']}) : {round_['final_verdict']} (confiance {round_['final_confidence']}/100)")
+    if round_["note"]:
+        print(f"  Note : {round_['note']}")
+    print(f"  Alerte écrite : {'oui' if round_['alerted'] else 'non'} — coût de la ronde : {round_['cost_usd']:.4f} $")
+
+
 def run_scan(tickers: list[str]) -> None:
     import opportunity
 
@@ -384,6 +424,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="vérifie sans rien dépenser que les clés, les modèles et le solde permettent une analyse")
     parser.add_argument("--spend", action="store_true",
                         help="affiche la dépense de modèles du mois et signale les paliers franchis")
+    parser.add_argument("--sentinel", action="store_true",
+                        help="ronde de la sentinelle : relève les situations inhabituelles, fait analyser la plus notable, écrit une alerte")
     parser.add_argument("--force", action="store_true", help="relance l'analyse même si elle existe déjà")
     parser.add_argument("--level", default="auto", choices=["auto", "rapide", "standard", "approfondie", "libre"],
                         help="niveau d'analyse : auto (défaut), rapide, standard, approfondie ; libre garde MODEL_* tels quels")
@@ -405,7 +447,8 @@ def main(argv: list[str] | None = None) -> int:
     from_question = bool(args.from_question and args.question.strip())  # les actifs viendront de la demande
     if args.from_question:
         tickers = []  # jamais la liste de suivi entière à la place des actifs de la demande
-    if not (tickers or from_question or args.evaluate or args.stats or args.html or args.alerts or args.journal or args.spend or args.check):
+    if not (tickers or from_question or args.evaluate or args.stats or args.html or args.alerts or args.journal or args.spend or args.check
+            or args.sentinel):
         parser.print_help()
         return 2
 
@@ -442,6 +485,13 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             log.exception("journal des prévisions interrompu (%s)", type(exc).__name__)
             _step_failed("journal", "Journal des prévisions interrompu", exc)
+
+    if args.sentinel:
+        try:
+            run_sentinel()
+        except Exception as exc:
+            log.exception("ronde de la sentinelle interrompue (%s)", type(exc).__name__)
+            _step_failed("sentinelle", "Ronde de la sentinelle interrompue", exc)
 
     failures = 0
     results: list[AnalysisResult] = []

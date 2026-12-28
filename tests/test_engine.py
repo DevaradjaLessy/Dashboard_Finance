@@ -345,7 +345,7 @@ def test_catalogue_construit_reutilise_et_protege(monkeypatch):
     import importlib
 
     fresh_module = importlib.reload(catalogue)
-    recent = {"generated_at": "2026-12-23T10:30:00Z", "categories": ["A", "B"], "assets": built["assets"], "failed": []}
+    recent = {"generated_at": "2026-12-23T11:30:00Z", "categories": ["A", "B"], "assets": built["assets"], "failed": []}
     monkeypatch.setattr(fresh_module, "published", lambda url, timeout=20: recent)
     calls.clear()
     assert fresh_module.load_or_build("https://x/catalogue.json", now=now, categories=categories, fetch=fetch) is recent and calls == []
@@ -538,7 +538,7 @@ def test_catalogue_conserve_prioritaire(tmp_path, monkeypatch):
 
     real = importlib.reload(catalogue)
     now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
-    recent = {"generated_at": "2026-12-23T11:00:00Z", "categories": ["A"], "assets": [{"ticker": "AAA", "spark": [1, 2]}], "failed": []}
+    recent = {"generated_at": "2026-12-23T11:30:00Z", "categories": ["A"], "assets": [{"ticker": "AAA", "spark": [1, 2]}], "failed": []}
     path = tmp_path / "etat" / "catalogue.json"
     path.parent.mkdir()
     path.write_text(json.dumps(recent), encoding="utf-8")

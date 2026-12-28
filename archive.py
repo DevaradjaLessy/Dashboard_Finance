@@ -38,8 +38,9 @@ SOURCES: dict[str, tuple[str, str, tuple[str, ...]]] = {
                                  FROM range_forecasts WHERE result IS NOT NULL ORDER BY id""", "outcome_date", ("ticker", "made_on", "horizon", "model")),
     "depenses": ("SELECT * FROM llm_usage ORDER BY id", "created_at", ("created_at", "provider", "model", "role", "input_tokens", "output_tokens")),
     "incidents": ("SELECT * FROM incidents ORDER BY id", "created_at", ("created_at", "subject", "message")),
+    "rondes": ("SELECT * FROM sentinel_rounds ORDER BY id", "created_at", ("created_at", "picked")),
 }
-JSON_COLUMNS = ("models", "quant_json", "news_json", "risk_json", "decision_json")  # texte JSON de la base, rangé comme objet
+JSON_COLUMNS = ("models", "quant_json", "news_json", "risk_json", "decision_json", "candidates")  # texte JSON de la base, rangé comme objet
 DROPPED = ("id", "prediction_id")  # identifiants internes de la base, sans valeur hors d'elle
 
 
@@ -147,6 +148,7 @@ def run(out_dir: Path | str, db_path: Path | str | None = None, radar_state: dic
             "- `jugements/` : ce que le marché a fait 7 et 30 jours après chaque analyse.\n"
             "- `fourchettes/` et `fourchettes_resultats/` : fourchettes de cours émises, puis leur issue à l'échéance.\n"
             "- `evenements/` : événements du radar du monde et hypothèses de liens vers les actifs.\n"
+            "- `rondes/` : rondes de la sentinelle (actifs relevés, choix du tri, verdicts, alerte, coût).\n"
             "- `depenses/` : chaque appel de modèle et son coût.\n"
             "- `incidents/` : pannes et replis.\n", encoding="utf-8")
     return added

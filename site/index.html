@@ -465,6 +465,18 @@ body::before { content:""; position:fixed; inset:0 0 auto 0; height:340px; z-ind
         mesuré. Chaque conclusion est ensuite jugée à 7 et 30 jours sur les cours réels.</p>
       </div>
     </section>
+    <section id="sentinel-section" hidden>
+      <div class="section-head"><h2>Sentinelle</h2><span class="sub" id="sentinel-sub"></span></div>
+      <div class="card">
+        <p style="margin-top:0">La sentinelle lit le catalogue à chaque mise à jour de la page, sans rien dépenser. Quand la situation d'un actif
+        sort de l'ordinaire (séance inhabituelle, mois hors de sa fourchette, actualité importante), elle relit ses cours à la source,
+        puis un petit modèle choisit au plus un actif à faire analyser. Si l'analyse conclut à agir, un second contradicteur l'attaque
+        avant qu'une <strong>alerte</strong> vous soit envoyée par courriel.</p>
+        <div id="sentinel-state"></div>
+        <div class="scroll"><table class="mini" id="sentinel-rounds"></table></div>
+        <p class="note" id="sentinel-note"></p>
+      </div>
+    </section>
     <section>
       <div class="section-head"><h2>Dernières analyses</h2><span class="sub" id="analyses-sub"></span></div>
       <div id="analyses" class="stack"></div>
@@ -1039,7 +1051,7 @@ function render() {
   const errors = document.getElementById("errors"); errors.replaceChildren();
   Object.entries(data.errors || {}).forEach(([ticker, message]) => errors.append(el("p", "note", ticker + " : indisponible (" + message + ")")));
 
-  renderSummary(); renderRadarTab(); renderBilan(); renderReliability(); renderSource(); renderWorkflows(); renderRuns(); renderApi(); renderBudget(); renderAnalyses();
+  renderSummary(); renderRadarTab(); renderSentinel(); renderBilan(); renderReliability(); renderSource(); renderWorkflows(); renderRuns(); renderApi(); renderBudget(); renderAnalyses();
   previous = current; firstRender = false;
   tick();
 }
@@ -1199,6 +1211,41 @@ function renderRadarTab() {
   count.hidden = !brief.events; count.textContent = brief.events;
   count.title = brief.watchlist ? brief.watchlist + " événement(s) touchent un actif suivi" : "";
   if (radar && radar.generated_at !== brief.generated_at && !document.getElementById("panel-monde").hidden) loadRadar();
+}
+/* Sentinelle : dernières rondes (ce qui a été relevé, trié, analysé, contredit) et ce qui attend d'être examiné. */
+function renderSentinel() {
+  const s = data.sentinel, section = document.getElementById("sentinel-section");
+  section.hidden = !s;
+  if (!s) return;
+  const state = document.getElementById("sentinel-state"); state.replaceChildren();
+  if (!s.active) state.append(callout("Sentinelle arrêtée", "La variable SENTINELLE vaut « arret » : aucune ronde n'est lancée.", "warning"));
+  else if ((s.pending || []).length) state.append(callout("À examiner à la prochaine ronde", s.pending.join(", ") + " — situation inhabituelle relevée dans le catalogue, pas encore présentée au tri.", "info"));
+  const table = document.getElementById("sentinel-rounds"); table.replaceChildren();
+  const rounds = s.rounds || [];
+  if (rounds.length) {
+    const head = el("tr"); ["Ronde", "Actifs relevés", "Choix du tri", "Analyse", "Après contradiction", "Alerte", "Coût"].forEach((t, i) => head.append(el("th", i === 6 ? "n" : "", t)));
+    table.append(head);
+    rounds.forEach(r => {
+      const tr = el("tr"), pick = el("td");
+      if (r.picked) { const b = el("button", "asset-chip", r.picked); b.type = "button"; b.addEventListener("click", () => openAsset(r.picked)); pick.append(b); }
+      else pick.append(el("span", "muted", "aucun"));
+      const reason = el("div", "note", r.reason + (r.note ? " " + r.note : "")); reason.style.margin = "4px 0 0"; reason.style.maxWidth = "46ch"; pick.append(reason);
+      const verdict = (v, c) => v ? v + " (" + c + "/100)" : "—";
+      tr.append(el("td", "", hour(r.at)), el("td", "", (r.candidates || []).join(", ") || "rien d'inhabituel"), pick,
+                el("td", "", verdict(r.first_verdict, r.first_confidence)),
+                el("td", "", r.second_model ? verdict(r.final_verdict, r.final_confidence) + " · " + r.second_model.split("/").pop() : "—"),
+                el("td", "", r.alerted ? "envoyée" : "—"), el("td", "n", num(r.cost_usd, 3) + " $"));
+      table.append(tr);
+    });
+  } else {
+    const tr = el("tr"); tr.append(el("td", "muted", "Aucune ronde pour l'instant : la première aura lieu dès qu'un actif sortira de l'ordinaire, ou cette nuit.")); table.append(tr);
+  }
+  document.getElementById("sentinel-sub").textContent = num(s.month_cost_usd, 2) + " $ ce mois-ci"
+    + (s.monthly_budget_usd ? " sur " + num(s.monthly_budget_usd, 0) + " $ au plus" : "");
+  document.getElementById("sentinel-note").textContent = "Une alerte n'est pas un ordre : rien n'est acheté ni vendu automatiquement. "
+    + "Garde-fous : " + s.max_per_day + " analyses par jour au plus, " + s.cooldown_days + " jours avant de réexaminer un même actif, plafond mensuel, "
+    + "et la réserve gardée pour vos propres demandes n'est jamais entamée. "
+    + (s.notify === "tout" ? "Vous êtes prévenu de chaque examen." : "Vous n'êtes prévenu que si le verdict final est d'agir.");
 }
 function renderBilan() {
   const b = data.bilan, tab = document.getElementById("tab-bilan");
@@ -1664,7 +1711,7 @@ async function showAsset(ticker) {
     if (!response.ok) throw new Error("HTTP " + response.status);
     renderAsset(await response.json());
   } catch (error) {
-    view.replaceChildren(el("div", "card empty", "La fiche détaillée de " + ticker + " n'est pas disponible pour le moment. Elle est recalculée avec le catalogue, toutes les trois heures environ."));
+    view.replaceChildren(el("div", "card empty", "La fiche détaillée de " + ticker + " n'est pas disponible pour le moment. Elle est recalculée avec le catalogue, toutes les heures environ."));
   }
 }
 function renderAsset(a) {
@@ -1749,7 +1796,7 @@ async function loadCatalogue() {
     select.value = chosen;
     const counter = document.getElementById("count-catalogue"); counter.hidden = false; counter.textContent = catalogue.assets.length;
     document.getElementById("cat-note").textContent = "Catalogue calculé à " + hour(catalogue.generated_at)
-      + ", renouvelé toutes les trois heures environ. Cliquez sur un en-tête pour trier ; plus la case est colorée, plus la variation est forte. "
+      + ", renouvelé toutes les heures environ. Cliquez sur un en-tête pour trier ; plus la case est colorée, plus la variation est forte. "
       + "« Fourchette à 1 mois » : intervalle dans lequel le cours devrait se trouver 4 fois sur 5, pas une prévision de sens. "
       + "Pour analyser un actif absent de la liste de lancement, choisissez AUTRE et saisissez son symbole.";
     renderCatalogue();

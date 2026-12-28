@@ -183,7 +183,8 @@ branche par défaut du dépôt.
 | `ci.yml` — Tests | à chaque envoi de code | lance toute la suite de tests | aucune |
 | `site.yml` — Page en direct | prévue tous les quarts d'heure en semaine (6 h–22 h UTC) par la boucle `cadence.yml` ; toutes les 2 heures sinon, par l'horloge de GitHub, qui saute la plupart de ses passages | régénère les données et publie la page sur GitHub Pages | aucune |
 | `reveil.yml` — Réveil de la boucle | à la fin de chaque publication de la page | démarre la boucle `cadence.yml` si elle est arrêtée pendant ses heures (le démarrage du matin ne dépend plus de l'horloge de GitHub) | aucune |
-| `daily_analysis.yml` — Analyse quotidienne | chaque jour à 21 h 37 UTC | juge les analyses échues, vérifie les alertes, tient le journal des prévisions, suit les dépenses, enregistre la base, republie la page | aucune |
+| `daily_analysis.yml` — Analyse quotidienne | chaque jour à 21 h 37 UTC, et dès qu'un actif nouveau ressort du catalogue (ronde de la sentinelle) | juge les analyses échues, vérifie les alertes, tient le journal des prévisions, fait la ronde de la sentinelle et envoie ses alertes, suit les dépenses, enregistre la base, republie la page | une clé de modèle pour la ronde |
+| `essai_alerte.yml` — Essai du courriel d'alerte | à la main | dépose un ticket d'essai pour vérifier que le courriel arrive | aucune |
 | le même, lancé à la main (« Run workflow ») | sur demande | en plus : rédige l'analyse avancée des symboles saisis | une clé de modèle |
 
 **À faire une fois** dans le dépôt :
@@ -225,7 +226,7 @@ Six onglets : Marché, Catalogue, Analyses avancées, Fiabilité, Clés et dépe
 Le **catalogue** (`catalogue.py`) décrit environ 320 actions, ETF, indices, matières premières,
 cryptos et devises : cours, variations à 1 jour, 1 mois, 3 mois et 1 an, volatilité, régime et
 fourchette à un mois. Il se trie, se filtre par catégorie et se recherche. Il est reconstruit
-toutes les trois heures environ (une requête par actif) et réutilisé entre-temps. Pour ajouter
+toutes les heures environ (une requête par actif) et réutilisé entre-temps. Pour ajouter
 un actif, complétez `CATEGORIES` dans `catalogue.py`.
 
 **Page web** (`site/index.html`, police Inter embarquée dans `site/fonts/`). Graphiques dessinés à la
@@ -240,6 +241,28 @@ semaine (6 h à 22 h UTC) : chaque exécution demande la régénération, attend
 le résultat de chaque étape ; ce compte rendu et le journal des publications (heure, déclencheur, numéro
 d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
+
+**Sentinelle et alertes par courriel** (`sentinelle.py`, section « Sentinelle » de l'onglet « Analyses avancées »).
+Une chaîne du moins cher au plus cher, où chaque étape ne part que si la précédente le justifie :
+
+1. *Le code, gratuit.* À chaque mise à jour de la page, le catalogue est relu : séance inhabituelle (au moins deux
+   fois la variation quotidienne habituelle), mois sorti de sa fourchette, actualité importante rapportée par
+   plusieurs médias sur un actif suivi. Si un actif nouveau en ressort, la boucle de cadence lance une ronde.
+2. *Relecture des cours.* Avant toute dépense, chaque actif relevé est téléchargé de nouveau, seul : un écart
+   que les cours relus ne retrouvent pas, un cours trop ancien ou en désaccord avec le catalogue est écarté.
+3. *Tri par un petit modèle* (Haiku) : au plus un actif à faire analyser, ou aucun. Un chiffre absent des fiches
+   fait remplacer sa raison par celle du code.
+4. *Analyse complète* par les modèles Claude, avec les garde-fous habituels du code.
+5. *Seconde contradiction* si l'analyse conclut à agir : GPT-6.3 Astra (OpenRouter), ou Claude Opus si le solde
+   OpenRouter ne suffit pas ; puis la décision est reprise. C'est cette décision contredite qui est enregistrée.
+6. *Alerte* quand le verdict final est d'agir : un ticket du dépôt qui mentionne son propriétaire, que GitHub
+   lui envoie par courriel (aucun mot de passe de messagerie à confier), et un message Telegram s'il est réglé.
+
+La sentinelle ne passe aucun ordre et ne prédit pas une hausse. Garde-fous : deux analyses par jour, cinq jours
+avant de réexaminer un actif, plafond mensuel `SENTINEL_MONTHLY_BUDGET_USD` (6 $), réserve du budget jamais
+entamée. Réglages : `SENTINELLE=arret` pour l'arrêter, `SENTINEL_NOTIFY=tout` pour être prévenu de chaque examen.
+Ronde à la demande : « Run workflow » du travail du soir, choix `SENTINELLE`. Essai du courriel : automatisation
+« Essai du courriel d'alerte ». Les alertes sont publiques, comme la page : le dépôt est public.
 
 **Archive dans un dépôt privé** (`archive.py`). Le code et la page vivent dans ce dépôt public ; l'historique
 des données est recopié chaque soir dans un dépôt privé : analyses et leurs données d'entrée, jugements à 7 et
