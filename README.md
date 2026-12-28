@@ -182,6 +182,7 @@ branche par défaut du dépôt.
 |---|---|---|---|
 | `ci.yml` — Tests | à chaque envoi de code | lance toute la suite de tests | aucune |
 | `site.yml` — Page en direct | prévue tous les quarts d'heure en semaine (6 h–22 h UTC) par la boucle `cadence.yml` ; toutes les 2 heures sinon, par l'horloge de GitHub, qui saute la plupart de ses passages | régénère les données et publie la page sur GitHub Pages | aucune |
+| `garde.yml` — Garde de la boucle | sept minutes après chaque quart d'heure, en semaine de 6 h à 22 h UTC | relance la boucle `cadence.yml` si elle s'est arrêtée ; signale une panne par courriel (ticket du dépôt), une fois par panne, et annonce son rétablissement | aucune |
 | `reveil.yml` — Réveil de la boucle | à la fin de chaque publication de la page | démarre la boucle `cadence.yml` si elle est arrêtée pendant ses heures (le démarrage du matin ne dépend plus de l'horloge de GitHub) | aucune |
 | `daily_analysis.yml` — Analyse quotidienne | chaque jour à 21 h 37 UTC, et dès qu'un actif nouveau ressort du catalogue (ronde de la sentinelle) | juge les analyses échues, vérifie les alertes, tient le journal des prévisions, fait la ronde de la sentinelle et envoie ses alertes, suit les dépenses, enregistre la base, republie la page | une clé de modèle pour la ronde |
 | `essai_alerte.yml` — Essai du courriel d'alerte | à la main | dépose un ticket d'essai pour vérifier que le courriel arrive | aucune |
@@ -241,6 +242,21 @@ semaine (6 h à 22 h UTC) : chaque exécution demande la régénération, attend
 le résultat de chaque étape ; ce compte rendu et le journal des publications (heure, déclencheur, numéro
 d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
+
+**Garde et alertes de panne** (`garde.yml`, `sante.py`). Deux boucles se relancent elles-mêmes et veillent l'une
+sur l'autre : `cadence.yml` régénère la page tous les quarts d'heure et relance la garde si elle s'arrête ;
+`garde.yml`, décalée de sept minutes, relance la boucle si elle s'arrête. À chaque tour, la garde relève l'état
+des automatisations et `sante.py` décide :
+
+- boucle sans tour depuis 25 minutes : relancée ; depuis 50 minutes : panne ;
+- deux publications de la page en échec d'affilée, ou aucune publication réussie depuis 50 minutes alors que la
+  boucle tourne : panne ;
+- dernière exécution en échec des tests, de l'archive ou du travail du soir : panne.
+
+Une panne ouvre un ticket du dépôt qui mentionne son propriétaire (GitHub le lui envoie par courriel), une seule
+fois tant qu'elle dure ; le ticket est fermé avec un mot de rétablissement quand elle disparaît. Une
+automatisation dont l'état n'a pas pu être lu n'est ni déclarée en panne ni déclarée rétablie. Limite : la garde
+dépend elle aussi de GitHub ; une panne de GitHub arrête les deux boucles et le courriel.
 
 **Assistant de discussion** (`site/chat.js`, `site/chat.css`, bouton « Assistant » en bas de la page). Une fenêtre
 de discussion qui répond à partir des données du tableau de bord : cours, fourchettes, analyses, sentinelle,

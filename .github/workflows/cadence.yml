@@ -80,6 +80,23 @@ jobs:
           printf '%s | tour %s | suivi | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_RUN_NUMBER" "$(echo "$etat — $echecs" | tr '\n' ' ' | cut -c1-230)" >> .cadence/journal.txt
           cat .cadence/journal.txt
 
+      # La garde (garde.yml) veille sur cette boucle et signale les pannes ; en retour, la boucle la démarre le
+      # matin et la relance si elle s'est arrêtée. Une lecture impossible ne lance rien : le tour suivant réessaiera.
+      - name: Veiller sur la garde
+        if: steps.heures.outputs.actif == 'oui'
+        continue-on-error: true
+        run: |
+          if actives=$(gh run list --repo "$DEPOT" --workflow garde.yml --limit 10 --json status \
+                       --jq '[.[] | select(.status != "completed")] | length' 2>&1); then
+            if [ "$actives" = "0" ]; then
+              gh workflow run garde.yml --repo "$DEPOT" --ref "$BRANCHE" && echo "::notice::Garde démarrée par la boucle."
+            else
+              echo "La garde tourne ($actives exécution(s) active(s))."
+            fi
+          else
+            echo "État de la garde illisible : $actives"
+          fi
+
       # Sentinelle : la page vient de relever, sans rien dépenser, les actifs dont la situation sort de l'ordinaire
       # (fichier conservé avec la mémoire du veilleur). Si un actif nouveau en ressort, une ronde est lancée tout
       # de suite dans le travail du soir (choix SENTINELLE), sans attendre la nuit. Garde-fous : jamais deux rondes

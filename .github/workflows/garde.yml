@@ -1,0 +1,120 @@
+# Garde de la boucle : une seconde boucle, décalée, qui veille sur la première et signale les pannes.
+#
+# Pourquoi : la boucle « Cadence de la page » (cadence.yml) se relance elle-même ; si un de ses tours échoue à
+# se relancer, elle s'arrête sans rien dire jusqu'au passage planifié suivant de la page. Et une panne (page
+# figée, tests, archive ou travail du soir en échec) ne se voyait qu'en ouvrant la page.
+#
+# Comment : cette garde tourne sept minutes après chaque quart d'heure et se relance elle-même, comme la
+# boucle. À chaque tour :
+#   - elle relève l'état des automatisations auprès de GitHub ;
+#   - elle relance la boucle si elle s'est arrêtée ;
+#   - elle signale une panne par un ticket du dépôt qui mentionne son propriétaire (GitHub le lui envoie par
+#     courriel), une seule fois par panne, et ferme le ticket quand la panne est réparée.
+# Les décisions sont prises par sante.py, qui est testé. En retour, la boucle relance la garde si elle
+# s'arrête : chacune veille sur l'autre.
+#
+# Mêmes limites que la boucle : en semaine, de 6 h à 22 h UTC ; variable CADENCE = arret pour tout arrêter.
+# Ce que la garde ne couvre pas : une panne de GitHub lui-même, qui arrête les deux boucles et le courriel.
+name: Garde de la boucle
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write   # lire l'état des automatisations, relancer la boucle, se relancer
+  issues: write    # signaler une panne et la déclarer rétablie
+  contents: read
+
+concurrency:
+  group: garde
+  cancel-in-progress: false
+
+jobs:
+  tour:
+    if: github.ref_name == github.event.repository.default_branch && vars.CADENCE != 'arret'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DEPOT: ${{ github.repository }}
+      BRANCHE: ${{ github.ref_name }}
+      DESTINATAIRE: ${{ github.repository_owner }}
+    steps:
+      - name: Vérifier les heures d'activité
+        id: heures
+        run: |
+          jour=$(date -u +%u)   # 1 = lundi … 7 = dimanche
+          heure=$(date -u +%-H)
+          if [ "$jour" -le 5 ] && [ "$heure" -ge 6 ] && [ "$heure" -lt 22 ]; then
+            echo "actif=oui" >> "$GITHUB_OUTPUT"
+          else
+            echo "actif=non" >> "$GITHUB_OUTPUT"
+            echo "::notice::Hors des heures d'activité (semaine, 6 h à 22 h UTC) : la garde s'arrête jusqu'au prochain démarrage de la boucle."
+          fi
+
+      - name: Récupérer le script de décision
+        if: steps.heures.outputs.actif == 'oui'
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            sante.py
+          sparse-checkout-cone-mode: false
+
+      # Une lecture qui échoue ne laisse pas de fichier : l'automatisation concernée n'est alors ni déclarée en
+      # panne ni déclarée rétablie.
+      - name: Relever l'état des automatisations
+        if: steps.heures.outputs.actif == 'oui'
+        run: |
+          mkdir -p .suivi
+          for fichier in cadence.yml site.yml ci.yml archive.yml daily_analysis.yml; do
+            gh run list --repo "$DEPOT" --workflow "$fichier" --limit 12 --json number,event,status,conclusion,createdAt,updatedAt \
+              > ".suivi/$fichier.json" 2> /dev/null || rm -f ".suivi/$fichier.json"
+          done
+          gh issue list --repo "$DEPOT" --state open --search "Panne in:title" --limit 50 --json number,title \
+            > .suivi/pannes.json 2> /dev/null || rm -f .suivi/pannes.json
+          ls -la .suivi
+
+      - name: Décider
+        if: steps.heures.outputs.actif == 'oui'
+        run: |
+          site="https://$(echo "$GITHUB_REPOSITORY_OWNER" | tr 'A-Z' 'a-z').github.io/${GITHUB_REPOSITORY#*/}/"
+          python3 sante.py --dir .suivi --repo "$DEPOT" --site "$site"
+
+      - name: Relancer et signaler
+        if: steps.heures.outputs.actif == 'oui'
+        run: |
+          # 1. Relances.
+          while read -r nom; do
+            [ -n "$nom" ] || continue
+            if gh workflow run "$nom" --repo "$DEPOT" --ref "$BRANCHE"; then echo "::notice::Relancé par la garde : $nom"; else echo "::warning::Relance impossible : $nom"; fi
+          done < .suivi/relancer.txt
+          # 2. Pannes à signaler : un ticket par panne, qui mentionne le propriétaire du dépôt.
+          for fichier in .suivi/ouvrir/*.md; do
+            [ -e "$fichier" ] || continue
+            gh label create panne --repo "$DEPOT" --color D93F0B --description "Panne signalée par la garde" 2> /dev/null || true
+            titre=$(head -n 1 "$fichier")
+            { tail -n +3 "$fichier"; printf '\n\n@%s\n' "$DESTINATAIRE"; } > corps-panne.md
+            gh issue create --repo "$DEPOT" --title "$titre" --body-file corps-panne.md --label panne \
+              || gh issue create --repo "$DEPOT" --title "$titre" --body-file corps-panne.md \
+              || echo "::warning::Panne non signalée : $titre"
+          done
+          # 3. Pannes réparées : le ticket est fermé avec un mot de rétablissement.
+          while IFS='|' read -r numero commentaire; do
+            [ -n "$numero" ] || continue
+            gh issue close "$numero" --repo "$DEPOT" --comment "$commentaire" || echo "::warning::Ticket $numero non fermé"
+          done < .suivi/fermer.txt
+
+      # Sept minutes après chaque quart d'heure : décalée de la boucle, pour juger son tour une fois lancé.
+      - name: Attendre le prochain créneau
+        if: steps.heures.outputs.actif == 'oui'
+        run: |
+          maintenant=$(date -u +%s)
+          attente=$(( 900 - (maintenant - 420) % 900 ))
+          if [ "$attente" -lt 120 ]; then attente=$(( attente + 900 )); fi
+          echo "Prochain tour de garde dans $(( attente / 60 )) min."
+          sleep "$attente"
+
+      - name: Se relancer
+        if: steps.heures.outputs.actif == 'oui'
+        run: |
+          gh workflow run garde.yml --repo "$DEPOT" --ref "$BRANCHE" || echo "::warning::La garde n'a pas pu se relancer ; la boucle la relancera à son prochain tour."
