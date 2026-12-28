@@ -1,9 +1,9 @@
 """Conditions macroéconomiques, lues dans des chiffres officiels (FRED, banque de réserve fédérale de Saint-Louis).
 
 Pourquoi : le contexte macro des analyses reposait sur des titres de presse. FRED publie gratuitement les
-séries officielles (taux directeurs, taux longs, inflation, chômage, conditions financières, prime de risque).
-Elles donnent des chiffres datés au lieu d'impressions, et une seconde source pour deux repères que la page
-tire de Yahoo (le VIX et l'euro-dollar).
+séries officielles (taux directeurs, taux longs, inflation, chômage, conditions financières).
+Elles donnent des chiffres datés au lieu d'impressions, et une seconde source pour un repère que la page
+tire de Yahoo (l'euro-dollar).
 
 Garde-fous :
 - facultatif : sans clé (secret FRED_API), rien ne change ;
@@ -37,6 +37,9 @@ LOOKBACK_DAYS = 420          # assez pour comparer à il y a un an
 STALE_DAYS = {"jour": 10, "semaine": 21, "mois": 75}   # au-delà, le dernier chiffre est signalé comme ancien
 
 # identifiant FRED, libellé, unité, rythme de publication, transformation éventuelle, repère Yahoo de comparaison.
+# Uniquement des séries d'organismes publics (Fed, BCE, Eurostat, statistiques américaines) : la page est publique,
+# et les séries de sociétés privées diffusées par FRED (prime de risque d'ICE, VIX du CBOE) ont des restrictions
+# de rediffusion. Ne pas en ajouter sans avoir lu la notice de la série.
 SERIES = [
     {"id": "DFF", "label": "Taux directeur américain (Fed)", "unit": "%", "pace": "jour"},
     {"id": "ECBDFR", "label": "Taux de dépôt de la BCE", "unit": "%", "pace": "jour"},
@@ -46,8 +49,6 @@ SERIES = [
     {"id": "CP0000EZ19M086NEST", "label": "Inflation en zone euro sur un an", "unit": "%", "pace": "mois", "units": "pc1"},
     {"id": "UNRATE", "label": "Chômage américain", "unit": "%", "pace": "mois"},
     {"id": "NFCI", "label": "Conditions financières (indice de la Fed de Chicago)", "unit": "", "pace": "semaine"},
-    {"id": "BAMLH0A0HYM2", "label": "Prime de risque des obligations à haut rendement", "unit": "%", "pace": "jour"},
-    {"id": "VIXCLS", "label": "Indice de peur (VIX), dernière clôture", "unit": "", "pace": "jour", "check": "^VIX"},
     {"id": "DEXUSEU", "label": "Euro en dollars", "unit": "", "pace": "jour", "check": "EURUSD=X"},
 ]
 INFLATION_TARGET = 2.0
@@ -139,11 +140,6 @@ def readings(series: list[dict]) -> list[str]:
     conditions = by.get("NFCI")
     if conditions:
         out.append(f"Conditions financières américaines {'plus tendues' if conditions['value'] > 0 else 'plus souples'} que leur moyenne historique (indice à {fr(conditions['value'])} ; zéro = la moyenne).")
-    spread = by.get("BAMLH0A0HYM2")
-    if spread:
-        level = "élevée : le marché exige une forte compensation pour prêter aux entreprises fragiles" if spread["value"] >= 5 \
-            else "basse : le marché prête facilement aux entreprises fragiles" if spread["value"] < 3.5 else "dans sa zone habituelle"
-        out.append(f"Prime de risque des obligations à haut rendement : {fr(spread['value'])} %, {level}.")
     fed, ecb = by.get("DFF"), by.get("ECBDFR")
     for rate, name in ((fed, "La Fed"), (ecb, "La BCE")):
         if rate and rate.get("year_ago") is not None and abs(rate["value"] - rate["year_ago"]) >= 0.2:
@@ -153,7 +149,7 @@ def readings(series: list[dict]) -> list[str]:
 
 
 def cross_check(series: list[dict], listing: dict | None) -> list[dict]:
-    """Compare, à la même date, le VIX et l'euro-dollar de FRED à ceux du catalogue (Yahoo)."""
+    """Compare, à la même date, l'euro-dollar de FRED à celui du catalogue (Yahoo)."""
     details = (listing or {}).get("details") or {}
     out = []
     for item in series:

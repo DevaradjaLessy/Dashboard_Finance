@@ -244,14 +244,15 @@ d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de 
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
 
 **Conditions macro officielles** (`macro.py`, facultatif). Avec le secret `FRED_API` (clé gratuite de FRED, la
-base de données de la banque de réserve fédérale de Saint-Louis), l'outil lit onze séries officielles : taux
+base de données de la banque de réserve fédérale de Saint-Louis), l'outil lit neuf séries officielles : taux
 directeurs de la Fed et de la BCE, taux américain à 10 ans, courbe des taux, inflation américaine et de la zone
-euro, chômage américain, conditions financières, prime de risque des obligations à haut rendement, VIX et
-euro-dollar. Chaque chiffre est affiché avec sa date dans l'onglet « Marché », transmis à l'analyste
+euro, chômage américain, conditions financières et euro-dollar. Seules des séries d'organismes publics sont
+lues : celles de sociétés privées que FRED diffuse aussi (prime de risque d'ICE, VIX du CBOE) ont des
+restrictions de rediffusion et la page est publique. Chaque chiffre est affiché avec sa date dans l'onglet « Marché », transmis à l'analyste
 « actualités » (qui ne situait le contexte macro qu'à partir de titres) et à l'assistant. Les lectures en clair
 (« courbe des taux inversée », « inflation au-dessus de la cible ») sont des règles fixes du code ; elles
-décrivent la situation et ne prévoient rien. Le VIX et l'euro-dollar de FRED sont comparés, à la même date, à
-ceux de Yahoo : un écart est signalé, jamais corrigé en silence. Une série en échec est simplement absente ;
+décrivent la situation et ne prévoient rien. L'euro-dollar de FRED est comparé, à la même date, à
+celui de Yahoo : un écart est signalé, jamais corrigé en silence. Une série en échec est simplement absente ;
 FRED n'est relu que toutes les six heures ; `MACRO=0` arrête tout.
 
 **Lecture d'articles en entier** (`lecture.py`, facultatif). L'analyste « actualités » ne lisait que des titres.

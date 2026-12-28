@@ -17,7 +17,7 @@ KEY = "0123456789abcdef0123456789abcdef"
 # Dernière valeur, valeur un mois avant, valeur un an avant, pour chaque série.
 VALUES = {"DFF": (3.6, 3.85, 4.35), "ECBDFR": (2.0, 2.0, 3.0), "DGS10": (4.1, 4.2, 4.5), "T10Y2Y": (-0.25, 0.1, 0.3),
           "CPIAUCSL": (3.4, 3.2, 2.7), "CP0000EZ19M086NEST": (2.1, 2.2, 2.4), "UNRATE": (4.4, 4.3, 4.1), "NFCI": (-0.48, -0.5, -0.6),
-          "BAMLH0A0HYM2": (5.4, 3.1, 2.9), "VIXCLS": (18.0, 17.0, 16.0), "DEXUSEU": (1.1700, 1.16, 1.04)}
+          "DEXUSEU": (1.1700, 1.16, 1.04)}
 
 
 class Fred:
@@ -52,6 +52,7 @@ def test_lecture_dates_et_demandes(monkeypatch):
     fred = Fred()
     state = macro.read(NOW, fred)
     assert [s["id"] for s in state["series"]] == [s["id"] for s in macro.SERIES] and state["failed"] == []
+    assert not {"BAMLH0A0HYM2", "VIXCLS"} & {c.params["series_id"] for c in fred.calls} and len(macro.SERIES) == 9
     call = fred.calls[0]
     assert call.url == "https://api.stlouisfed.org/fred/series/observations" and call.params["api_key"] == KEY and call.params["file_type"] == "json"
     by_call = {c.params["series_id"]: c.params for c in fred.calls}
@@ -69,7 +70,7 @@ def test_regles_de_lecture(monkeypatch):
     assert "Inflation aux États-Unis : 3,4 % sur un an, nettement au-dessus de la cible de 2 %" in text
     assert "Inflation en zone euro : 2,1 % sur un an, proche de la cible" in text
     assert "plus souples que leur moyenne historique (indice à -0,48" in text
-    assert "haut rendement : 5,40 %, élevée" in text
+    assert "haut rendement" not in text and "VIX" not in text      # séries de sociétés privées : jamais lues
     assert "La Fed a abaissé son taux de 0,75 point en un an (de 4,35 % à 3,60 %)" in text
     assert "La BCE a abaissé son taux de 1,00 point" in text
     # Un chiffre trop ancien est affiché comme tel et n'entre dans aucune lecture.
@@ -107,13 +108,11 @@ def test_relecture_toutes_les_six_heures_et_panne(monkeypatch, tmp_path):
 def test_controle_croise_avec_le_catalogue(monkeypatch):
     monkeypatch.setenv("FRED_API", KEY)
     series = macro.read(NOW, Fred())["series"]
-    listing = {"details": {"^VIX": {"dates": ["2026-12-23", "2026-12-24"], "history": [17.5, 18.1]},
-                           "EURUSD=X": {"dates": ["2026-12-24"], "history": [1.25]}}}
-    checks = {c["label"]: c for c in macro.cross_check(series, listing)}
-    vix, euro = checks["Indice de peur (VIX), dernière clôture"], checks["Euro en dollars"]
-    assert vix["agree"] and vix["yahoo"] == 18.1 and vix["gap_pct"] < 1
-    assert not euro["agree"] and euro["gap_pct"] > 6           # écart signalé, jamais corrigé en silence
-    assert macro.cross_check(series, {"details": {"^VIX": {"dates": ["2026-12-20"], "history": [17.0]}}}) == []   # pas la même date : pas de comparaison
+    close = macro.cross_check(series, {"details": {"EURUSD=X": {"dates": ["2026-12-23", "2026-12-24"], "history": [1.16, 1.1712]}}})
+    assert len(close) == 1 and close[0]["agree"] and close[0]["yahoo"] == 1.1712 and close[0]["gap_pct"] < 1
+    far = macro.cross_check(series, {"details": {"EURUSD=X": {"dates": ["2026-12-24"], "history": [1.25]}}})
+    assert not far[0]["agree"] and far[0]["gap_pct"] > 6       # écart signalé, jamais corrigé en silence
+    assert macro.cross_check(series, {"details": {"EURUSD=X": {"dates": ["2026-12-20"], "history": [1.17]}}}) == []   # pas la même date : pas de comparaison
     assert macro.cross_check(series, None) == []
 
 
