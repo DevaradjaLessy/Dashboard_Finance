@@ -159,6 +159,7 @@ jobs:
           # défaut, jamais plus de 1 000 quelle que soit la variable FIRECRAWL_MONTHLY_CREDITS.
           FIRECRAWL_API: ${{ secrets.FIRECRAWL_API }}
           FIRECRAWL_MONTHLY_CREDITS: ${{ vars.FIRECRAWL_MONTHLY_CREDITS }}
+          FRED_API: ${{ secrets.FRED_API }}  # chiffres macro officiels (macro.py), facultatif
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           # Texte libre saisi par l'utilisateur : transmis par variable, jamais recopié dans la commande.
@@ -198,6 +199,7 @@ jobs:
           SENTINEL_STATE_DIR: .state
           FIRECRAWL_API: ${{ secrets.FIRECRAWL_API }}
           FIRECRAWL_MONTHLY_CREDITS: ${{ vars.FIRECRAWL_MONTHLY_CREDITS }}
+          FRED_API: ${{ secrets.FRED_API }}  # chiffres macro officiels (macro.py), facultatif
         timeout-minutes: 15
         run: python main.py --sentinel -v
 

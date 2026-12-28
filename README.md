@@ -243,6 +243,17 @@ le résultat de chaque étape ; ce compte rendu et le journal des publications (
 d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
 
+**Conditions macro officielles** (`macro.py`, facultatif). Avec le secret `FRED_API` (clé gratuite de FRED, la
+base de données de la banque de réserve fédérale de Saint-Louis), l'outil lit onze séries officielles : taux
+directeurs de la Fed et de la BCE, taux américain à 10 ans, courbe des taux, inflation américaine et de la zone
+euro, chômage américain, conditions financières, prime de risque des obligations à haut rendement, VIX et
+euro-dollar. Chaque chiffre est affiché avec sa date dans l'onglet « Marché », transmis à l'analyste
+« actualités » (qui ne situait le contexte macro qu'à partir de titres) et à l'assistant. Les lectures en clair
+(« courbe des taux inversée », « inflation au-dessus de la cible ») sont des règles fixes du code ; elles
+décrivent la situation et ne prévoient rien. Le VIX et l'euro-dollar de FRED sont comparés, à la même date, à
+ceux de Yahoo : un écart est signalé, jamais corrigé en silence. Une série en échec est simplement absente ;
+FRED n'est relu que toutes les six heures ; `MACRO=0` arrête tout.
+
 **Lecture d'articles en entier** (`lecture.py`, facultatif). L'analyste « actualités » ne lisait que des titres.
 Avec le secret `FIRECRAWL_API` (clé du service Firecrawl), il lit en plus le texte de trois articles au plus sur
 l'actif, pour chaque analyse payante (sentinelle et analyses à la demande). Garde-fous : plafond mensuel de

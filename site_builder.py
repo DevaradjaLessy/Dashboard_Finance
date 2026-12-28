@@ -96,6 +96,27 @@ def _analysis(row: dict, display_mode: str) -> dict:
     }
 
 
+def _macro(listing: dict | None) -> dict | None:
+    """Conditions macro officielles (macro.py). Facultatif : sans clé FRED ou en cas de panne, la page se publie
+    comme avant, sans ce bloc. MACRO=0 l'arrête. L'état est gardé entre deux constructions : FRED n'est relu
+    que toutes les six heures."""
+    if os.environ.get("MACRO", "").strip() == "0":
+        return None
+    try:
+        import macro
+
+        state = os.environ.get("WATCH_STATE_PATH", "").strip()
+        kept = Path(state).parent / "macro.json" if state else None
+        current = macro.refresh(macro.load_state(kept))
+        if kept is not None and current.get("series"):
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text(json.dumps(_clean(current), ensure_ascii=False, allow_nan=False, separators=(",", ":")), encoding="utf-8")
+        return macro.public_view(current, listing)
+    except Exception as exc:
+        log.warning("conditions macro indisponibles : %s", type(exc).__name__)
+        return None
+
+
 def _radar(out: Path, settings: Settings, listing: dict | None) -> dict | None:
     """Radar du monde : une passe, puis publication de `radar.json`. Entièrement facultatif.
 
@@ -609,6 +630,7 @@ def write_site(out_dir: Path | str, settings: Settings | None = None) -> Path:
     data["radar"] = _radar(out, settings, listing)
     data["sentinel"] = _sentinel(settings, listing, watch)
     data["assistant"] = _vault(out)
+    data["macro"] = _macro(listing)
     try:  # compteur de la lecture d'articles : facultatif, sa panne ne doit pas empêcher la page
         import lecture
 

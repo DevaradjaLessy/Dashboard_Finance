@@ -119,7 +119,7 @@ def _isolation(tmp_path, monkeypatch):
     # Variables que le code règle lui-même pendant une exécution : remises à zéro après chaque test.
     for name in ("LLM_PROVIDER", "LLM_PROVIDER_AUTO", "MODEL_NEWS", "MODEL_RISK", "MODEL_CIO", "MODEL_ASSISTANT",
                  "EFFORT_NEWS", "EFFORT_RISK", "EFFORT_CIO", "FIRECRAWL_API", "FIRECRAWL_API_KEY", "FIRECRAWL_MONTHLY_CREDITS",
-                 "FIRECRAWL_CONFIGURED", "CODE_ASSISTANT"):
+                 "FIRECRAWL_CONFIGURED", "CODE_ASSISTANT", "FRED_API", "FRED_API_KEY", "MACRO"):
         monkeypatch.delenv(name, raising=False)
     import usage_log
 

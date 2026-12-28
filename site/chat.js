@@ -181,6 +181,10 @@
     if (!d) return "Les données du tableau de bord ne sont pas chargées.";
     const out = [`Données du tableau de bord, relevées le ${d.generated_at} (cours différés d'environ quinze minutes ; devise de référence ${d.base_currency || "EUR"}).`];
     if ((d.markets || []).length) out.push("Marchés : " + d.markets.map(m => `${m.label} ${num(m.price)} (${pct(m.change_pct)})`).join(" ; ") + ".");
+    const mac = d.macro;
+    if (mac && (mac.series || []).length) out.push("Conditions macro, chiffres officiels (source FRED) : "
+      + mac.series.map(x => `${x.label} ${num(x.value)}${x.unit ? " " + x.unit : ""} au ${x.date}${typeof x.year_ago === "number" ? ` (un an avant : ${num(x.year_ago)})` : ""}${x.stale ? " [chiffre ancien]" : ""}`).join(" ; ")
+      + ". " + (mac.readings || []).join(" "));
     const s = d.market_summary;
     if (s && s.resume) out.push(`Résumé de marché (rédigé par ${s.model || "le code"}, chiffres vérifiés par le code) : ${s.titre || ""} — ${s.resume} ${(s.points || []).join(" ")}`);
     (d.assets || []).forEach(a => {
