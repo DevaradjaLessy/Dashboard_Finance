@@ -245,9 +245,12 @@ jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
 **Sentinelle et alertes par courriel** (`sentinelle.py`, section « Sentinelle » de l'onglet « Analyses avancées »).
 Une chaîne du moins cher au plus cher, où chaque étape ne part que si la précédente le justifie :
 
-1. *Le code, gratuit.* À chaque mise à jour de la page, le catalogue est relu : séance inhabituelle (au moins deux
-   fois la variation quotidienne habituelle), mois sorti de sa fourchette, actualité importante rapportée par
-   plusieurs médias sur un actif suivi. Si un actif nouveau en ressort, la boucle de cadence lance une ronde.
+1. *Le code, gratuit.* À chaque mise à jour de la page, le catalogue est relu : séance très inhabituelle (au moins
+   trois fois la variation quotidienne habituelle), mois au-delà du double de sa fourchette habituelle, actualité
+   importante rapportée par plusieurs médias sur un actif suivi. Pour les actifs suivis, les seuils sont plus
+   sensibles (deux fois ; sortie de la fourchette). Les contrats à terme continus (symboles en `=F`) ne sont
+   relevés que pour une actualité : leur cours saute au changement d'échéance. Si un actif nouveau ressort, la
+   boucle de cadence lance une ronde.
 2. *Relecture des cours.* Avant toute dépense, chaque actif relevé est téléchargé de nouveau, seul : un écart
    que les cours relus ne retrouvent pas, un cours trop ancien ou en désaccord avec le catalogue est écarté.
 3. *Tri par un petit modèle* (Haiku) : au plus un actif à faire analyser, ou aucun. Un chiffre absent des fiches

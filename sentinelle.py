@@ -3,7 +3,8 @@
 La chaîne, du moins cher au plus cher. Chaque étape ne se déclenche que si la précédente le justifie :
 
 1. Le code (gratuit) relève dans le catalogue les situations mesurées : actualité importante confirmée par
-   plusieurs médias sur un actif suivi, séance inhabituelle, mois sorti de sa fourchette habituelle. Ce relevé
+   plusieurs médias sur un actif suivi, séance très inhabituelle, mois très au-delà de sa fourchette habituelle
+   (seuils plus sensibles pour les actifs suivis que pour le reste du catalogue). Ce relevé
    est refait à chaque mise à jour de la page ; une ronde n'est lancée que si un actif nouveau en ressort.
    Avant tout appel payant, les cours de chaque actif relevé sont téléchargés de nouveau : un écart que les
    cours relus ne confirment pas (donnée manquante, erreur de la source) est écarté.
@@ -42,7 +43,15 @@ log = logging.getLogger(__name__)
 
 MAX_CANDIDATES = 8
 SIGNAL_HOURS = 36  # ancienneté maximale d'une actualité importante pour justifier un examen
-UNUSUAL_DAY = 2.0  # séance inhabituelle : variation d'au moins deux fois la variation quotidienne habituelle
+# Seuils d'un écart de cours, en multiples de l'habitude de l'actif : (séance, mois).
+#   séance : variation d'au moins N fois la variation quotidienne habituelle ;
+#   mois   : variation au-delà de N fois la borne de sa fourchette habituelle à un mois.
+# La fourchette habituelle est, par construction, dépassée une fois sur cinq : sur plus de trois cents actifs,
+# « sortir de sa fourchette » n'a rien de rare (constaté le 28 décembre 2026 : seize actifs relevés d'un coup).
+# Pour le catalogue entier, seuls les écarts vraiment rares comptent ; pour les actifs suivis, peu nombreux
+# et choisis par l'utilisateur, le seuil reste plus sensible.
+WATCHED_THRESHOLDS = (2.0, 1.0)
+CATALOGUE_THRESHOLDS = (3.0, 2.0)
 COOLDOWN_DAYS = 5  # délai avant de réexaminer le même actif
 PRESENT_HOURS = 20  # un actif déjà présenté au tri n'en redéclenche pas un nouveau avant ce délai
 MAX_ANALYSES_PER_DAY = 2
@@ -139,13 +148,13 @@ def candidates(listing: dict | None, watchlist, watch_state: dict | None = None,
         low, high = row.get("range_low_pct"), row.get("range_high_pct")
         if not _fresh_enough(row.get("date"), now):
             continue  # ligne gardée d'une version précédente : son cours ne décrit plus la situation
+        is_watched = ticker in watched
         if not _rolling_contract(ticker):
-            price_flags, price_weight = _price_flags(day, month, vol, low, high)
+            price_flags, price_weight = _price_flags(day, month, vol, low, high, WATCHED_THRESHOLDS if is_watched else CATALOGUE_THRESHOLDS)
             flags += price_flags
             weight += price_weight
         if not flags:
             continue
-        is_watched = ticker in watched
         cards.append({"ticker": ticker, "name": str(row.get("name") or ticker)[:60], "category": str(row.get("category") or "")[:40],
                       "currency": row.get("currency"), "price": row.get("price"), "date": row.get("date"), "day_pct": day,
                       "month_pct": month, "year_pct": row.get("year_pct"), "volatility_pct": vol, "regime": row.get("regime"),
@@ -172,20 +181,21 @@ def _fresh_enough(day: str | None, now: datetime) -> bool:
         return False
 
 
-def _price_flags(day, month, vol, low, high, slack: float = 1.0) -> tuple[list[str], float]:
+def _price_flags(day, month, vol, low, high, thresholds: tuple[float, float] = WATCHED_THRESHOLDS, slack: float = 1.0) -> tuple[list[str], float]:
     """Écarts de cours qui sortent de l'ordinaire. `slack` < 1 : seuils assouplis, pour confirmer un écart déjà relevé."""
+    day_factor, month_factor = thresholds[0] * slack, thresholds[1] * slack
     flags, weight = [], 0.0
     if isinstance(vol, (int, float)) and vol > 0 and isinstance(day, (int, float)):
         usual = vol / math.sqrt(252)
-        if abs(day) >= UNUSUAL_DAY * usual * slack:
+        if abs(day) >= day_factor * usual:
             flags.append(f"séance inhabituelle : {_fr(day)} % (variation quotidienne habituelle : {usual:.1f} %)".replace(".", ","))
-            weight += abs(day) / usual / UNUSUAL_DAY
+            weight += abs(day) / usual / 2.0
     if isinstance(month, (int, float)) and isinstance(low, (int, float)) and isinstance(high, (int, float)):
-        if month < low * slack:
-            flags.append(f"baisse sur un mois ({_fr(month)} %) plus forte que sa fourchette habituelle ({_fr(low)} % à {_fr(high)} %)")
+        if low < 0 and month < low * month_factor:
+            flags.append(f"baisse sur un mois ({_fr(month)} %) bien plus forte que sa fourchette habituelle ({_fr(low)} % à {_fr(high)} %)")
             weight += 1.0 + (low - month) / max(abs(low), 1.0)
-        elif month > high * slack:
-            flags.append(f"hausse sur un mois ({_fr(month)} %) plus forte que sa fourchette habituelle ({_fr(low)} % à {_fr(high)} %)")
+        elif high > 0 and month > high * month_factor:
+            flags.append(f"hausse sur un mois ({_fr(month)} %) bien plus forte que sa fourchette habituelle ({_fr(low)} % à {_fr(high)} %)")
             weight += 1.0 + (month - high) / max(abs(high), 1.0)
     return flags, weight
 
@@ -232,7 +242,8 @@ def confirm(cards: list[dict], now: datetime | None = None, fetch: Callable | No
             rejected.append({"ticker": card["ticker"], "why": f"cours du catalogue et cours relu en désaccord de {gap:.1f} %".replace(".", ",")})
             continue
         flags, weight = ([], 0.0) if _rolling_contract(card["ticker"]) else _price_flags(
-            fresh["day_pct"], fresh["month_pct"], vol, card.get("range_low_pct"), card.get("range_high_pct"), CONFIRM_SLACK)
+            fresh["day_pct"], fresh["month_pct"], vol, card.get("range_low_pct"), card.get("range_high_pct"),
+            WATCHED_THRESHOLDS if card.get("watched") else CATALOGUE_THRESHOLDS, CONFIRM_SLACK)
         news = [f for f in card["flags"] if f.startswith("actualité importante")]
         if not flags and not news:
             rejected.append({"ticker": card["ticker"], "why": "écart non retrouvé dans les cours relus"})

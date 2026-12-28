@@ -75,7 +75,7 @@ def chain(tmp_path, monkeypatch):
                   alert_dir=tmp_path / "alertes", verify=lambda cards, now: (cards, []))
     def rows(now):  # les cours du catalogue sont ceux du jour de la ronde
         day = now.strftime("%Y-%m-%d")
-        return listing(row("AAA", day_pct=-6.0, month_pct=-15.0, date=day), row("BBB", date=day), row("CCC", month_pct=14.0, date=day),
+        return listing(row("AAA", day_pct=-6.0, month_pct=-15.0, date=day), row("BBB", date=day), row("CCC", month_pct=20.0, date=day),
                        row("DDD", analysable=False, day_pct=-9.0, date=day))
 
     run = lambda now=NOW, **more: sentinelle.run(get_settings(), rows(now), None, now, **{**kwargs, **more})  # noqa: E731
@@ -89,7 +89,7 @@ def test_faits_releves_par_le_code():
          "titres": [{"source": "A"}, {"source": "B"}]},
         {"at": "2026-12-20T20:00:00Z", "ticker": "VIEUX", "niveau": "important", "resume": "Ancien.", "titres": [{"source": "A"}]},
         {"at": "2026-12-28T20:00:00Z", "ticker": "CALME", "niveau": "à surveiller", "resume": "Mineur.", "titres": []}]}
-    rows = listing(row("CALME"), row("VIEUX"), row("NEWS"), row("JOUR", day_pct=-3.0), row("MOIS", month_pct=-12.0),
+    rows = listing(row("CALME"), row("VIEUX"), row("NEWS"), row("JOUR", day_pct=-4.5), row("MOIS", month_pct=-20.0),
                    row("HAUT", month_pct=20.0), row("COURT", analysable=False, day_pct=-9.0), row("VU", day_pct=-9.0),
                    row("SUIVI", day_pct=2.6))
     cards = sentinelle.candidates(rows, ["suivi"], watch, NOW, skip={"VU"})
@@ -98,7 +98,7 @@ def test_faits_releves_par_le_code():
     assert cards[0]["ticker"] == "SUIVI" and by["SUIVI"]["watched"]  # un actif suivi passe devant
     assert "2 médias" in by["NEWS"]["flags"][0] and "séance inhabituelle" in by["JOUR"]["flags"][0]
     assert "baisse sur un mois" in by["MOIS"]["flags"][0] and "hausse sur un mois" in by["HAUT"]["flags"][0]
-    many = listing(*[row(f"T{i}", day_pct=-3.0 - i) for i in range(20)])
+    many = listing(*[row(f"T{i}", day_pct=-4.0 - i) for i in range(20)])
     assert len(sentinelle.candidates(many, [], None, NOW)) == sentinelle.MAX_CANDIDATES
     assert sentinelle.candidates(None, ["AAA"], None, NOW) == [] and sentinelle.candidates({"assets": [{"ticker": "X"}]}, [], None, NOW) == []
     text = sentinelle.facts_text(cards)
@@ -250,12 +250,12 @@ def test_chaine_reelle_avec_modeles_simules(pipeline, tmp_path, monkeypatch):  #
 def test_relecture_des_cours_avant_toute_depense(chain):
     """Un écart du catalogue n'est gardé que si les cours relus à la source le confirment."""
     cards = sentinelle.candidates(listing(row("OK", day_pct=-6.0), row("FAUX", day_pct=-6.0), row("LOIN", day_pct=-6.0),
-                                          row("VIEUX", day_pct=-6.0), row("PANNE", day_pct=-6.0), row("MOIS", month_pct=-12.0)), [], None, NOW)
+                                          row("VIEUX", day_pct=-6.0), row("PANNE", day_pct=-6.0), row("MOIS", month_pct=-20.0)), [], None, NOW)
     fresh = {"OK": {"price": 100.4, "date": "2026-12-28", "day_pct": -5.6, "month_pct": 1.0},  # écart retrouvé
              "FAUX": {"price": 100.0, "date": "2026-12-28", "day_pct": -0.4, "month_pct": 1.0},  # la séance relue est ordinaire
              "LOIN": {"price": 131.0, "date": "2026-12-28", "day_pct": -6.0, "month_pct": 1.0},  # cours en désaccord
              "VIEUX": {"price": 100.0, "date": "2026-12-10", "day_pct": -6.0, "month_pct": 1.0},  # cours relu trop ancien
-             "MOIS": {"price": 100.0, "date": "2026-12-28", "day_pct": 0.1, "month_pct": -11.0}}
+             "MOIS": {"price": 100.0, "date": "2026-12-28", "day_pct": 0.1, "month_pct": -19.0}}
 
     def fetch(ticker):
         if ticker == "PANNE":
@@ -276,13 +276,13 @@ def test_relecture_des_cours_avant_toute_depense(chain):
 
 
 def test_ronde_seulement_pour_un_actif_nouveau_et_plafond_du_jour(chain):
-    rows = listing(row("AAA", day_pct=-6.0), row("CCC", month_pct=14.0))
+    rows = listing(row("AAA", day_pct=-6.0), row("CCC", month_pct=20.0))
     assert sentinelle.pending(rows, ["AAA"], None, NOW) == ["AAA", "CCC"]  # jamais présentés : une ronde est justifiée
     chain.state["first"] = "ATTENDRE"
     chain.run()
     assert sentinelle.pending(rows, ["AAA"], None, NOW + timedelta(hours=1)) == []  # déjà présentés : pas de nouvelle ronde
     assert sentinelle.pending(listing(*rows["assets"], row("EEE", day_pct=7.0)), [], None, NOW + timedelta(hours=1)) == ["EEE"]
-    later = listing(row("AAA", day_pct=-6.0, date="2026-12-30"), row("CCC", month_pct=14.0, date="2026-12-30"))
+    later = listing(row("AAA", day_pct=-6.0, date="2026-12-30"), row("CCC", month_pct=20.0, date="2026-12-30"))
     assert sentinelle.pending(later, [], None, NOW + timedelta(hours=30)) == ["CCC"]  # CCC revient après le délai ; AAA, analysé, attend plus longtemps
     # Deux analyses dans la journée : la troisième situation est triée mais pas analysée.
     chain.calls.clear(); chain.state["choice"] = "CCC"
@@ -300,7 +300,7 @@ def test_une_panne_ne_supprime_pas_l_examen(chain):
         raise TimeoutError("modèle muet")
     first = chain.run(ask=broken)
     assert first["candidates"] == [] and "Non présentés au tri : AAA, CCC" in first["note"] and first["picked"] is None
-    rows = listing(row("AAA", day_pct=-6.0), row("CCC", month_pct=14.0))
+    rows = listing(row("AAA", day_pct=-6.0), row("CCC", month_pct=20.0))
     assert sentinelle.pending(rows, [], None, NOW + timedelta(minutes=20)) == ["AAA", "CCC"]
     assert any("tri n'a pas pu" in i["message"] for i in database.recent_incidents())
     unreadable = lambda cards, now: ([], [{"ticker": c["ticker"], "why": sentinelle.UNREADABLE + " (ConnectionError)"} for c in cards])  # noqa: E731
@@ -319,3 +319,11 @@ def test_contrats_a_terme_continus_ecartes_des_ecarts_de_cours():
     assert len(by["CL=F"]["flags"]) == 1 and by["CL=F"]["flags"][0].startswith("actualité importante")  # seulement pour l'actualité
     kept, _ = sentinelle.confirm([by["CL=F"]], NOW, lambda ticker: {"price": 100.0, "date": "2026-12-28", "day_pct": -9.0, "month_pct": 1.0})
     assert kept[0]["flags"] == by["CL=F"]["flags"]
+
+
+def test_seuils_rares_pour_le_catalogue_sensibles_pour_les_actifs_suivis():
+    """Sortir de sa fourchette arrive une fois sur cinq : pour le catalogue entier, seul un écart vraiment rare est relevé."""
+    rows = listing(row("A", day_pct=2.6), row("B", day_pct=4.0), row("C", month_pct=12.0), row("D", month_pct=19.0), row("E", month_pct=-12.0), row("F", month_pct=-17.0))
+    assert [c["ticker"] for c in sentinelle.candidates(rows, [], None, NOW)] == ["B", "D", "F"] or {c["ticker"] for c in sentinelle.candidates(rows, [], None, NOW)} == {"B", "D", "F"}
+    # Les mêmes écarts modérés suffisent pour un actif que l'utilisateur suit.
+    assert {c["ticker"] for c in sentinelle.candidates(rows, ["A", "C", "E"], None, NOW)} == {"A", "B", "C", "D", "E", "F"}
