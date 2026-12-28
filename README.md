@@ -182,6 +182,7 @@ branche par défaut du dépôt.
 |---|---|---|---|
 | `ci.yml` — Tests | à chaque envoi de code | lance toute la suite de tests | aucune |
 | `site.yml` — Page en direct | prévue tous les quarts d'heure en semaine (6 h–22 h UTC) par la boucle `cadence.yml` ; toutes les 2 heures sinon, par l'horloge de GitHub, qui saute la plupart de ses passages | régénère les données et publie la page sur GitHub Pages | aucune |
+| `reveil.yml` — Réveil de la boucle | à la fin de chaque publication de la page | démarre la boucle `cadence.yml` si elle est arrêtée pendant ses heures (le démarrage du matin ne dépend plus de l'horloge de GitHub) | aucune |
 | `daily_analysis.yml` — Analyse quotidienne | chaque jour à 21 h 37 UTC | juge les analyses échues, vérifie les alertes, tient le journal des prévisions, suit les dépenses, enregistre la base, republie la page | aucune |
 | le même, lancé à la main (« Run workflow ») | sur demande | en plus : rédige l'analyse avancée des symboles saisis | une clé de modèle |
 

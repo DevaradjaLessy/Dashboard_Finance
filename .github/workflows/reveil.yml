@@ -1,0 +1,59 @@
+# Réveil de la boucle de cadence.
+#
+# Pourquoi : la boucle « Cadence de la page » (cadence.yml) se relance elle-même toute la journée, mais son
+# premier démarrage du matin dépendait de l'horloge de GitHub, qui saute ou retarde de plusieurs heures la
+# plupart des exécutions planifiées de ce dépôt (mesuré les 25 et 28 décembre 2026 : boucle toujours arrêtée
+# plus d'une heure après 6 h UTC, malgré quatre tentatives par heure).
+#
+# Comment : chaque fois qu'une publication de la page se termine, ce réveil regarde si la boucle tourne.
+# Si elle est arrêtée pendant ses heures d'activité (semaine, 6 h à 22 h UTC), il la démarre. Les passages
+# planifiés de la page arrivent, même en retard : le premier de la matinée suffit à lancer la journée.
+#
+# Les publications demandées par la boucle elle-même (ou à la main) sont ignorées : la boucle tourne déjà.
+# Pour tout arrêter : variable de dépôt CADENCE = arret, comme pour la boucle.
+name: Réveil de la boucle
+
+on:
+  workflow_run:
+    workflows: ["Page en direct"]
+    types: [completed]
+
+permissions:
+  actions: write  # lire l'état de la boucle et demander son démarrage
+  contents: read
+
+jobs:
+  reveiller:
+    if: >-
+      github.event.workflow_run.event != 'workflow_dispatch'
+      && github.event.workflow_run.head_branch == github.event.repository.default_branch
+      && vars.CADENCE != 'arret'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DEPOT: ${{ github.repository }}
+      BRANCHE: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Démarrer la boucle si elle est arrêtée
+        run: |
+          jour=$(date -u +%u)   # 1 = lundi … 7 = dimanche
+          heure=$(date -u +%-H)
+          if [ "$jour" -gt 5 ] || [ "$heure" -lt 6 ] || [ "$heure" -ge 22 ]; then
+            echo "::notice::Hors des heures d'activité (semaine, 6 h à 22 h UTC) : rien à réveiller."
+            exit 0
+          fi
+          # Exécutions de la boucle qui ne sont pas terminées (en cours ou en attente).
+          if actives=$(gh run list --repo "$DEPOT" --workflow cadence.yml --limit 10 --json status \
+                       --jq '[.[] | select(.status != "completed")] | length' 2>&1); then
+            if [ "$actives" != "0" ]; then
+              echo "::notice::La boucle tourne déjà ($actives exécution(s) active(s)) : rien à faire."
+              exit 0
+            fi
+          else
+            # Lecture impossible : on démarre quand même. Si la boucle tournait, ce démarrage en double est
+            # absorbé par son groupe de concurrence (une seule boucle à la fois).
+            echo "::warning::État de la boucle illisible ($actives) : démarrage demandé par précaution."
+          fi
+          gh workflow run cadence.yml --repo "$DEPOT" --ref "$BRANCHE"
+          echo "::notice::Boucle de cadence démarrée par le réveil."
