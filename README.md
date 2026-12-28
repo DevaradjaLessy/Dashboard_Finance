@@ -243,21 +243,24 @@ le résultat de chaque étape ; ce compte rendu et le journal des publications (
 d'exécution) s'affichent dans l'onglet « Fiabilité », seul moyen de voir de l'extérieur si une mise à
 jour a été sautée. Arrêt : variable de dépôt `CADENCE` = `arret`.
 
-**Conditions macro officielles** (`macro.py`) — **désactivé, jamais mis en service.** Les conditions
-d'utilisation de FRED, lues en entier le 28 décembre 2026, interdisent de mettre ses données en cache, d'en
-publier une copie et de s'en servir avec un programme d'intelligence artificielle : exactement ce que fait ce
-module. Les automatisations ne lui transmettent donc aucune clé. Ce qui suit décrit ce qui était prévu, et qui
-resservira si les mêmes chiffres peuvent être lus à leur source d'origine. Avec le secret `FRED_API` (clé gratuite de FRED, la
-base de données de la banque de réserve fédérale de Saint-Louis), l'outil lit neuf séries officielles : taux
-directeurs de la Fed et de la BCE, taux américain à 10 ans, courbe des taux, inflation américaine et de la zone
-euro, chômage américain, conditions financières et euro-dollar. Seules des séries d'organismes publics sont
-lues : celles de sociétés privées que FRED diffuse aussi (prime de risque d'ICE, VIX du CBOE) ont des
-restrictions de rediffusion et la page est publique. Chaque chiffre est affiché avec sa date dans l'onglet « Marché », transmis à l'analyste
-« actualités » (qui ne situait le contexte macro qu'à partir de titres) et à l'assistant. Les lectures en clair
-(« courbe des taux inversée », « inflation au-dessus de la cible ») sont des règles fixes du code ; elles
-décrivent la situation et ne prévoient rien. L'euro-dollar de FRED est comparé, à la même date, à
-celui de Yahoo : un écart est signalé, jamais corrigé en silence. Une série en échec est simplement absente ;
-FRED n'est relu que toutes les six heures ; `MACRO=0` arrête tout.
+**Conditions macro officielles** (`macro.py`, facultatif, sans compte ni clé). L'outil lit six chiffres à leur
+source officielle d'origine : le taux directeur américain, le taux américain à 10 ans et la courbe des taux
+(Conseil des gouverneurs de la Réserve fédérale, publication H.15), le taux de dépôt de la BCE et le cours de
+référence de l'euro en dollars (Banque centrale européenne), l'inflation de la zone euro (Eurostat). Chaque
+chiffre est affiché avec sa date et sa source dans l'onglet « Marché », repris tel que publié, et transmis à
+l'analyste « actualités » (qui ne situait le contexte macro qu'à partir de titres) et à l'assistant. Le seul
+chiffre calculé par l'outil, l'écart entre les taux à 10 ans et à 2 ans, est signalé comme tel. Les lectures en
+clair (« courbe des taux inversée ») sont des règles fixes du code, pas l'avis de ces organismes ; elles
+décrivent la situation et ne prévoient rien. L'euro-dollar de la BCE est comparé, à la même date, à celui de
+Yahoo : un écart est signalé, jamais corrigé en silence. Une source en échec garde ses chiffres de la lecture
+précédente, et c'est dit ; les sources ne sont relues que toutes les six heures (cinq requêtes) ; `MACRO=0`
+arrête tout.
+
+Les conditions d'utilisation de chaque source ont été lues en entier avant le branchement (28 décembre 2026) ;
+elles sont résumées en tête de `macro.py`. Trois sources ont été écartées : FRED (interdit la mise en cache, la
+publication d'une copie et l'usage avec un programme d'intelligence artificielle), la Fed de Chicago
+(republication interdite sans accord écrit) et le bureau américain des statistiques du travail (conditions non
+lues). L'inflation et le chômage américains ne sont donc pas affichés.
 
 **Lecture d'articles en entier** (`lecture.py`, facultatif). L'analyste « actualités » ne lisait que des titres.
 Avec le secret `FIRECRAWL_API` (clé du service Firecrawl), il lit en plus le texte de trois articles au plus sur

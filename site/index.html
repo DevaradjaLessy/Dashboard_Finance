@@ -217,10 +217,10 @@ details[open] > summary::before { transform:rotate(90deg); }
 .report th,.report td { border-bottom:1px solid var(--line); padding:5px 9px; text-align:left; vertical-align:top; }
 ul.plain { list-style:none; padding:0; margin:0; } ul.plain li { padding:9px 0; border-bottom:1px solid var(--line); font-size:.93rem; }
 ul.plain li:last-child { border-bottom:0; }
-/* Conditions macro : chiffres officiels datés (FRED). */
+/* Conditions macro : chiffres officiels datés (BCE, Eurostat, Réserve fédérale). */
 .macro-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px; }
 .macro-grid .tile .label { white-space:normal; line-height:1.25; min-height:2.5em; }
-.macro-grid .tile.stale { opacity:.6; }
+.macro-grid .tile.stale { opacity:.6; } .macro-grid .macro-source { font-size:.74rem; opacity:.8; }
 .macro-readings { margin-top:12px; } .macro-note { color:var(--muted); font-size:.84rem; margin:10px 0 0; }
 .last { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; border-top:1px solid var(--line); margin-top:14px; padding-top:12px; font-size:.92rem; }
 .btn { display:inline-flex; align-items:center; gap:8px; font:inherit; font-weight:650; font-size:.93rem; padding:8px 16px; border-radius:10px; cursor:pointer;
@@ -1303,18 +1303,21 @@ function renderRadarTab() {
   if (radar && radar.generated_at !== brief.generated_at && !document.getElementById("panel-monde").hidden) loadRadar();
 }
 /* Sentinelle : dernières rondes (ce qui a été relevé, trié, analysé, contredit) et ce qui attend d'être examiné. */
-// Conditions macro : chiffres officiels de FRED, chacun avec sa date. Les lectures en clair sont des règles fixes du code.
+// Conditions macro : chiffres officiels lus à leur source (BCE, Eurostat, Réserve fédérale), chacun avec sa date et sa source.
+// Les lectures en clair sont des règles fixes du code.
 function renderMacro() {
   const m = data.macro, section = document.getElementById("macro-section");
   section.hidden = !(m && (m.series || []).length);
   if (section.hidden) return;
-  document.getElementById("macro-sub").textContent = "chiffres officiels · " + m.source;
+  document.getElementById("macro-sub").textContent = "chiffres officiels, lus à leur source";
   const box = document.getElementById("macro-tiles"); box.replaceChildren();
-  const shown = (v, unit) => num(v, Math.abs(v) < 10 ? 2 : 1) + (unit === "%" ? " %" : unit === "pt" ? " pt" : "");
+  // Un cours de change est repris avec ses quatre décimales, comme sa source le publie.
+  const shown = (v, unit) => (unit ? num(v, 2) : v.toLocaleString("fr-FR", { minimumFractionDigits: 4, maximumFractionDigits: 4 })) + (unit === "%" ? " %" : unit === "pt" ? " pt" : "");
   m.series.forEach(s => {
-    let hint = "au " + dayLabel(s.date) + (s.stale ? " · chiffre ancien" : "");
-    if (typeof s.year_ago === "number") hint += " · il y a un an : " + shown(s.year_ago, s.unit);
+    let hint = s.when + (s.stale ? " · chiffre ancien" : "");
+    if (typeof s.year_ago === "number") hint += " · un an avant : " + shown(s.year_ago, s.unit);
     const node = tile(s.label, shown(s.value, s.unit), hint);
+    node.append(el("div", "hint macro-source", "Source : " + s.source));
     if (s.stale) node.classList.add("stale");
     box.append(node);
   });
@@ -1322,10 +1325,11 @@ function renderMacro() {
   (m.readings || []).forEach(text => list.append(el("li", "", text)));
   const notes = ["Ces chiffres décrivent la situation ; ils ne disent pas où iront les marchés."];
   (m.checks || []).forEach(c => notes.push(c.agree
-    ? c.label + " : FRED et Yahoo concordent au " + dayLabel(c.date) + " (" + num(c.fred, 2) + " et " + num(c.yahoo, 2) + ")."
-    : "Écart entre les sources sur « " + c.label + " » au " + dayLabel(c.date) + " : " + num(c.fred, 2) + " pour FRED, " + num(c.yahoo, 2) + " pour Yahoo."));
-  if ((m.failed || []).length) notes.push(plural(m.failed.length, "série non lue", "séries non lues") + " cette fois-ci.");
+    ? "Euro-dollar : la BCE et Yahoo concordent au " + dayLabel(c.date) + " (" + num(c.official, 4) + " et " + num(c.yahoo, 4) + ")."
+    : "Écart entre les sources sur l'euro-dollar au " + dayLabel(c.date) + " : " + num(c.official, 4) + " pour la BCE, " + num(c.yahoo, 4) + " pour Yahoo."));
   if (m.note) notes.push(m.note);
+  else if ((m.failed || []).length) notes.push(plural(m.failed.length, "source non lue", "sources non lues") + " cette fois-ci.");
+  if (m.notice) notes.push(m.notice);
   document.getElementById("macro-note").textContent = notes.join(" ");
 }
 function renderSentinel() {

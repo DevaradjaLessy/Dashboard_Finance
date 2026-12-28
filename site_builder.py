@@ -97,9 +97,9 @@ def _analysis(row: dict, display_mode: str) -> dict:
 
 
 def _macro(listing: dict | None) -> dict | None:
-    """Conditions macro officielles (macro.py). Facultatif : sans clé FRED ou en cas de panne, la page se publie
-    comme avant, sans ce bloc. MACRO=0 l'arrête. L'état est gardé entre deux constructions : FRED n'est relu
-    que toutes les six heures."""
+    """Conditions macro officielles (macro.py). Facultatif : en cas de panne, la page se publie comme avant, sans
+    ce bloc. MACRO=0 l'arrête. L'état est gardé entre deux constructions : les sources ne sont relues que
+    toutes les six heures."""
     if os.environ.get("MACRO", "").strip() == "0":
         return None
     try:

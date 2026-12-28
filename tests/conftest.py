@@ -116,10 +116,11 @@ def _isolation(tmp_path, monkeypatch):
     monkeypatch.setenv("PORTFOLIO_DB_PATH", str(tmp_path / "portfolio_test.db"))
     monkeypatch.delenv("STOOQ_PROBE", raising=False)  # l'essai de la deuxième source de cours appelle le réseau
     monkeypatch.setenv("RADAR", "0")  # le radar du monde lit des flux d'actualités : testé à part, avec des flux simulés
+    monkeypatch.setenv("MACRO", "0")  # les conditions macro lisent des sites officiels : testées à part, avec des réponses simulées
     # Variables que le code règle lui-même pendant une exécution : remises à zéro après chaque test.
     for name in ("LLM_PROVIDER", "LLM_PROVIDER_AUTO", "MODEL_NEWS", "MODEL_RISK", "MODEL_CIO", "MODEL_ASSISTANT",
                  "EFFORT_NEWS", "EFFORT_RISK", "EFFORT_CIO", "FIRECRAWL_API", "FIRECRAWL_API_KEY", "FIRECRAWL_MONTHLY_CREDITS",
-                 "FIRECRAWL_CONFIGURED", "CODE_ASSISTANT", "FRED_API", "FRED_API_KEY", "MACRO"):
+                 "FIRECRAWL_CONFIGURED", "CODE_ASSISTANT"):
         monkeypatch.delenv(name, raising=False)
     import usage_log
 
