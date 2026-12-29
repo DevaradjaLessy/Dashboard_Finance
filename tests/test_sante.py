@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 import sante
@@ -128,3 +129,36 @@ def test_texte_du_signalement_et_fichiers_ecrits(tmp_path, monkeypatch, capsys):
     closing = (tmp_path / "fermer.txt").read_text(encoding="utf-8")
     assert closing.startswith("3|✅ **Rétabli**") and closing.count("\n") == 1
     assert "état illisible pour archive.yml" in capsys.readouterr().out
+
+
+def test_reveil_patiente_jusqu_a_six_heures(monkeypatch, capsys):
+    """Le réveil arrivé avant 6 h UTC un jour de semaine attend 6 h ; après, il démarre ; hors des heures, rien."""
+    tuesday = datetime(2026, 12, 29, tzinfo=timezone.utc)
+    early = sante.wake(tuesday.replace(hour=3, minute=2, second=25))          # cas réel du 29 décembre : réveil à 3 h 02
+    assert early["action"] == "attendre" and early["secondes"] == 2 * 3600 + 57 * 60 + 40
+    assert sante.wake(tuesday.replace(hour=5, minute=59, second=50)) == {"action": "attendre", "secondes": 15, "raison": "avant 6 h UTC : attente de 0 min, puis démarrage"}
+    assert sante.wake(tuesday.replace(hour=1, minute=0, second=5))["action"] == "attendre"          # cinq heures au plus
+    assert sante.wake(tuesday.replace(hour=0, minute=30))["action"] == "rien"                        # trop tôt : un passage plus tardif s'en chargera
+    for hour in (6, 7, 13, 21):
+        assert sante.wake(tuesday.replace(hour=hour, minute=30)) == {"action": "demarrer", "secondes": 0, "raison": "heures d'activité (semaine, 6 h à 22 h UTC)"}
+    assert sante.wake(tuesday.replace(hour=22, minute=1))["action"] == "rien"
+    for day in (26, 27):                                                                              # samedi et dimanche
+        assert sante.wake(datetime(2026, 12, day, 4, 0, tzinfo=timezone.utc))["action"] == "rien"
+        assert sante.wake(datetime(2026, 12, day, 10, 0, tzinfo=timezone.utc))["action"] == "rien"
+    assert sante.wake(datetime(2026, 12, 28, 2, 0, tzinfo=timezone.utc))["action"] == "attendre"     # lundi à 2 h : la semaine commence à 6 h
+    # L'attente ne dépasse jamais la durée permise à l'exécution (330 minutes dans reveil.yml).
+    assert all(sante.wake(tuesday.replace(hour=h, minute=m))["secondes"] <= 300 * 60 for h in range(6) for m in range(0, 60, 7))
+    # Ligne de commande utilisée par reveil.yml : « action secondes », puis la raison.
+    import sys
+    monkeypatch.setattr(sys, "argv", ["sante.py", "--reveil"])
+    sante.main()
+    first, reason = capsys.readouterr().out.strip().split("\n")
+    assert first.split()[0] in ("demarrer", "attendre", "rien") and first.split()[1].isdigit() and reason
+
+
+def test_reveil_branche_dans_l_automatisation():
+    text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "reveil.yml").read_text(encoding="utf-8")
+    assert "python3 sante.py --reveil" in text and "sante.py" in text.split("sparse-checkout:")[1][:60]
+    assert "timeout-minutes: 330" in text and "group: reveil" in text and 'cron: "11,41 1-8 * * 1-5"' in text
+    assert "vars.CADENCE != 'arret'" in text and "gh workflow run cadence.yml" in text
+

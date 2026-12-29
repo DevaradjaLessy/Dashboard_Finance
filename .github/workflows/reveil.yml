@@ -9,6 +9,13 @@
 # Si elle est arrêtée pendant ses heures d'activité (semaine, 6 h à 22 h UTC), il la démarre. Les passages
 # planifiés de la page arrivent, même en retard : le premier de la matinée suffit à lancer la journée.
 #
+# Avant 6 h UTC (constat du 29 décembre 2026 : aucune exécution planifiée arrivée entre 2 h 58 et 7 h 30,
+# boucle encore arrêtée à 7 h 30) : les passages planifiés arrivent avec des heures de retard, mais il en arrive
+# presque toujours un dans la nuit. Un réveil arrivé avant 6 h un jour de semaine patiente donc jusqu'à 6 h,
+# puis démarre la boucle à l'heure. La décision (démarrer, attendre, ne rien faire) est prise par sante.py,
+# qui est testé. Le réveil a aussi ses propres passages planifiés, de nuit et le matin : autant de chances
+# de plus qu'un d'eux arrive.
+#
 # Les publications demandées par la boucle elle-même (ou à la main) sont ignorées : la boucle tourne déjà.
 # Pour tout arrêter : variable de dépôt CADENCE = arret, comme pour la boucle.
 name: Réveil de la boucle
@@ -17,6 +24,14 @@ on:
   workflow_run:
     workflows: ["Page en direct"]
     types: [completed]
+  schedule:
+    - cron: "11,41 1-8 * * 1-5"
+
+# Un seul réveil à la fois : pendant qu'un réveil patiente jusqu'à 6 h, les suivants attendent leur tour, puis
+# constatent que la boucle tourne.
+concurrency:
+  group: reveil
+  cancel-in-progress: false
 
 permissions:
   actions: write  # lire l'état de la boucle et demander son démarrage
@@ -25,24 +40,49 @@ permissions:
 jobs:
   reveiller:
     if: >-
-      github.event.workflow_run.event != 'workflow_dispatch'
-      && github.event.workflow_run.head_branch == github.event.repository.default_branch
-      && vars.CADENCE != 'arret'
+      vars.CADENCE != 'arret'
+      && (github.event_name == 'schedule'
+          || (github.event.workflow_run.event != 'workflow_dispatch'
+              && github.event.workflow_run.head_branch == github.event.repository.default_branch))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 330  # l'attente jusqu'à 6 h UTC dure cinq heures au plus
     env:
       GH_TOKEN: ${{ github.token }}
       DEPOT: ${{ github.repository }}
-      BRANCHE: ${{ github.event.repository.default_branch }}
+      BRANCHE: ${{ github.ref_name }}  # la branche par défaut : c'est sur elle que tournent ces deux déclencheurs
     steps:
+      - name: Récupérer le module de décision
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            sante.py
+          sparse-checkout-cone-mode: false
+
       - name: Démarrer la boucle si elle est arrêtée
         run: |
-          jour=$(date -u +%u)   # 1 = lundi … 7 = dimanche
-          heure=$(date -u +%-H)
-          if [ "$jour" -gt 5 ] || [ "$heure" -lt 6 ] || [ "$heure" -ge 22 ]; then
-            echo "::notice::Hors des heures d'activité (semaine, 6 h à 22 h UTC) : rien à réveiller."
-            exit 0
+          # Décision : « demarrer », « attendre <secondes> » ou « rien ». Illisible : on s'en tient à l'heure.
+          if decision=$(python3 sante.py --reveil 2>&1); then
+            action=$(printf '%s\n' "$decision" | sed -n 1p | cut -d' ' -f1)
+            secondes=$(printf '%s\n' "$decision" | sed -n 1p | cut -d' ' -f2)
+            raison=$(printf '%s\n' "$decision" | sed -n 2p)
+          else
+            echo "::warning::Décision illisible ($decision) : repli sur l'heure seule."
+            jour=$(date -u +%u); heure=$(date -u +%-H); secondes=0; raison="repli"
+            if [ "$jour" -le 5 ] && [ "$heure" -ge 6 ] && [ "$heure" -lt 22 ]; then action=demarrer; else action=rien; fi
           fi
+          case "$action" in
+            rien)
+              echo "::notice::Rien à réveiller : $raison."
+              exit 0 ;;
+            attendre)
+              case "$secondes" in ''|*[!0-9]*) secondes=0 ;; esac
+              echo "::notice::Réveil arrivé en avance : $raison."
+              sleep "$secondes" ;;
+            demarrer) ;;
+            *)
+              echo "::warning::Décision inattendue ($action) : rien n'est fait."
+              exit 0 ;;
+          esac
           # Exécutions de la boucle qui ne sont pas terminées (en cours ou en attente).
           if actives=$(gh run list --repo "$DEPOT" --workflow cadence.yml --limit 10 --json status \
                        --jq '[.[] | select(.status != "completed")] | length' 2>&1); then

@@ -31,11 +31,34 @@ ALIVE_MINUTES = 25      # une boucle sans exécution depuis ce délai est tenue 
 STOPPED_MINUTES = 50    # au-delà, les relances n'ont pas pris : c'est une panne
 STALE_MINUTES = 50      # page sans publication réussie alors que la boucle tourne
 TITLE_KEY = re.compile(r"Panne \((\w+)\)")
+WAKE_MAX_WAIT_MINUTES = 300   # un réveil arrivé avant 6 h UTC patiente jusqu'à 6 h, s'il reste cinq heures au plus
 
 
 def active_hours(now: datetime) -> bool:
     """Heures de la boucle : en semaine, de 6 h à 22 h UTC."""
     return now.weekday() < 5 and 6 <= now.hour < 22
+
+
+def wake(now: datetime) -> dict:
+    """Décision du réveil de la boucle (reveil.yml), à l'instant où il s'exécute.
+
+    L'horloge de GitHub retarde de plusieurs heures les exécutions planifiées : le matin, aucune n'arrive à
+    l'heure. Mais il en arrive presque toujours une dans la nuit. Un réveil arrivé avant 6 h UTC un jour de
+    semaine patiente donc jusqu'à 6 h et démarre la boucle à l'heure, au lieu de ne rien faire.
+
+    Returns:
+        {"action": "demarrer" | "attendre" | "rien", "secondes": attente avant de démarrer, "raison": texte}
+    """
+    if now.weekday() >= 5:
+        return {"action": "rien", "secondes": 0, "raison": "week-end : la boucle ne tourne pas"}
+    if now.hour >= 22:
+        return {"action": "rien", "secondes": 0, "raison": "après 22 h UTC : la journée de la boucle est finie"}
+    if now.hour >= 6:
+        return {"action": "demarrer", "secondes": 0, "raison": "heures d'activité (semaine, 6 h à 22 h UTC)"}
+    wait = int((now.replace(hour=6, minute=0, second=5, microsecond=0) - now).total_seconds())
+    if wait > WAKE_MAX_WAIT_MINUTES * 60:
+        return {"action": "rien", "secondes": 0, "raison": "plus de cinq heures avant 6 h UTC : un passage plus tardif s'en chargera"}
+    return {"action": "attendre", "secondes": wait, "raison": f"avant 6 h UTC : attente de {wait // 60} min, puis démarrage"}
 
 
 def _when(text) -> datetime | None:
@@ -192,12 +215,20 @@ def _load(path: Path):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Décide des relances et des signalements de panne à partir de l'état relevé.")
-    parser.add_argument("--dir", required=True, help="dossier des relevés (<automatisation>.json, pannes.json)")
+    parser.add_argument("--dir", help="dossier des relevés (<automatisation>.json, pannes.json)")
+    parser.add_argument("--reveil", action="store_true", help="décision du réveil de la boucle : écrit « action secondes », puis la raison")
     parser.add_argument("--repo", default="", help="dépôt, sous la forme propriétaire/nom")
     parser.add_argument("--site", default="", help="adresse de la page publiée")
     args = parser.parse_args()
-    folder = Path(args.dir)
     now = datetime.now(timezone.utc)
+    if args.reveil:
+        decision = wake(now)
+        print(f"{decision['action']} {decision['secondes']}")
+        print(decision["raison"])
+        return
+    if not args.dir:
+        parser.error("--dir est requis")
+    folder = Path(args.dir)
     runs = {name: _load(folder / f"{name}.json") for name in WATCHED}
     decision = decide(runs, _load(folder / "pannes.json"), now)
 
