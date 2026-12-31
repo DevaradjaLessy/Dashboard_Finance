@@ -96,12 +96,21 @@ def test_choix_des_articles_et_arret_demande_par_le_service(monkeypatch):
     for status in (429, 402):
         service = Service([{"status": status}])
         assert lecture.read_articles(items, "BBB", post=service, now=NOW) == [] and len(service.calls) == 1
-    # Un site dont les lectures échouent toutes n'est plus tenté ce mois-ci.
-    for _ in range(lecture.FAILURES_TO_SKIP_HOST):
-        lecture.read("https://mur.fr/a", "CCC", post=Service([{"markdown": "mur de consentement"}]), now=NOW)
+    # Un média dont les lectures échouent toutes n'est plus tenté ce mois-ci. Les liens passent tous par Google
+    # Actualités : l'échec est compté par média, pas par adresse, sinon toute la lecture serait écartée.
+    google = "https://news.google.com/rss/articles/"
+    for i in range(lecture.FAILURES_TO_SKIP_HOST):
+        lecture.read_articles([item("Derrière un mur", "Mur", link=f"{google}mur{i}")], "CCC", post=Service([{"markdown": "mur de consentement"}]), now=NOW)
     service = Service()
-    read = lecture.read_articles([item("Derrière un mur", "Mur", link="https://mur.fr/b"), item("Lisible", "Journal B")], "CCC", post=service, now=NOW)
-    assert [a["title"] for a in read] == ["Lisible"] and all("mur.fr" not in c.json["url"] for c in service.calls)
+    read = lecture.read_articles([item("Encore le mur", "Mur", link=google + "mur9"), item("Lisible", "Journal B", link=google + "b1")], "CCC", post=service, now=NOW)
+    assert [a["title"] for a in read] == ["Lisible"] and [c.json["url"] for c in service.calls] == [google + "b1"]
+    hosts = [r["host"] for r in lecture.status(now=NOW)["recent"]]
+    assert hosts[0] == "Journal B" and hosts.count("Mur") == lecture.FAILURES_TO_SKIP_HOST   # rangé par média
+    # Des échecs anciens rangés sous l'adresse de Google n'écartent rien.
+    for i in range(lecture.FAILURES_TO_SKIP_HOST):
+        lecture.read(f"{google}x{i}", "DDD", post=Service([{"markdown": "court"}]), now=NOW)
+    service = Service()
+    assert len(lecture.read_articles([item("Nouveau", "Journal G", link=google + "g1")], "DDD", post=service, now=NOW)) == 1
 
 
 def test_articles_transmis_a_l_analyste(monkeypatch):

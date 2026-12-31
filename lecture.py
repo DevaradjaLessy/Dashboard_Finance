@@ -109,7 +109,8 @@ def _record(host: str, purpose: str, ok: bool, chars: int, db_path=None, now: da
 
 
 def _failing_hosts(now: datetime, db_path=None) -> set[str]:
-    """Sites dont les dernières lectures du mois ont toutes échoué : inutile d'y dépenser d'autres crédits."""
+    """Médias dont les dernières lectures du mois ont toutes échoué : inutile d'y dépenser d'autres crédits.
+    L'adresse de Google Actualités, sous laquelle les premières lectures ont été rangées, n'est jamais écartée."""
     try:
         with database.connect(db_path) as conn:
             conn.executescript(SCHEMA)
@@ -119,7 +120,8 @@ def _failing_hosts(now: datetime, db_path=None) -> set[str]:
     recent: dict[str, list[int]] = {}
     for row in rows:
         recent.setdefault(row["host"], []).append(row["ok"])
-    return {host for host, results in recent.items() if len(results) >= FAILURES_TO_SKIP_HOST and not any(results[:FAILURES_TO_SKIP_HOST])}
+    return {host for host, results in recent.items()
+            if host != "news.google.com" and len(results) >= FAILURES_TO_SKIP_HOST and not any(results[:FAILURES_TO_SKIP_HOST])}
 
 
 def available(settings: Settings | None = None, now: datetime | None = None) -> bool:
@@ -136,13 +138,18 @@ def clean(markdown: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
 
 
-def read(url: str, purpose: str, settings: Settings | None = None, post=None, now: datetime | None = None) -> str | None:
-    """Lit une page et renvoie son texte, ou None. Un crédit est compté avant la tentative."""
+def read(url: str, purpose: str, settings: Settings | None = None, post=None, now: datetime | None = None, site: str | None = None) -> str | None:
+    """Lit une page et renvoie son texte, ou None. Un crédit est compté avant la tentative.
+
+    `site` : nom du média, quand l'adresse ne le dit pas. Les liens d'actualité passent par Google Actualités,
+    qui renvoie vers le journal : sans ce nom, toutes les lectures seraient rangées sous « news.google.com »,
+    et quelques échecs sur des journaux différents feraient écarter toute la lecture pour le mois."""
     settings = settings or get_settings()
     now = now or datetime.now(timezone.utc)
     secret = key()
-    host = urlparse(url).netloc.lower()
-    if not secret or not url.startswith(("http://", "https://")) or not host:
+    address = urlparse(url).netloc.lower()
+    host = (site or "").strip() or address
+    if not secret or not url.startswith(("http://", "https://")) or not address:
         return None
     if used(now, settings.db_path) >= cap():
         return None
@@ -193,12 +200,12 @@ def read_articles(items: list, purpose: str, settings: Settings | None = None, p
     for item in direct:
         if len(out) >= limit or attempts >= limit + 2:   # au plus deux tentatives perdues par analyse
             break
-        host = urlparse(item.link).netloc.lower()
-        if item.source in sources or host in skip:
+        media = (getattr(item, "source", "") or "").strip() or urlparse(item.link).netloc.lower()
+        if item.source in sources or media in skip:
             continue
         attempts += 1
         try:
-            text = read(item.link, purpose, settings, post, now)
+            text = read(item.link, purpose, settings, post, now, site=media)
         except ServiceLimit as exc:
             log.warning("lecture : le service demande d'arrêter (%s) : analyse poursuivie avec ce qui a été lu", exc)
             break
